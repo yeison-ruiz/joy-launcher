@@ -171,7 +171,8 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
     var now by remember { mutableStateOf(Date()) }
     LaunchedEffect(Unit) {
         while (true) {
-            now = Date(); delay(1000)
+            now = Date()
+            delay(60_000 - System.currentTimeMillis() % 60_000 + 50)
         }
     }
 
@@ -207,7 +208,8 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
         while (true) {
             val l = location.location.value
             if (l != null) Nav.route(LatLng(l.latitude, l.longitude), dest.latLng)?.let { route = it }
-            delay(120_000)
+            // En carretera (más de 60 km/h) cada 5 min; en ciudad cada 2 min. Si te sales, se recalcula al instante.
+            delay(if (location.speedKmh.value > 60) 300_000 else 120_000)
         }
     }
 
@@ -1148,17 +1150,21 @@ private fun AssistantBar(
         wakeOn -> "Preparando “Oye Joy”…"
         else -> "“Llévame a…”, “pon música”, “siguiente”"
     }
-    val inf = androidx.compose.animation.core.rememberInfiniteTransition(label = "asistente")
-    val angle by inf.animateFloat(
-        0f, 360f,
-        androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(if (listening) 1600 else 9000, easing = androidx.compose.animation.core.LinearEasing)),
-        label = "giro"
-    )
-    val pulse by inf.animateFloat(
-        0f, 1f,
-        androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(650), androidx.compose.animation.core.RepeatMode.Reverse),
-        label = "pulso"
-    )
+    // Las animaciones solo corren mientras te escucha: en reposo no gasta procesador
+    var angle by remember { mutableStateOf(35f) }
+    var pulse by remember { mutableStateOf(0f) }
+    LaunchedEffect(listening) {
+        if (!listening) { angle = 35f; pulse = 0f; return@LaunchedEffect }
+        val start = withFrameNanos { it }
+        while (true) {
+            withFrameNanos { t ->
+                val ms = (t - start) / 1_000_000f
+                angle = (ms / 1600f * 360f) % 360f
+                val ph = (ms / 650f) % 2f
+                pulse = if (ph < 1f) ph else 2f - ph
+            }
+        }
+    }
     val glow = listOf(Color(0xFF4C8DF6), Color(0xFF9B72F2), Color(0xFFE26B9A), Color(0xFFF6B04C), Color(0xFF4C8DF6))
     Box(
         modifier
@@ -1355,8 +1361,10 @@ private fun MediaCard(np: NowPlaying, hasAccess: Boolean, media: MediaHub, modif
         if (np.title.isNotBlank() && np.durationMs > 0) {
             var position by remember { mutableLongStateOf(0L) }
             LaunchedEffect(np.title, np.isPlaying) {
-                while (true) {
-                    position = media.currentPosition(); delay(1000)
+                position = media.currentPosition()
+                // Solo se mueve la barrita mientras suena (en pausa no gasta)
+                while (np.isPlaying) {
+                    delay(1000); position = media.currentPosition()
                 }
             }
             val progress = (position.toFloat() / np.durationMs).coerceIn(0f, 1f)
