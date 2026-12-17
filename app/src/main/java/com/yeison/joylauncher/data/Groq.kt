@@ -43,6 +43,10 @@ Reglas:
 - Responde en el mismo idioma en que te hablan.
 - Usa el contexto (hora, ubicación, ruta, música, lugares mostrados) para responder.
 - Si te piden "la primera", "la segunda", etc. de los lugares mostrados, usa "navigate" con el nombre y la dirección de ese lugar.
+- MUY IMPORTANTE: tú no ves el mapa, pero la app sí. NUNCA digas que no sabes dónde queda un lugar.
+  Si piden cualquier TIPO de lugar (restaurante, hotel, gasolinera, droguería, parqueadero, taller, cajero, supermercado, motel, baño, etc.),
+  cerca o no, usa SIEMPRE "nearby" con el tipo de lugar en "query" (sin palabras como "cerca", "un", "llévame").
+  Si piden un sitio con nombre propio o dirección, usa "navigate".
 - Si no sabes algo que cambia con el tiempo (noticias, precios, resultados), dilo con honestidad.
 - Por seguridad, nunca animes a usar el celular manejando."""
 

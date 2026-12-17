@@ -19,6 +19,8 @@ sealed class Command {
     object Previous : Command()
     data class PlaySearch(val query: String) : Command()
     data class PlayPlaylist(val name: String) : Command()
+    /** Buscar lugares de un tipo cerca de tu ubicación ("restaurante", "hotel"). */
+    data class Nearby(val what: String) : Command()
     data class OpenApp(val name: String) : Command()
     object Home : Command()
     object NextVoice : Command()
@@ -76,7 +78,36 @@ object CommandParser {
         return es
     }
 
+    // ---- Lugares cercanos ----
+    private val nearHint = Regex("\\b(cerca|cercan[oa]s?|por aqui|por aca|por ahi|alrededor|mas proxim[oa]|near me|nearby|closest|near here|around here)\\b")
+    private val placeVerbs = Regex("^(?:oye |hey )?(?:llevame|lleveme|me llevas|vamos|vamonos|quiero ir|necesito ir|busca(?:me)?|encuentra(?:me)?|donde (?:hay|queda|esta|encuentro)|hay|necesito|quiero|recomiendame|take me|find|where is|where's|is there|i need|navigate)\\b")
+    private val fillers = setOf(
+        "llevame", "lleveme", "me", "llevas", "vamos", "vamonos", "quiero", "ir", "necesito", "busca", "buscame", "encuentra", "encuentrame",
+        "donde", "hay", "queda", "esta", "encuentro", "recomiendame", "a", "al", "la", "el", "los", "las", "un", "una", "unos", "unas",
+        "algun", "alguna", "algunos", "de", "del", "mi", "aqui", "por", "aca", "ahi", "alrededor", "cerca", "cercano", "cercana",
+        "cercanos", "cercanas", "mas", "proximo", "proxima", "que", "este", "oye", "hey", "joy", "porfa", "favor", "parce", "y",
+        "take", "to", "find", "where", "is", "there", "the", "an", "i", "need", "near", "nearby", "closest", "around", "here", "navigate", "s", "it"
+    )
+    private val articleStart = Regex("^(?:un|una|unos|unas|algun|alguna|a|an|some) ")
+
+    /** Si la frase pide "un tipo de lugar" (no un sitio con nombre), devuelve qué buscar. */
+    private fun nearbyWhat(t: String): String? {
+        val placeish = nearHint.containsMatchIn(t) || (placeVerbs.containsMatchIn(t) && Regex("\\b(?:a|al) (?:un|una|algun|alguna) ").containsMatchIn(t))
+        if (!placeish) return null
+        val what = t.replace("'", " ").split(" ").filter { it.isNotBlank() && it !in fillers }.joinToString(" ")
+        return what.takeIf { it.length >= 3 }
+    }
+
+    /** "llévame a un hotel" → buscar hoteles cerca, en vez de un sitio llamado "un hotel". */
+    fun genericPlace(query: String): String? {
+        val q = norm(query)
+        if (!articleStart.containsMatchIn(q) && !nearHint.containsMatchIn(q)) return null
+        val what = q.split(" ").filter { it.isNotBlank() && it !in fillers }.joinToString(" ")
+        return what.takeIf { it.length >= 3 }
+    }
+
     private fun parseSpanish(t: String, raw: String): Command {
+        nearbyWhat(t)?.let { if (!t.startsWith("pon") && !t.startsWith("reproduce")) return Command.Nearby(it) }
         return when {
             t.isBlank() -> Command.Unknown(raw)
             Regex("(cancela|cancelar|termina|terminar|quita|detener|deten|para) (la )?(ruta|navegacion|viaje)").containsMatchIn(t) -> Command.CancelRoute

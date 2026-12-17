@@ -305,15 +305,77 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
         scope.launch { delay(5000); if (assistantMsg == text) assistantMsg = null }
     }
 
+    // ---- IA (Groq): entiende frases libres ----
+    fun aiContext(): String {
+        val sb = StringBuilder()
+        sb.append("Hora: ").append(SimpleDateFormat("EEEE d 'de' MMMM, h:mm a", Locale("es", "CO")).format(Date())).append('\n')
+        street?.let { sb.append("Calle actual: ").append(it).append('\n') }
+        loc?.let { sb.append("Coordenadas: %.5f, %.5f".format(Locale.US, it.latitude, it.longitude)).append('\n') }
+        sb.append("Velocidad: ").append(speed).append(" km/h\n")
+        weather?.let { sb.append("Clima: ").append(it.tempC).append("°C, ").append(it.label).append('\n') }
+        val d = destination; val r = route
+        if (d != null && r != null) {
+            val m = progress?.remainingMeters ?: r.meters.toDouble()
+            val sec = if (r.meters > 0) (r.seconds * m / r.meters).toInt() else r.seconds
+            val eta = SimpleDateFormat("h:mm a", Locale("es", "CO")).format(Date(System.currentTimeMillis() + sec * 1000L))
+            sb.append("Ruta activa hacia: ").append(d.name).append(" (").append(d.address).append("). Faltan ")
+                .append((sec + 59) / 60).append(" min y ").append(RouteGeometry.formatDistance(m)).append(", llegada ").append(eta).append('\n')
+        } else sb.append("Sin ruta activa\n")
+        if (nowPlaying.title.isNotBlank()) sb.append(if (nowPlaying.isPlaying) "Sonando: " else "En pausa: ")
+            .append(nowPlaying.title).append(" - ").append(nowPlaying.artist).append('\n')
+        nearbyPlaces?.let { list ->
+            sb.append("Lugares mostrados en pantalla:\n")
+            list.forEachIndexed { i, p -> sb.append("${i + 1}) ${p.name} — ${p.address}\n") }
+        }
+        return sb.toString()
+    }
+
+    fun distanceTo(p: Place): Float? {
+        val l = loc ?: return null
+        val out = FloatArray(1)
+        android.location.Location.distanceBetween(l.latitude, l.longitude, p.latLng.latitude, p.latLng.longitude, out)
+        return out[0]
+    }
+
+    fun goTo(place: Place) {
+        showMusic = false
+        route = null
+        destination = place
+        follow = true
+        nearbyPlaces = null
+        reply("Vamos a ${place.name}")
+    }
+
+    /** Busca lugares de un tipo cerca de tu ubicación real y los muestra en el panel. */
+    suspend fun findNearby(what: String) {
+        val near = loc?.let { LatLng(it.latitude, it.longitude) }
+        if (near == null) { reply("Todavía no tengo tu ubicación, espera que el GPS la encuentre"); return }
+        assistantMsg = "Buscando $what cerca…"
+        val list = Nav.nearby(what, near)
+        if (list.isEmpty()) {
+            reply(if (Nav.lastError != null) "No pude buscar lugares: revisa la conexión" else "No encontré $what cerca de aquí")
+            return
+        }
+        nearbyTitle = what.replaceFirstChar { it.uppercase() }
+        nearbyPlaces = list
+        val first = list.first()
+        val dist = distanceTo(first)?.let { RouteGeometry.formatDistance(it.toDouble()) } ?: ""
+        reply("Encontré ${list.size}. El más cerca es ${first.name}" + (if (dist.isNotBlank()) ", a $dist" else "") + ". ¿A cuál vamos?")
+    }
+
     fun execute(cmd: Command) {
         when (cmd) {
+            is Command.Nearby -> scope.launch { findNearby(cmd.what) }
             is Command.Navigate -> scope.launch {
+                // "llévame a un hotel" es un tipo de lugar: se busca cerca de ti
+                CommandParser.genericPlace(cmd.query)?.let { findNearby(it); return@launch }
                 assistantMsg = "Buscando “${cmd.query}”…"
                 val near = loc?.let { LatLng(it.latitude, it.longitude) }
                 val first = Nav.autocomplete(cmd.query, near).firstOrNull()
                 val place = first?.let { Nav.place(it.placeId) }
                 if (place == null) {
-                    reply("No encontré ${cmd.query}")
+                    // No hay un sitio con ese nombre: probamos como tipo de lugar cerca de ti
+                    findNearby(cmd.query)
                 } else {
                     showMusic = false
                     route = null
@@ -428,47 +490,6 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
         if (!ok) assistantMsg = "Necesito permiso del micrófono para escucharte"
         permsTick++
     }
-    // ---- IA (Groq): entiende frases libres ----
-    fun aiContext(): String {
-        val sb = StringBuilder()
-        sb.append("Hora: ").append(SimpleDateFormat("EEEE d 'de' MMMM, h:mm a", Locale("es", "CO")).format(Date())).append('\n')
-        street?.let { sb.append("Calle actual: ").append(it).append('\n') }
-        loc?.let { sb.append("Coordenadas: %.5f, %.5f".format(Locale.US, it.latitude, it.longitude)).append('\n') }
-        sb.append("Velocidad: ").append(speed).append(" km/h\n")
-        weather?.let { sb.append("Clima: ").append(it.tempC).append("°C, ").append(it.label).append('\n') }
-        val d = destination; val r = route
-        if (d != null && r != null) {
-            val m = progress?.remainingMeters ?: r.meters.toDouble()
-            val sec = if (r.meters > 0) (r.seconds * m / r.meters).toInt() else r.seconds
-            val eta = SimpleDateFormat("h:mm a", Locale("es", "CO")).format(Date(System.currentTimeMillis() + sec * 1000L))
-            sb.append("Ruta activa hacia: ").append(d.name).append(" (").append(d.address).append("). Faltan ")
-                .append((sec + 59) / 60).append(" min y ").append(RouteGeometry.formatDistance(m)).append(", llegada ").append(eta).append('\n')
-        } else sb.append("Sin ruta activa\n")
-        if (nowPlaying.title.isNotBlank()) sb.append(if (nowPlaying.isPlaying) "Sonando: " else "En pausa: ")
-            .append(nowPlaying.title).append(" - ").append(nowPlaying.artist).append('\n')
-        nearbyPlaces?.let { list ->
-            sb.append("Lugares mostrados en pantalla:\n")
-            list.forEachIndexed { i, p -> sb.append("${i + 1}) ${p.name} — ${p.address}\n") }
-        }
-        return sb.toString()
-    }
-
-    fun distanceTo(p: Place): Float? {
-        val l = loc ?: return null
-        val out = FloatArray(1)
-        android.location.Location.distanceBetween(l.latitude, l.longitude, p.latLng.latitude, p.latLng.longitude, out)
-        return out[0]
-    }
-
-    fun goTo(place: Place) {
-        showMusic = false
-        route = null
-        destination = place
-        follow = true
-        nearbyPlaces = null
-        reply("Vamos a ${place.name}")
-    }
-
     fun askAi(text: String) = scope.launch {
         assistantMsg = "Pensando…"
         val act = Groq.ask(text, aiContext())
@@ -477,18 +498,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
         val wakeSpotify = { Actions.mediaKey(context, android.view.KeyEvent.KEYCODE_MEDIA_PLAY) }
         when (act.action) {
             "navigate" -> if (act.query.isNotBlank()) execute(Command.Navigate(act.query)) else reply(say)
-            "nearby" -> {
-                val near = loc?.let { LatLng(it.latitude, it.longitude) }
-                if (near == null) { reply("Todavía no tengo tu ubicación"); return@launch }
-                assistantMsg = "Buscando ${act.query} cerca…"
-                val list = Nav.nearby(act.query.ifBlank { text }, near)
-                if (list.isEmpty()) { reply("No encontré ${act.query} cerca"); return@launch }
-                nearbyTitle = act.query.replaceFirstChar { it.uppercase() }
-                nearbyPlaces = list
-                val first = list.first()
-                val dist = distanceTo(first)?.let { RouteGeometry.formatDistance(it.toDouble()) } ?: ""
-                reply("Encontré ${list.size}. La más cerca es ${first.name}" + (if (dist.isNotBlank()) ", a $dist" else "") + ". ¿A cuál vamos?")
-            }
+            "nearby" -> findNearby(CommandParser.genericPlace("un " + act.query) ?: act.query.ifBlank { text })
             "play" -> execute(Command.PlaySearch(act.query))
             "play_mood" -> {
                 if (!Spotify.connected.value) { reply("Primero conecta Spotify en Ajustes"); return@launch }
@@ -505,6 +515,8 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
             "cancel_route" -> execute(Command.CancelRoute)
             "open_app" -> execute(Command.OpenApp(act.query))
             else -> {
+                val placeGuess = CommandParser.genericPlace(text)
+                if (placeGuess != null) { findNearby(placeGuess); return@launch }
                 if (say.isBlank()) { reply("No te entendí"); return@launch }
                 reply(say)
                 if (say.length > 70) aiAnswer = say
@@ -541,6 +553,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                         Command.Home -> "inicio"
                         Command.NextVoice -> "cambiar voz"
                         is Command.PlayPlaylist -> "playlist " + cmd.name
+                        is Command.Nearby -> "cerca: " + cmd.what
                         is Command.Unknown -> "no entendido"
                     }
                     if (cmd is Command.Unknown && Groq.configured) askAi(text) else execute(cmd)
