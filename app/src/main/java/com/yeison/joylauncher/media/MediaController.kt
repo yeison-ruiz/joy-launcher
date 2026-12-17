@@ -145,6 +145,17 @@ class MediaHub(private val context: Context) {
         return runCatching { t.playFromSearch(query, android.os.Bundle()); true }.getOrDefault(false)
     }
 
-    fun next() = controller?.transportControls?.skipToNext()
+    /** Sesión de una app concreta (aunque no sea la que está sonando). */
+    fun sessionOf(pkg: String): MediaController? = runCatching {
+        manager.getActiveSessions(listenerComponent).firstOrNull { it.packageName == pkg }
+    }.getOrNull()
+
+    /** Le pide a esa app que busque y reproduzca, sin abrirla en pantalla. */
+    fun playInApp(pkg: String, query: String): Boolean {
+        val c = sessionOf(pkg) ?: return false
+        return runCatching { c.transportControls.playFromSearch(query, android.os.Bundle()); true }.getOrDefault(false)
+    }
+
+        fun next() = controller?.transportControls?.skipToNext()
     fun previous() = controller?.transportControls?.skipToPrevious()
 }

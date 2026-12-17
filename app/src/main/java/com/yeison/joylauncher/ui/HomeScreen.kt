@@ -1,6 +1,7 @@
 package com.yeison.joylauncher.ui
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
@@ -334,9 +335,45 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                 if (media.hasSession()) media.previous() else Actions.mediaKey(context, android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS)
                 assistantMsg = "Canción anterior"
             }
-            is Command.PlaySearch -> {
-                val ok = Actions.playFromSearch(context, cmd.query) || media.playFromSearch(cmd.query)
-                if (ok) reply("Poniendo ${cmd.query}") else reply("No pude abrir Spotify")
+            is Command.PlaySearch -> scope.launch {
+                val q = cmd.query
+                // 1) Spotify ya está abierto en segundo plano: se lo pedimos sin salir del mapa
+                if (media.playInApp(Apps.SPOTIFY, q)) {
+                    showMusic = true; reply("Poniendo $q"); return@launch
+                }
+                val spotify = context.packageManager.getLaunchIntentForPackage(Apps.SPOTIFY)
+                if (spotify == null) {
+                    if (Actions.playFromSearch(context, q)) reply("Poniendo $q") else reply("No tengo Spotify instalado")
+                    return@launch
+                }
+                // 2) Spotify está cerrado: lo despertamos un momento, le pedimos la canción y volvemos al mapa
+                assistantMsg = "Abriendo Spotify para poner $q…"
+                spotify.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                runCatching { context.startActivity(spotify) }
+                var played = false
+                repeat(25) {
+                    if (!played) {
+                        delay(300)
+                        if (media.sessionOf(Apps.SPOTIFY) != null) {
+                            delay(400)
+                            played = media.playInApp(Apps.SPOTIFY, q)
+                        }
+                    }
+                }
+                if (played) {
+                    delay(600)
+                    runCatching {
+                        context.startActivity(
+                            Intent(context, com.yeison.joylauncher.MainActivity::class.java)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                        )
+                    }
+                    showMusic = true
+                    reply("Poniendo $q")
+                } else {
+                    // Último recurso: búsqueda dentro de Spotify
+                    Actions.playFromSearch(context, q)
+                }
             }
             is Command.OpenApp -> scope.launch {
                 val all = withContext(Dispatchers.IO) { Apps.loadAll(context) }
@@ -479,12 +516,13 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                     }
                 }
 
-                // Calle actual
+                // Calle actual (a la izquierda de los botones, nunca debajo de ellos)
                 if (street != null && destination == null) {
                     Row(
                         Modifier
-                            .align(Alignment.TopCenter)
-                            .padding(start = 330.dp, top = 14.dp)
+                            .align(Alignment.TopEnd)
+                            .padding(top = 18.dp, end = 14.dp + 52.dp * 3 + 10.dp * 3)
+                            .widthIn(max = 240.dp)
                             .height(44.dp)
                             .clip(Pill)
                             .background(JoyColors.Card)
@@ -493,11 +531,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                     ) {
                         Icon(Icons.Rounded.Navigation, null, tint = JoyColors.Accent, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text(street ?: "", color = JoyColors.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                        heading?.let {
-                            Spacer(Modifier.width(8.dp))
-                            Text(it, color = JoyColors.TextDim, fontSize = 13.sp, maxLines = 1)
-                        }
+                        Text(street ?: "", color = JoyColors.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                     }
                 }
 
