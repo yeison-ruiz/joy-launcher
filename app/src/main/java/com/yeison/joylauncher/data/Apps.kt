@@ -57,6 +57,37 @@ object Apps {
         }
     }
 
+    const val GEMINI = "com.google.android.apps.bard"
+
+    /** Abre Gemini; si no está, el asistente de voz del sistema. */
+    fun openGemini(context: Context) {
+        val tries = listOf(
+            { context.packageManager.getLaunchIntentForPackage(GEMINI) },
+            { Intent(Intent.ACTION_VOICE_COMMAND) },
+            { Intent("android.intent.action.ASSIST") },
+        )
+        for (t in tries) {
+            val i = t() ?: continue
+            try {
+                context.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return
+            } catch (_: Exception) { }
+        }
+        openStore(context, GEMINI)
+    }
+
+    fun openDialer(context: Context) {
+        try {
+            context.startActivity(Intent(Intent.ACTION_DIAL).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(context, "No hay app de teléfono", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun label(context: Context, pkg: String): String = runCatching {
+        val pm = context.packageManager
+        pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
+    }.getOrDefault("Música")
+
     fun openStore(context: Context, pkg: String) {
         try {
             context.startActivity(

@@ -1,15 +1,15 @@
 package com.yeison.joylauncher.ui
 
 import android.Manifest
-import android.content.Intent
 import android.content.pm.PackageManager
-import android.provider.Settings
+import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -23,15 +23,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -46,6 +48,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.google.android.gms.maps.CameraUpdateFactory
+import com.google.android.gms.maps.model.BitmapDescriptorFactory
 import com.google.android.gms.maps.model.CameraPosition
 import com.google.android.gms.maps.model.LatLng
 import com.google.android.gms.maps.model.MapStyleOptions
@@ -53,11 +56,14 @@ import com.google.maps.android.compose.CameraMoveStartedReason
 import com.google.maps.android.compose.GoogleMap
 import com.google.maps.android.compose.MapProperties
 import com.google.maps.android.compose.MapUiSettings
+import com.google.maps.android.compose.Marker
+import com.google.maps.android.compose.MarkerState
 import com.google.maps.android.compose.rememberCameraPositionState
 import com.yeison.joylauncher.BuildConfig
 import com.yeison.joylauncher.data.AppInfo
 import com.yeison.joylauncher.data.Apps
 import com.yeison.joylauncher.data.LocationHub
+import com.yeison.joylauncher.data.Street
 import com.yeison.joylauncher.data.Weather
 import com.yeison.joylauncher.data.WeatherApi
 import com.yeison.joylauncher.media.MediaHub
@@ -66,11 +72,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
-import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-private val CardShape = RoundedCornerShape(24.dp)
+private val Pill = RoundedCornerShape(50)
 
 @Composable
 fun HomeScreen(media: MediaHub, location: LocationHub) {
@@ -123,8 +128,6 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
             now = Date(); delay(1000)
         }
     }
-    val hour = Calendar.getInstance().apply { time = now }.get(Calendar.HOUR_OF_DAY)
-    val isNight = hour >= 18 || hour < 6
 
     // ---- Clima (cada 15 min) ----
     var weather by remember { mutableStateOf<Weather?>(null) }
@@ -137,6 +140,20 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
         }
     }
 
+    // ---- Calle actual (cada 10 s) ----
+    var street by remember { mutableStateOf<String?>(null) }
+    var heading by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(hasFix) {
+        while (true) {
+            val l = location.location.value
+            if (l != null) {
+                Street.nameAt(context, l.latitude, l.longitude)?.let { street = it }
+                if (l.hasBearing() && l.hasSpeed() && l.speed > 2f) heading = Street.direction(l.bearing)
+            }
+            delay(10_000)
+        }
+    }
+
     Box(
         Modifier
             .fillMaxSize()
@@ -146,60 +163,104 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
         Row(
             Modifier
                 .fillMaxSize()
-                .padding(12.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(top = 8.dp, end = 8.dp, bottom = 8.dp)
         ) {
-            SideRail(onApps = { showDrawer = true })
+            AppRail(now = now, onApps = { showDrawer = true })
 
-            // ---- Mapa ----
             Box(
                 Modifier
-                    .weight(0.64f)
+                    .weight(1f)
                     .fillMaxHeight()
-                    .clip(CardShape)
-                    .background(JoyColors.Card)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(JoyColors.MapBg)
             ) {
+                var is3D by remember { mutableStateOf(true) }
+                var follow by remember { mutableStateOf(true) }
+
                 MapPanel(
                     hasLocationPermission = hasLocation,
                     location = loc,
-                    isNight = isNight,
+                    is3D = is3D,
+                    follow = follow,
+                    onUserMoved = { follow = false },
                 )
-                TopInfo(
-                    now = now,
-                    weather = weather,
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(14.dp)
-                )
-                SpeedBadge(
-                    speed = speed,
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(14.dp)
-                )
-                NavigateButton(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(14.dp)
-                )
-            }
 
-            // ---- Música ----
-            Column(
-                Modifier
-                    .weight(0.36f)
-                    .fillMaxHeight(),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
+                // Niebla arriba para que el horizonte 3D se pierda
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(150.dp)
+                        .background(Brush.verticalGradient(listOf(JoyColors.MapBg, Color.Transparent)))
+                )
+
                 MediaCard(
                     np = nowPlaying,
                     hasAccess = hasMediaAccess,
                     media = media,
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
+                        .align(Alignment.TopStart)
+                        .padding(14.dp)
+                        .width(380.dp)
                 )
-                QuickApps(modifier = Modifier.fillMaxWidth())
+
+                // Calle actual
+                if (street != null) {
+                    Row(
+                        Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(start = 330.dp, top = 14.dp)
+                            .height(44.dp)
+                            .clip(Pill)
+                            .background(JoyColors.Card)
+                            .padding(horizontal = 18.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Rounded.Navigation, null, tint = JoyColors.Accent, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(street ?: "", color = JoyColors.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        heading?.let {
+                            Spacer(Modifier.width(8.dp))
+                            Text(it, color = JoyColors.TextDim, fontSize = 13.sp, maxLines = 1)
+                        }
+                    }
+                }
+
+                // Buscar + 2D/3D + centrar
+                Column(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(14.dp),
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        CircleButton(onClick = { Apps.openWaze(context) }) {
+                            Icon(Icons.Rounded.Search, "Buscar destino", tint = JoyColors.Text, modifier = Modifier.size(24.dp))
+                        }
+                        CircleButton(onClick = { is3D = !is3D; follow = true }) {
+                            Text(if (is3D) "2D" else "3D", color = JoyColors.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    AnimatedVisibility(visible = !follow) {
+                        CircleButton(onClick = { follow = true }) {
+                            Icon(Icons.Rounded.MyLocation, "Centrar", tint = JoyColors.Text, modifier = Modifier.size(22.dp))
+                        }
+                    }
+                }
+
+                SpeedWeather(
+                    speed = speed,
+                    weather = weather,
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(14.dp)
+                )
+
+                GeminiBar(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 14.dp)
+                )
             }
         }
 
@@ -212,7 +273,13 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
 // ============================== MAPA ==============================
 
 @Composable
-private fun MapPanel(hasLocationPermission: Boolean, location: android.location.Location?, isNight: Boolean) {
+private fun MapPanel(
+    hasLocationPermission: Boolean,
+    location: android.location.Location?,
+    is3D: Boolean,
+    follow: Boolean,
+    onUserMoved: () -> Unit,
+) {
     if (!BuildConfig.HAS_MAPS_KEY) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -227,21 +294,16 @@ private fun MapPanel(hasLocationPermission: Boolean, location: android.location.
 
     val bogota = LatLng(4.7110, -74.0721)
     val cameraState = rememberCameraPositionState {
-        position = CameraPosition.fromLatLngZoom(bogota, 12f)
+        position = CameraPosition.Builder().target(bogota).zoom(16f).tilt(60f).build()
     }
-    var follow by remember { mutableStateOf(true) }
-    var is3D by remember { mutableStateOf(true) }
 
-    // Si el usuario mueve el mapa con el dedo, dejamos de seguir el carro
     LaunchedEffect(cameraState.isMoving) {
         if (cameraState.isMoving && cameraState.cameraMoveStartedReason == CameraMoveStartedReason.GESTURE) {
-            follow = false
+            onUserMoved()
         }
     }
 
-    // Seguir el carro: mapa inclinado y girando según la dirección cuando va en movimiento
-    // Vista 3D tipo carro nuevo: cámara inclinada detrás del carro, edificios en 3D
-    // y el mapa girando hacia donde vamos.
+    // Vista 3D: cámara inclinada detrás de ti y girando hacia donde vas
     LaunchedEffect(location, follow, is3D) {
         val l = location ?: return@LaunchedEffect
         if (!follow) return@LaunchedEffect
@@ -253,89 +315,233 @@ private fun MapPanel(hasLocationPermission: Boolean, location: android.location.
         }
         val target = CameraPosition.Builder()
             .target(LatLng(l.latitude, l.longitude))
-            .zoom(if (is3D) (if (moving) 17.5f else 18f) else 15.5f)
-            .tilt(if (is3D) 65f else 0f)
+            .zoom(if (is3D) 17.5f else 16f)
+            .tilt(if (is3D) 60f else 0f)
             .bearing(bearing)
             .build()
         runCatching { cameraState.animate(CameraUpdateFactory.newCameraPosition(target), 900) }
     }
 
-    val styleOptions = remember(isNight) { if (isNight) MapStyleOptions(NIGHT_MAP_STYLE) else null }
+    val style = remember { MapStyleOptions(DARK_MAP_STYLE) }
+    val markerState = remember { MarkerState(bogota) }
+    LaunchedEffect(location) {
+        location?.let { markerState.position = LatLng(it.latitude, it.longitude) }
+    }
 
     GoogleMap(
         modifier = Modifier.fillMaxSize(),
         cameraPositionState = cameraState,
         properties = MapProperties(
             isTrafficEnabled = true,
-            isMyLocationEnabled = hasLocationPermission,
-            mapStyleOptions = styleOptions,
+            isMyLocationEnabled = false,
+            mapStyleOptions = style,
             isBuildingEnabled = true,
         ),
         uiSettings = MapUiSettings(
             zoomControlsEnabled = false,
             myLocationButtonEnabled = false,
             mapToolbarEnabled = false,
-            compassEnabled = true,
+            compassEnabled = false,
             tiltGesturesEnabled = true,
         ),
-    )
+    ) {
+        if (hasLocationPermission && location != null) {
+            val puck = remember { BitmapDescriptorFactory.fromBitmap(makePuck()) }
+            val arrowRotation = if (location.hasBearing()) location.bearing - cameraState.position.bearing else 0f
+            Marker(
+                state = markerState,
+                icon = puck,
+                anchor = Offset(0.5f, 0.5f),
+                flat = false,
+                rotation = arrowRotation,
+                zIndex = 10f,
+            )
+        }
+    }
+}
 
+/** Círculo azul con borde blanco y flecha blanca (tu ubicación). */
+private fun makePuck(): Bitmap {
+    val size = 150
+    val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    val c = android.graphics.Canvas(bmp)
+    val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    val cx = size / 2f
+    p.color = 0x2E4C8DF6
+    c.drawCircle(cx, cx, cx, p)
+    p.color = 0xFFFFFFFF.toInt()
+    c.drawCircle(cx, cx, 44f, p)
+    p.color = 0xFF2F7BF5.toInt()
+    c.drawCircle(cx, cx, 38f, p)
+    p.color = 0xFFFFFFFF.toInt()
+    val arrow = android.graphics.Path().apply {
+        moveTo(cx, cx - 24f)
+        lineTo(cx + 18f, cx + 20f)
+        lineTo(cx, cx + 10f)
+        lineTo(cx - 18f, cx + 20f)
+        close()
+    }
+    p.strokeJoin = android.graphics.Paint.Join.ROUND
+    p.style = android.graphics.Paint.Style.FILL_AND_STROKE
+    p.strokeWidth = 4f
+    c.drawPath(arrow, p)
+    return bmp
+}
+
+// ============================== BARRA DE APPS ==============================
+
+@Composable
+private fun AppRail(now: Date, onApps: () -> Unit) {
+    val context = LocalContext.current
+    val time = remember(now.time / 1000) { SimpleDateFormat("h:mm", Locale("es", "CO")).format(now) }
     Column(
         Modifier
-            .fillMaxSize()
-            .padding(14.dp),
-        horizontalAlignment = Alignment.End,
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .width(80.dp)
+            .fillMaxHeight()
+            .padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Botón 2D / 3D
+        Text(time, color = JoyColors.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        Column(
+            Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically)
+        ) {
+            Box {
+                AppTile(listOf(Color(0xFFFFFFFF), Color(0xFFE3E8EF)), onClick = { Apps.launch(context, Apps.GMAPS) }) { PinIcon() }
+                Box(
+                    Modifier
+                        .align(Alignment.CenterStart)
+                        .offset(x = (-12).dp)
+                        .size(width = 4.dp, height = 12.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(JoyColors.Accent)
+                )
+            }
+            AppTile(listOf(Color(0xFF5FDBFF), Color(0xFF1BA8E0)), onClick = { Apps.openWaze(context) }) { ArrowIcon(Color.White) }
+            AppTile(listOf(Color(0xFF3BE27A), Color(0xFF14A44A)), onClick = { Apps.launch(context, Apps.SPOTIFY) }) { BarsIcon(Color(0xFF06331A), 28.dp) }
+            AppTile(listOf(Color(0xFF5EE08A), Color(0xFF1E9E4E)), onClick = { Apps.openDialer(context) }) {
+                Icon(Icons.Rounded.Phone, "Teléfono", tint = Color.White, modifier = Modifier.size(26.dp))
+            }
+        }
         Box(
             Modifier
-                .size(56.dp)
-                .clip(CircleShape)
-                .background(Color(0xDD0B0F14))
-                .clickable { is3D = !is3D; follow = true },
+                .size(54.dp)
+                .clip(RoundedCornerShape(17.dp))
+                .background(Color(0xFF1F2124))
+                .border(1.dp, Color(0x14FFFFFF), RoundedCornerShape(17.dp))
+                .clickable(onClick = onApps),
             contentAlignment = Alignment.Center
         ) {
-            Text(if (is3D) "2D" else "3D", color = JoyColors.Text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-        }
-        AnimatedVisibility(visible = !follow) {
-            RoundButton(icon = Icons.Rounded.MyLocation, size = 56.dp, onClick = { follow = true })
+            Canvas(Modifier.size(24.dp)) {
+                val s = size.width / 24f
+                val r = CornerRadius(2.5f * s)
+                drawRoundRect(JoyColors.Accent, Offset(3 * s, 3 * s), Size(8 * s, 8 * s), r)
+                drawRoundRect(JoyColors.Text, Offset(13 * s, 3 * s), Size(8 * s, 8 * s), r)
+                drawRoundRect(JoyColors.Text, Offset(3 * s, 13 * s), Size(8 * s, 8 * s), r)
+                drawRoundRect(JoyColors.Text, Offset(13 * s, 13 * s), Size(8 * s, 8 * s), r)
+            }
         }
     }
 }
 
 @Composable
-private fun TopInfo(now: Date, weather: Weather?, modifier: Modifier) {
-    val time = remember(now.time / 1000) { SimpleDateFormat("h:mm", Locale("es", "CO")).format(now) }
-    val ampm = remember(now.time / 60000) { SimpleDateFormat("a", Locale("es", "CO")).format(now) }
-    val date = remember(now.time / 60000) {
-        SimpleDateFormat("EEEE d 'de' MMMM", Locale("es", "CO")).format(now).replaceFirstChar { it.uppercase() }
+private fun AppTile(colors: List<Color>, onClick: () -> Unit, content: @Composable () -> Unit) {
+    Box(
+        Modifier
+            .size(54.dp)
+            .clip(RoundedCornerShape(17.dp))
+            .background(Brush.linearGradient(colors))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) { content() }
+}
+
+@Composable
+private fun PinIcon() {
+    Canvas(Modifier.size(32.dp)) {
+        val s = size.width / 32f
+        val pin = Path().apply {
+            moveTo(16 * s, 29 * s)
+            cubicTo(16 * s, 29 * s, 7 * s, 20.8f * s, 7 * s, 13.8f * s)
+            cubicTo(7 * s, 8.8f * s, 11 * s, 4.8f * s, 16 * s, 4.8f * s)
+            cubicTo(21 * s, 4.8f * s, 25 * s, 8.8f * s, 25 * s, 13.8f * s)
+            cubicTo(25 * s, 20.8f * s, 16 * s, 29 * s, 16 * s, 29 * s)
+            close()
+        }
+        drawPath(pin, Brush.verticalGradient(listOf(Color(0xFF5B9BFF), Color(0xFF1A5FE0))))
+        drawCircle(Color.White, 3.6f * s, Offset(16 * s, 13.6f * s))
     }
+}
+
+@Composable
+private fun ArrowIcon(color: Color, size: Dp = 28.dp) {
+    Canvas(Modifier.size(size)) {
+        val s = this.size.width / 24f
+        val p = Path().apply {
+            moveTo(12 * s, 2.6f * s)
+            lineTo(20 * s, 20 * s)
+            lineTo(12 * s, 16.6f * s)
+            lineTo(4 * s, 20 * s)
+            close()
+        }
+        drawPath(p, color)
+    }
+}
+
+@Composable
+private fun BarsIcon(color: Color, size: Dp) {
+    Canvas(Modifier.size(size)) {
+        val s = this.size.width / 24f
+        val r = CornerRadius(1.5f * s)
+        drawRoundRect(color, Offset(3 * s, 9 * s), Size(3 * s, 6 * s), r)
+        drawRoundRect(color, Offset(8 * s, 5 * s), Size(3 * s, 14 * s), r)
+        drawRoundRect(color, Offset(13 * s, 7.5f * s), Size(3 * s, 9 * s), r)
+        drawRoundRect(color, Offset(18 * s, 10 * s), Size(3 * s, 4 * s), r)
+    }
+}
+
+@Composable
+private fun CircleButton(onClick: () -> Unit, content: @Composable () -> Unit) {
+    Box(
+        Modifier
+            .size(52.dp)
+            .clip(CircleShape)
+            .background(JoyColors.Card)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) { content() }
+}
+
+// ============================== VELOCIDAD / CLIMA / GEMINI ==============================
+
+@Composable
+private fun SpeedWeather(speed: Int, weather: Weather?, modifier: Modifier) {
     Row(
         modifier
-            .clip(RoundedCornerShape(18.dp))
-            .background(Color(0xCC0B0F14))
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .height(52.dp)
+            .clip(Pill)
+            .background(JoyColors.Card)
+            .padding(start = 6.dp, end = 18.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column {
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text(time, color = JoyColors.Text, fontSize = 34.sp, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.width(4.dp))
-                Text(ampm, color = JoyColors.TextDim, fontSize = 14.sp, modifier = Modifier.padding(bottom = 6.dp))
-            }
-            Text(date, color = JoyColors.TextDim, fontSize = 13.sp)
+        Box(
+            Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(Color.White),
+            contentAlignment = Alignment.Center
+        ) {
+            Text("$speed", color = Color(0xFF202124), fontSize = 15.sp, fontWeight = FontWeight.Bold)
         }
+        Spacer(Modifier.width(10.dp))
+        Text("km/h", color = JoyColors.Text, fontSize = 14.sp)
         if (weather != null) {
-            Spacer(Modifier.width(18.dp))
-            Box(Modifier.width(1.dp).height(40.dp).background(JoyColors.CardBorder))
-            Spacer(Modifier.width(18.dp))
-            Icon(weatherIcon(weather), null, tint = JoyColors.Warning, modifier = Modifier.size(30.dp))
-            Spacer(Modifier.width(8.dp))
-            Column {
-                Text("${weather.tempC}°", color = JoyColors.Text, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
-                Text(weather.label, color = JoyColors.TextDim, fontSize = 12.sp)
-            }
+            Spacer(Modifier.width(12.dp))
+            Box(Modifier.width(1.dp).height(22.dp).background(JoyColors.Divider))
+            Spacer(Modifier.width(12.dp))
+            Icon(weatherIcon(weather), null, tint = JoyColors.TextSoft, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("${weather.tempC}°", color = JoyColors.Text, fontSize = 14.sp)
         }
     }
 }
@@ -350,35 +556,52 @@ private fun weatherIcon(w: Weather): ImageVector = when (w.code) {
 }
 
 @Composable
-private fun SpeedBadge(speed: Int, modifier: Modifier) {
-    Column(
-        modifier
-            .size(92.dp)
-            .clip(CircleShape)
-            .background(Color(0xDD0B0F14))
-            .border(3.dp, if (speed > 80) JoyColors.Warning else JoyColors.Accent, CircleShape),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Text("$speed", color = JoyColors.Text, fontSize = 32.sp, fontWeight = FontWeight.Bold)
-        Text("km/h", color = JoyColors.TextDim, fontSize = 12.sp)
-    }
-}
-
-@Composable
-private fun NavigateButton(modifier: Modifier) {
+private fun GeminiBar(modifier: Modifier) {
     val context = LocalContext.current
     Row(
         modifier
-            .clip(RoundedCornerShape(30.dp))
-            .background(JoyColors.Waze)
-            .clickable { Apps.openWaze(context) }
-            .padding(horizontal = 22.dp, vertical = 16.dp),
+            .width(340.dp)
+            .height(60.dp)
+            .clip(Pill)
+            .background(Color(0xF7202226))
+            .border(1.dp, Color(0x598AB4F8), Pill)
+            .clickable { Apps.openGemini(context) }
+            .padding(start = 18.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(Icons.Rounded.Navigation, null, tint = Color(0xFF06222E), modifier = Modifier.size(26.dp))
-        Spacer(Modifier.width(8.dp))
-        Text("¿A dónde vamos?", color = Color(0xFF06222E), fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Canvas(Modifier.size(30.dp)) {
+            val s = size.width / 24f
+            val p = Path().apply {
+                moveTo(12 * s, 1.5f * s)
+                cubicTo(12.6f * s, 7.4f * s, 16.6f * s, 11.4f * s, 22.5f * s, 12 * s)
+                cubicTo(16.6f * s, 12.6f * s, 12.6f * s, 16.6f * s, 12 * s, 22.5f * s)
+                cubicTo(11.4f * s, 16.6f * s, 7.4f * s, 12.6f * s, 1.5f * s, 12 * s)
+                cubicTo(7.4f * s, 11.4f * s, 11.4f * s, 7.4f * s, 12 * s, 1.5f * s)
+                close()
+            }
+            drawPath(
+                p,
+                Brush.linearGradient(
+                    listOf(Color(0xFF4C8DF6), Color(0xFF9B72F2), Color(0xFFE26B9A)),
+                    start = Offset.Zero,
+                    end = Offset(size.width, size.height)
+                )
+            )
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text("Gemini", color = JoyColors.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Text("¿En qué te ayudo?", color = JoyColors.TextDim, fontSize = 13.sp)
+        }
+        Box(
+            Modifier
+                .size(44.dp)
+                .clip(CircleShape)
+                .background(Brush.linearGradient(listOf(Color(0xFF5B9BFF), Color(0xFF2F6FE0)))),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(Icons.Rounded.Mic, "Hablar", tint = Color.White, modifier = Modifier.size(22.dp))
+        }
     }
 }
 
@@ -387,267 +610,160 @@ private fun NavigateButton(modifier: Modifier) {
 @Composable
 private fun MediaCard(np: NowPlaying, hasAccess: Boolean, media: MediaHub, modifier: Modifier) {
     val context = LocalContext.current
-    Box(
+    val shape = RoundedCornerShape(22.dp)
+    Column(
         modifier
-            .clip(CardShape)
+            .clip(shape)
             .background(JoyColors.Card)
-            .border(1.dp, JoyColors.CardBorder, CardShape)
+            .padding(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Fondo con la carátula desenfocada
-        np.art?.let { bmp ->
-            Image(
-                bmp.asImageBitmap(), null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .blur(40.dp)
-            )
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(listOf(Color(0x99000000), Color(0xEE07090D)))
-                    )
-            )
-        }
-
         if (!hasAccess) {
-            Column(
+            Row(
                 Modifier
-                    .fillMaxSize()
+                    .fillMaxWidth()
                     .clickable {
                         context.startActivity(
-                            Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
                         )
-                    }
-                    .padding(20.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
+                    },
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Icons.Rounded.MusicNote, null, tint = JoyColors.Accent, modifier = Modifier.size(52.dp))
-                Spacer(Modifier.height(10.dp))
-                Text("Activa el control de música", color = JoyColors.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "Toca aquí y activa \"Joy Launcher\" en Acceso a notificaciones",
-                    color = JoyColors.TextDim, fontSize = 13.sp
-                )
+                MusicBadge()
+                Spacer(Modifier.width(12.dp))
+                Column {
+                    Text("Activa el control de música", color = JoyColors.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Toca y activa \"Joy Launcher\" en Acceso a notificaciones", color = JoyColors.TextDim, fontSize = 13.sp)
+                }
             }
-            return@Box
+            return@Column
+        }
+
+        val appName = remember(np.packageName) {
+            if (np.packageName.isBlank()) "Música" else Apps.label(context, np.packageName)
+        }
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            MusicBadge()
+            Spacer(Modifier.width(10.dp))
+            Text(appName, color = JoyColors.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            Box(
+                Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .clickable { Apps.launch(context, np.packageName.ifBlank { Apps.SPOTIFY }) },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.OpenInNew, "Abrir", tint = JoyColors.TextSoft, modifier = Modifier.size(18.dp))
+            }
         }
 
         if (np.title.isBlank()) {
-            Column(
-                Modifier
-                    .fillMaxSize()
-                    .clickable { Apps.launch(context, Apps.SPOTIFY) }
-                    .padding(20.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                Icon(Icons.Rounded.LibraryMusic, null, tint = JoyColors.Spotify, modifier = Modifier.size(56.dp))
-                Spacer(Modifier.height(10.dp))
-                Text("Nada sonando", color = JoyColors.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                Text("Toca para abrir Spotify", color = JoyColors.TextDim, fontSize = 13.sp)
-            }
-            return@Box
+            Text(
+                "Nada sonando · toca para abrir Spotify", color = JoyColors.TextDim, fontSize = 15.sp,
+                modifier = Modifier.clickable { Apps.launch(context, Apps.SPOTIFY) }
+            )
+            return@Column
         }
 
-        // Progreso
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier
+                    .size(76.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(JoyColors.Control),
+                contentAlignment = Alignment.Center
+            ) {
+                val art = np.art
+                if (art != null) {
+                    Image(art.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                } else {
+                    Icon(Icons.Rounded.MusicNote, null, tint = JoyColors.TextDim, modifier = Modifier.size(32.dp))
+                }
+            }
+            Spacer(Modifier.width(14.dp))
+            Column {
+                Text(
+                    np.title, color = JoyColors.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(3.dp))
+                Text(np.artist, color = JoyColors.TextDim, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+
         var position by remember { mutableLongStateOf(0L) }
         LaunchedEffect(np.title, np.isPlaying) {
             while (true) {
                 position = media.currentPosition(); delay(500)
             }
         }
-
-        Column(
+        val progress = if (np.durationMs > 0) (position.toFloat() / np.durationMs).coerceIn(0f, 1f) else 0f
+        Box(
             Modifier
-                .fillMaxSize()
-                .padding(18.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .fillMaxWidth()
+                .height(4.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(JoyColors.Track)
         ) {
             Box(
                 Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
+                    .fillMaxWidth(progress)
+                    .fillMaxHeight()
+                    .background(JoyColors.Text)
+            )
+        }
+
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceAround,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            MediaButton(Icons.Rounded.SkipPrevious, "Anterior") { media.previous() }
+            Box(
+                Modifier
+                    .size(64.dp)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(Brush.linearGradient(listOf(Color(0xFF4A4F55), Color(0xFF33373C))))
+                    .clickable { media.playPause() },
                 contentAlignment = Alignment.Center
             ) {
-                val art = np.art
-                Box(
-                    Modifier
-                        .fillMaxHeight()
-                        .aspectRatio(1f)
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(JoyColors.CardBorder)
-                        .clickable { if (np.packageName.isNotBlank()) Apps.launch(context, np.packageName) },
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (art != null) {
-                        Image(art.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                    } else {
-                        Icon(Icons.Rounded.MusicNote, null, tint = JoyColors.TextDim, modifier = Modifier.size(48.dp))
-                    }
-                }
-            }
-            Spacer(Modifier.height(12.dp))
-            Text(
-                np.title, color = JoyColors.Text, fontSize = 20.sp, fontWeight = FontWeight.Bold,
-                maxLines = 1, overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                np.artist, color = JoyColors.TextDim, fontSize = 15.sp,
-                maxLines = 1, overflow = TextOverflow.Ellipsis
-            )
-            Spacer(Modifier.height(10.dp))
-            if (np.durationMs > 0) {
-                LinearProgressIndicator(
-                    progress = { (position.toFloat() / np.durationMs).coerceIn(0f, 1f) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(4.dp)
-                        .clip(RoundedCornerShape(2.dp)),
-                    color = JoyColors.Text,
-                    trackColor = Color(0x33FFFFFF),
+                Icon(
+                    if (np.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    "Reproducir o pausar", tint = JoyColors.Text, modifier = Modifier.size(34.dp)
                 )
-                Spacer(Modifier.height(4.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(fmt(position), color = JoyColors.TextDim, fontSize = 11.sp)
-                    Text(fmt(np.durationMs), color = JoyColors.TextDim, fontSize = 11.sp)
-                }
             }
-            Spacer(Modifier.height(8.dp))
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                RoundButton(Icons.Rounded.SkipPrevious, 56.dp, onClick = { media.previous() }, filled = false)
-                RoundButton(
-                    if (np.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, 72.dp,
-                    onClick = { media.playPause() }, accent = true
-                )
-                RoundButton(Icons.Rounded.SkipNext, 56.dp, onClick = { media.next() }, filled = false)
-            }
-        }
-    }
-}
-
-private fun fmt(ms: Long): String {
-    val s = (ms / 1000).coerceAtLeast(0)
-    return "%d:%02d".format(s / 60, s % 60)
-}
-
-// ============================== APPS ==============================
-
-@Composable
-private fun QuickApps(modifier: Modifier) {
-    val context = LocalContext.current
-    Row(
-        modifier
-            .clip(CardShape)
-            .background(JoyColors.Card)
-            .border(1.dp, JoyColors.CardBorder, CardShape)
-            .padding(10.dp),
-        horizontalArrangement = Arrangement.SpaceEvenly
-    ) {
-        QuickApp("Waze", Icons.Rounded.Navigation, JoyColors.Waze) { Apps.openWaze(context) }
-        QuickApp("Maps", Icons.Rounded.Map, Color(0xFF34A853)) { Apps.launch(context, Apps.GMAPS) }
-        QuickApp("Spotify", Icons.Rounded.LibraryMusic, JoyColors.Spotify) { Apps.launch(context, Apps.SPOTIFY) }
-        QuickApp("Ajustes", Icons.Rounded.Settings, JoyColors.TextDim) {
-            context.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            MediaButton(Icons.Rounded.SkipNext, "Siguiente") { media.next() }
         }
     }
 }
 
 @Composable
-private fun QuickApp(label: String, icon: ImageVector, tint: Color, onClick: () -> Unit) {
-    Column(
+private fun MusicBadge() {
+    Box(
         Modifier
-            .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Box(
-            Modifier
-                .size(46.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(tint.copy(alpha = 0.18f)),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(icon, null, tint = tint, modifier = Modifier.size(26.dp))
-        }
-        Spacer(Modifier.height(4.dp))
-        Text(label, color = JoyColors.TextDim, fontSize = 11.sp)
-    }
+            .size(26.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(Brush.linearGradient(listOf(Color(0xFF3BE27A), Color(0xFF14A44A)))),
+        contentAlignment = Alignment.Center
+    ) { BarsIcon(Color(0xFF06331A), 15.dp) }
 }
 
 @Composable
-private fun SideRail(onApps: () -> Unit) {
-    val context = LocalContext.current
-    Column(
-        Modifier
-            .width(76.dp)
-            .fillMaxHeight()
-            .clip(CardShape)
-            .background(JoyColors.Rail)
-            .border(1.dp, JoyColors.CardBorder, CardShape)
-            .padding(vertical = 14.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.SpaceEvenly
-    ) {
-        RailButton(Icons.Rounded.Home, active = true) { }
-        RailButton(Icons.Rounded.Navigation) { Apps.openWaze(context) }
-        RailButton(Icons.Rounded.LibraryMusic) { Apps.launch(context, Apps.SPOTIFY) }
-        RailButton(Icons.Rounded.Apps, onClick = onApps)
-    }
-}
-
-@Composable
-private fun RailButton(icon: ImageVector, active: Boolean = false, onClick: () -> Unit) {
+private fun MediaButton(icon: ImageVector, label: String, onClick: () -> Unit) {
     Box(
         Modifier
             .size(56.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .background(if (active) JoyColors.AccentSoft else Color.Transparent)
+            .clip(CircleShape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Icon(icon, null, tint = if (active) JoyColors.Accent else JoyColors.TextDim, modifier = Modifier.size(30.dp))
+        Icon(icon, label, tint = JoyColors.Text, modifier = Modifier.size(34.dp))
     }
 }
 
-@Composable
-private fun RoundButton(
-    icon: ImageVector,
-    size: Dp,
-    onClick: () -> Unit,
-    accent: Boolean = false,
-    filled: Boolean = true,
-) {
-    Box(
-        Modifier
-            .size(size)
-            .clip(CircleShape)
-            .background(
-                when {
-                    accent -> JoyColors.Text
-                    filled -> Color(0xDD0B0F14)
-                    else -> Color.Transparent
-                }
-            )
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(
-            icon, null,
-            tint = if (accent) JoyColors.Background else JoyColors.Text,
-            modifier = Modifier.size(size * 0.55f)
-        )
-    }
-}
+// ============================== CAJÓN DE APPS ==============================
 
 @Composable
 private fun AppDrawer(onClose: () -> Unit) {
@@ -659,17 +775,19 @@ private fun AppDrawer(onClose: () -> Unit) {
     Column(
         Modifier
             .fillMaxSize()
-            .background(Color(0xF207090D))
-            .padding(24.dp)
+            .background(Color(0xF5000000))
+            .padding(horizontal = 40.dp, vertical = 32.dp)
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Apps", color = JoyColors.Text, fontSize = 28.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-            RoundButton(Icons.Rounded.Close, 52.dp, onClick = onClose)
+            Text("Apps", color = JoyColors.Text, fontSize = 26.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            CircleButton(onClick = onClose) {
+                Icon(Icons.Rounded.Close, "Cerrar", tint = JoyColors.Text, modifier = Modifier.size(24.dp))
+            }
         }
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(24.dp))
         LazyVerticalGrid(
             columns = GridCells.Adaptive(110.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             items(apps, key = { it.packageName }) { app ->
@@ -684,11 +802,8 @@ private fun AppDrawer(onClose: () -> Unit) {
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Image(app.icon.asImageBitmap(), null, modifier = Modifier.size(58.dp))
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        app.label, color = JoyColors.Text, fontSize = 13.sp,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis
-                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(app.label, color = JoyColors.TextSoft, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }

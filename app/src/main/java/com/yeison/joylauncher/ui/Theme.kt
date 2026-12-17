@@ -3,35 +3,39 @@ package com.yeison.joylauncher.ui
 import androidx.compose.ui.graphics.Color
 
 object JoyColors {
-    val Background = Color(0xFF07090D)
-    val Card = Color(0xFF12171F)
-    val CardBorder = Color(0xFF1E2631)
-    val Rail = Color(0xFF0D1117)
-    val Accent = Color(0xFF4FC3F7)
-    val AccentSoft = Color(0x334FC3F7)
-    val Text = Color(0xFFF2F5F8)
-    val TextDim = Color(0xFF8B97A6)
-    val Spotify = Color(0xFF1DB954)
-    val Waze = Color(0xFF33CCFF)
-    val Warning = Color(0xFFFFB74D)
+    val Background = Color(0xFF000000)
+    val MapBg = Color(0xFF1B1F26)
+    val Card = Color(0xF7292B2F)
+    val CardSolid = Color(0xFF292B2F)
+    val Control = Color(0xFF3C4043)
+    val Text = Color(0xFFE8EAED)
+    val TextDim = Color(0xFF9AA0A6)
+    val TextSoft = Color(0xFFBDC1C6)
+    val Track = Color(0xFF5F6368)
+    val Accent = Color(0xFF8AB4F8)
+    val Blue = Color(0xFF2F7BF5)
+    val Divider = Color(0xFF5F6368)
 }
 
-/** Estilo oscuro para Google Maps de noche. */
-const val NIGHT_MAP_STYLE = """
+/** Mapa oscuro (igual al diseño v3). */
+const val DARK_MAP_STYLE = """
 [
-  {"elementType":"geometry","stylers":[{"color":"#1d2330"}]},
-  {"elementType":"labels.text.fill","stylers":[{"color":"#8a96a8"}]},
-  {"elementType":"labels.text.stroke","stylers":[{"color":"#141922"}]},
-  {"featureType":"administrative","elementType":"geometry","stylers":[{"color":"#2b3442"}]},
-  {"featureType":"poi","elementType":"geometry","stylers":[{"color":"#222a37"}]},
-  {"featureType":"poi","elementType":"labels.icon","stylers":[{"saturation":-60},{"lightness":-30}]},
-  {"featureType":"poi.park","elementType":"geometry","stylers":[{"color":"#1b2a26"}]},
-  {"featureType":"road","elementType":"geometry","stylers":[{"color":"#2e3747"}]},
-  {"featureType":"road","elementType":"geometry.stroke","stylers":[{"color":"#1a202b"}]},
-  {"featureType":"road.highway","elementType":"geometry","stylers":[{"color":"#3d4a5f"}]},
-  {"featureType":"road","elementType":"labels.text.fill","stylers":[{"color":"#9aa7b9"}]},
-  {"featureType":"transit","elementType":"geometry","stylers":[{"color":"#263040"}]},
-  {"featureType":"water","elementType":"geometry","stylers":[{"color":"#0f1622"}]},
-  {"featureType":"water","elementType":"labels.text.fill","stylers":[{"color":"#3d4a5f"}]}
+  {"elementType":"geometry","stylers":[{"color":"#1b1f26"}]},
+  {"elementType":"labels.text.fill","stylers":[{"color":"#9aa0a6"}]},
+  {"elementType":"labels.text.stroke","stylers":[{"color":"#1b1f26"}]},
+  {"featureType":"administrative","elementType":"geometry","stylers":[{"color":"#2a2f38"}]},
+  {"featureType":"poi","elementType":"geometry","stylers":[{"color":"#20252d"}]},
+  {"featureType":"poi","elementType":"labels.icon","stylers":[{"saturation":-70},{"lightness":-35}]},
+  {"featureType":"poi.business","stylers":[{"visibility":"off"}]},
+  {"featureType":"poi.park","elementType":"geometry","stylers":[{"color":"#1a2a22"}]},
+  {"featureType":"road","elementType":"geometry","stylers":[{"color":"#343a45"}]},
+  {"featureType":"road","elementType":"geometry.stroke","stylers":[{"color":"#1b1f26"}]},
+  {"featureType":"road.local","elementType":"geometry","stylers":[{"color":"#2a2f38"}]},
+  {"featureType":"road.arterial","elementType":"geometry","stylers":[{"color":"#3a404b"}]},
+  {"featureType":"road.highway","elementType":"geometry","stylers":[{"color":"#5a6272"}]},
+  {"featureType":"road","elementType":"labels.text.fill","stylers":[{"color":"#9aa0a6"}]},
+  {"featureType":"transit","elementType":"geometry","stylers":[{"color":"#252b34"}]},
+  {"featureType":"water","elementType":"geometry","stylers":[{"color":"#15202b"}]},
+  {"featureType":"water","elementType":"labels.text.fill","stylers":[{"color":"#4a5160"}]}
 ]
 """
