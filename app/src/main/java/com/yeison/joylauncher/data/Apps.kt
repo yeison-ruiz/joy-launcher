@@ -59,12 +59,14 @@ object Apps {
 
     const val GEMINI = "com.google.android.apps.bard"
 
-    /** Abre Gemini; si no está, el asistente de voz del sistema. */
+    /** Abre Gemini flotante (asistente del sistema); si no se puede, la app de Gemini. */
     fun openGemini(context: Context) {
+        // Primero el asistente flotante (Gemini encima del mapa), luego la app completa
         val tries = listOf(
-            { context.packageManager.getLaunchIntentForPackage(GEMINI) },
+            { Intent("android.intent.action.VOICE_ASSIST") },
             { Intent(Intent.ACTION_VOICE_COMMAND) },
             { Intent("android.intent.action.ASSIST") },
+            { context.packageManager.getLaunchIntentForPackage(GEMINI) },
         )
         for (t in tries) {
             val i = t() ?: continue

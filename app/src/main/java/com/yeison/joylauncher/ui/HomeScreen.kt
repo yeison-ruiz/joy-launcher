@@ -81,6 +81,9 @@ private val Pill = RoundedCornerShape(50)
 fun HomeScreen(media: MediaHub, location: LocationHub) {
     val context = LocalContext.current
     var showDrawer by remember { mutableStateOf(false) }
+    var is3D by remember { mutableStateOf(true) }
+    var follow by remember { mutableStateOf(true) }
+    var showMusic by remember { mutableStateOf(true) }
 
     // ---- Permiso de ubicación ----
     var hasLocation by remember {
@@ -165,7 +168,13 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                 .fillMaxSize()
                 .padding(top = 8.dp, end = 8.dp, bottom = 8.dp)
         ) {
-            AppRail(now = now, onApps = { showDrawer = true })
+            AppRail(
+                now = now,
+                musicShown = showMusic,
+                onHome = { follow = true; showDrawer = false },
+                onMusic = { showMusic = !showMusic },
+                onApps = { showDrawer = true },
+            )
 
             Box(
                 Modifier
@@ -174,9 +183,6 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                     .clip(RoundedCornerShape(22.dp))
                     .background(JoyColors.MapBg)
             ) {
-                var is3D by remember { mutableStateOf(true) }
-                var follow by remember { mutableStateOf(true) }
-
                 MapPanel(
                     hasLocationPermission = hasLocation,
                     location = loc,
@@ -193,15 +199,21 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                         .background(Brush.verticalGradient(listOf(JoyColors.MapBg, Color.Transparent)))
                 )
 
-                MediaCard(
-                    np = nowPlaying,
-                    hasAccess = hasMediaAccess,
-                    media = media,
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(14.dp)
-                        .width(380.dp)
-                )
+                AnimatedVisibility(
+                    visible = showMusic,
+                    modifier = Modifier.align(Alignment.TopStart),
+                    enter = fadeIn(),
+                    exit = fadeOut()
+                ) {
+                    MediaCard(
+                        np = nowPlaying,
+                        hasAccess = hasMediaAccess,
+                        media = media,
+                        modifier = Modifier
+                            .padding(14.dp)
+                            .width(380.dp)
+                    )
+                }
 
                 // Calle actual
                 if (street != null) {
@@ -322,6 +334,7 @@ private fun MapPanel(
         runCatching { cameraState.animate(CameraUpdateFactory.newCameraPosition(target), 900) }
     }
 
+    val ctx = LocalContext.current
     val style = remember { MapStyleOptions(DARK_MAP_STYLE) }
     val markerState = remember { MarkerState(bogota) }
     LaunchedEffect(location) {
@@ -346,18 +359,26 @@ private fun MapPanel(
         ),
     ) {
         if (hasLocationPermission && location != null) {
-            val puck = remember { BitmapDescriptorFactory.fromBitmap(makePuck()) }
-            val arrowRotation = if (location.hasBearing()) location.bearing - cameraState.position.bearing else 0f
+            val car = remember { BitmapDescriptorFactory.fromBitmap(makeCar(ctx)) }
+            // El carro va "acostado" sobre el mapa (flat) y apunta hacia donde vas
             Marker(
                 state = markerState,
-                icon = puck,
+                icon = car,
                 anchor = Offset(0.5f, 0.5f),
-                flat = false,
-                rotation = arrowRotation,
+                flat = true,
+                rotation = if (location.hasBearing()) location.bearing else cameraState.position.bearing,
                 zIndex = 10f,
             )
         }
     }
+}
+
+/** Tu carro: Joy blanco visto desde arriba, escalado a ~46 dp de ancho. */
+private fun makeCar(context: android.content.Context): Bitmap {
+    val src = android.graphics.BitmapFactory.decodeResource(context.resources, com.yeison.joylauncher.R.drawable.car_joy)
+    val w = (46 * context.resources.displayMetrics.density).toInt().coerceAtLeast(24)
+    val h = (w * src.height.toFloat() / src.width).toInt()
+    return Bitmap.createScaledBitmap(src, w, h, true)
 }
 
 /** Círculo azul con borde blanco y flecha blanca (tu ubicación). */
@@ -391,7 +412,13 @@ private fun makePuck(): Bitmap {
 // ============================== BARRA DE APPS ==============================
 
 @Composable
-private fun AppRail(now: Date, onApps: () -> Unit) {
+private fun AppRail(
+    now: Date,
+    musicShown: Boolean,
+    onHome: () -> Unit,
+    onMusic: () -> Unit,
+    onApps: () -> Unit,
+) {
     val context = LocalContext.current
     val time = remember(now.time / 1000) { SimpleDateFormat("h:mm", Locale("es", "CO")).format(now) }
     Column(
@@ -407,7 +434,7 @@ private fun AppRail(now: Date, onApps: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically)
         ) {
             Box {
-                AppTile(listOf(Color(0xFFFFFFFF), Color(0xFFE3E8EF)), onClick = { Apps.launch(context, Apps.GMAPS) }) { PinIcon() }
+                AppTile(listOf(Color(0xFFFFFFFF), Color(0xFFE3E8EF)), onClick = onHome) { PinIcon() }
                 Box(
                     Modifier
                         .align(Alignment.CenterStart)
@@ -418,7 +445,19 @@ private fun AppRail(now: Date, onApps: () -> Unit) {
                 )
             }
             AppTile(listOf(Color(0xFF5FDBFF), Color(0xFF1BA8E0)), onClick = { Apps.openWaze(context) }) { ArrowIcon(Color.White) }
-            AppTile(listOf(Color(0xFF3BE27A), Color(0xFF14A44A)), onClick = { Apps.launch(context, Apps.SPOTIFY) }) { BarsIcon(Color(0xFF06331A), 28.dp) }
+            Box {
+                AppTile(listOf(Color(0xFF3BE27A), Color(0xFF14A44A)), onClick = onMusic) { BarsIcon(Color(0xFF06331A), 28.dp) }
+                if (musicShown) {
+                    Box(
+                        Modifier
+                            .align(Alignment.CenterStart)
+                            .offset(x = (-12).dp)
+                            .size(width = 4.dp, height = 12.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(Color(0xFF3BE27A))
+                    )
+                }
+            }
             AppTile(listOf(Color(0xFF5EE08A), Color(0xFF1E9E4E)), onClick = { Apps.openDialer(context) }) {
                 Icon(Icons.Rounded.Phone, "Teléfono", tint = Color.White, modifier = Modifier.size(26.dp))
             }
