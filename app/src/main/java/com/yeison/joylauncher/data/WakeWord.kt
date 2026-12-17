@@ -131,7 +131,7 @@ class WakeWord(private val context: Context) {
                         for (i in 0 until n) { val v = buf[i].toDouble(); sum += v * v }
                         val rms = kotlin.math.sqrt(sum / n)
                         // Con música sonando se sube un poco más tu voz (la música ya se restó con el eco)
-                        val g = gain * (if (am.isMusicActive) 1.5f else 1f)
+                        val g = gain * (if (am.isMusicActive) 1.8f else 1f)
                         for (i in 0 until n) {
                             val v = (buf[i] * g).toInt()
                             buf[i] = v.coerceIn(-32768, 32767).toShort()
@@ -192,9 +192,14 @@ class WakeWord(private val context: Context) {
         val w = text.lowercase().split(Regex("\\s+")).filter { it.isNotBlank() && it != "[unk]" }
         // Solo "Oye Joy" dicho solo: si viene en medio de una frase (un video, una conversación) no cuenta
         if (w.size != 2) return
-        if (loudRatio < minLoud) return
+        // Si la música sale de esta misma pantalla, la cancelación de eco ya la resta:
+        // no exigimos hablar más duro que ella (si no, tocaba gritar). El filtro fuerte
+        // queda para sonidos de afuera, como un video en otro equipo.
+        val need = if (am.isMusicActive) 1.15 else minLoud
+        if (loudRatio < need) return
         if (!isWake(w.take(2).joinToString(" "))) return
-        if (confs.size >= 2 && (confs[0] + confs[1]) / 2 < minConf) return
+        val confNeed = if (am.isMusicActive) minConf - 0.08 else minConf
+        if (confs.size >= 2 && (confs[0] + confs[1]) / 2 < confNeed) return
         val now = System.currentTimeMillis()
         if (now - lastTrigger < 3000) return
         lastTrigger = now
