@@ -582,8 +582,8 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                         onNextVoice = { android.widget.Toast.makeText(context, voice.nextVoice(), android.widget.Toast.LENGTH_SHORT).show() },
                         onCancel = { destination = null; route = null; progress = null },
                         modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(bottom = 14.dp)
+                            .align(Alignment.BottomEnd)
+                            .padding(14.dp)
                     )
                 } else {
                     AssistantBar(
@@ -997,34 +997,68 @@ private fun CircleButton(onClick: () -> Unit, content: @Composable () -> Unit) {
 
 @Composable
 private fun SpeedWeather(speed: Int, weather: Weather?, modifier: Modifier) {
-    Row(
-        modifier
-            .height(52.dp)
-            .clip(Pill)
-            .background(JoyColors.Card)
-            .padding(start = 6.dp, end = 18.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom) {
+        // Velocímetro con anillo
         Box(
             Modifier
-                .size(40.dp)
-                .clip(CircleShape)
-                .background(Color.White),
+                .size(80.dp)
+                .clip(RoundedCornerShape(24.dp))
+                .background(Color(0xF0202226))
+                .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(24.dp)),
             contentAlignment = Alignment.Center
         ) {
-            Text("$speed", color = Color(0xFF202124), fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            val frac = (speed / 120f).coerceIn(0f, 1f)
+            androidx.compose.foundation.Canvas(Modifier.size(66.dp)) {
+                val stroke = androidx.compose.ui.graphics.drawscope.Stroke(width = 5.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                drawArc(Color(0x26FFFFFF), startAngle = 135f, sweepAngle = 270f, useCenter = false, style = stroke)
+                if (frac > 0f) drawArc(
+                    Brush.sweepGradient(listOf(Color(0xFF5B9BFF), Color(0xFF81C995), Color(0xFF5B9BFF))),
+                    startAngle = 135f, sweepAngle = 270f * frac, useCenter = false, style = stroke
+                )
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("$speed", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold, lineHeight = 24.sp)
+                Text("km/h", color = JoyColors.TextDim, fontSize = 10.sp, lineHeight = 11.sp)
+            }
         }
-        Spacer(Modifier.width(10.dp))
-        Text("km/h", color = JoyColors.Text, fontSize = 14.sp)
+        // Clima
         if (weather != null) {
-            Spacer(Modifier.width(12.dp))
-            Box(Modifier.width(1.dp).height(22.dp).background(JoyColors.Divider))
-            Spacer(Modifier.width(12.dp))
-            Icon(weatherIcon(weather), null, tint = JoyColors.TextSoft, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(6.dp))
-            Text("${weather.tempC}°", color = JoyColors.Text, fontSize = 14.sp)
+            val (c1, c2) = weatherColors(weather)
+            Row(
+                Modifier
+                    .height(80.dp)
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(Color(0xF0202226))
+                    .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(24.dp))
+                    .padding(start = 12.dp, end = 16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(Brush.linearGradient(listOf(c1, c2))),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(weatherIcon(weather), null, tint = Color.White, modifier = Modifier.size(24.dp))
+                }
+                Spacer(Modifier.width(10.dp))
+                Column {
+                    Text("${weather.tempC}°", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold, lineHeight = 26.sp)
+                    Text(weather.label, color = JoyColors.TextDim, fontSize = 11.sp, maxLines = 1)
+                }
+            }
         }
     }
+}
+
+private fun weatherColors(w: Weather): Pair<Color, Color> = when (w.code) {
+    0 -> if (w.isDay) Color(0xFFFFC94D) to Color(0xFFFF8A3D) else Color(0xFF7B8CFF) to Color(0xFF3D4BB8)
+    1, 2 -> if (w.isDay) Color(0xFFFFC94D) to Color(0xFF8AB4F8) else Color(0xFF7B8CFF) to Color(0xFF5F6B85)
+    3, 45, 48 -> Color(0xFFAAB4C3) to Color(0xFF6B7585)
+    95, 96, 99 -> Color(0xFFB388FF) to Color(0xFF5E35B1)
+    in 51..82 -> Color(0xFF6FB6FF) to Color(0xFF2F6FE0)
+    else -> Color(0xFFAAB4C3) to Color(0xFF6B7585)
 }
 
 private fun weatherIcon(w: Weather): ImageVector = when (w.code) {
@@ -1481,51 +1515,55 @@ private fun TripBar(
     val eta = remainingS?.let {
         SimpleDateFormat("h:mm a", Locale("es", "CO")).format(Date(System.currentTimeMillis() + it * 1000L))
     }
-    Row(
+    Column(
         modifier
-            .width(500.dp)
-            .height(64.dp)
-            .clip(Pill)
-            .background(Color(0xF7202226))
-            .border(1.dp, Color(0x598AB4F8), Pill)
-            .padding(start = 8.dp, end = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .width(230.dp)
+            .clip(RoundedCornerShape(24.dp))
+            .background(Color(0xF2202226))
+            .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(24.dp))
+            .padding(horizontal = 16.dp, vertical = 14.dp)
     ) {
-        Box(
-            Modifier
-                .size(48.dp)
-                .clip(CircleShape)
-                .clickable(onClick = onCancel),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(Icons.Rounded.Close, "Terminar ruta", tint = JoyColors.TextSoft, modifier = Modifier.size(22.dp))
-        }
-        Spacer(Modifier.width(6.dp))
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text(
-                    if (minutes != null) "$minutes min" else "Calculando…",
-                    color = Color(0xFF81C995), fontSize = 18.sp, fontWeight = FontWeight.Bold
-                )
-                if (remainingM != null && eta != null) {
-                    Spacer(Modifier.width(8.dp))
-                    Text(RouteGeometry.formatDistance(remainingM) + " · llegas " + eta, color = JoyColors.TextDim, fontSize = 14.sp, maxLines = 1)
-                }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.Bottom) {
+                Text(minutes?.toString() ?: "…", color = Color(0xFF81C995), fontSize = 34.sp, fontWeight = FontWeight.Bold, lineHeight = 36.sp)
+                Spacer(Modifier.width(4.dp))
+                Text("min", color = Color(0xFF81C995), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 5.dp))
             }
-            Text(place.name, color = JoyColors.Text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Box(
+                Modifier
+                    .size(42.dp)
+                    .clip(CircleShape)
+                    .background(if (voiceOn) Brush.linearGradient(listOf(Color(0xFF5B9BFF), Color(0xFF2F6FE0))) else Brush.linearGradient(listOf(JoyColors.Control, JoyColors.Control)))
+                    .combinedClickable(onClick = onVoice, onLongClick = onNextVoice),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    if (voiceOn) Icons.Rounded.VolumeUp else Icons.Rounded.VolumeOff,
+                    if (voiceOn) "Silenciar voz" else "Activar voz", tint = Color.White, modifier = Modifier.size(22.dp)
+                )
+            }
         }
-        Box(
-            Modifier
-                .size(48.dp)
-                .clip(CircleShape)
-                .background(if (voiceOn) Brush.linearGradient(listOf(Color(0xFF5B9BFF), Color(0xFF2F6FE0))) else Brush.linearGradient(listOf(JoyColors.Control, JoyColors.Control)))
-                .combinedClickable(onClick = onVoice, onLongClick = onNextVoice),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                if (voiceOn) Icons.Rounded.VolumeUp else Icons.Rounded.VolumeOff,
-                if (voiceOn) "Silenciar voz" else "Activar voz", tint = Color.White, modifier = Modifier.size(24.dp)
-            )
+        if (remainingM != null && eta != null) {
+            Text(RouteGeometry.formatDistance(remainingM) + "  ·  llegas " + eta, color = JoyColors.TextSoft, fontSize = 13.sp, maxLines = 1)
+        }
+        Spacer(Modifier.height(10.dp))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0x1FFFFFFF)))
+        Spacer(Modifier.height(10.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.Place, null, tint = Color(0xFFF28B82), modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(place.name, color = JoyColors.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Spacer(Modifier.width(8.dp))
+            Box(
+                Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(Color(0x33F28B82))
+                    .clickable(onClick = onCancel),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.Close, "Terminar ruta", tint = Color(0xFFF28B82), modifier = Modifier.size(18.dp))
+            }
         }
     }
 }
