@@ -199,17 +199,13 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                         .background(Brush.verticalGradient(listOf(JoyColors.MapBg, Color.Transparent)))
                 )
 
-                AnimatedVisibility(
-                    visible = showMusic,
-                    modifier = Modifier.align(Alignment.TopStart),
-                    enter = fadeIn(),
-                    exit = fadeOut()
-                ) {
+                if (showMusic) {
                     MediaCard(
                         np = nowPlaying,
                         hasAccess = hasMediaAccess,
                         media = media,
                         modifier = Modifier
+                            .align(Alignment.TopStart)
                             .padding(14.dp)
                             .width(380.dp)
                     )
