@@ -127,6 +127,27 @@ class Voice(context: Context, private val prefs: Prefs) {
 
     var enabled = true
 
+    // Voz en inglés para cuando le hablas en inglés
+    private var enReady = false
+    private lateinit var enTts: TextToSpeech
+    init {
+        enTts = TextToSpeech(context.applicationContext) { st ->
+            if (st == TextToSpeech.SUCCESS) runCatching {
+                enTts.setAudioAttributes(
+                    android.media.AudioAttributes.Builder()
+                        .setUsage(android.media.AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+                        .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build()
+                )
+                val best = (enTts.voices ?: emptySet())
+                    .filter { it.locale.language == "en" && !it.features.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) }
+                    .sortedWith(compareByDescending<android.speech.tts.Voice> { it.quality }.thenBy { if (it.locale.country == "US") 0 else 1 })
+                    .firstOrNull()
+                if (best != null) enTts.voice = best else enTts.setLanguage(Locale.US)
+                enReady = true
+            }
+        }
+    }
+
     private fun setup() = runCatching {
         // Que baje el volumen de la música mientras habla, como los navegadores
         tts.setAudioAttributes(
@@ -172,9 +193,12 @@ class Voice(context: Context, private val prefs: Prefs) {
         return "Voz $n de ${voices.size}"
     }
 
-    fun say(text: String) {
+    fun say(text: String, english: Boolean = false) {
         if (!enabled) return
-        speakNow(text)
+        if (english && enReady) {
+            runCatching { tts.stop() }
+            runCatching { enTts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "joy-en-" + System.currentTimeMillis()) }
+        } else speakNow(text)
     }
 
     private fun speakNow(text: String) {
@@ -182,5 +206,5 @@ class Voice(context: Context, private val prefs: Prefs) {
         runCatching { tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "joy-" + System.currentTimeMillis()) }
     }
 
-    fun shutdown() = runCatching { tts.stop(); tts.shutdown() }
+    fun shutdown() = runCatching { tts.stop(); tts.shutdown(); enTts.stop(); enTts.shutdown() }
 }

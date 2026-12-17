@@ -273,9 +273,11 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
     var heard by remember { mutableStateOf("") }
     var assistantMsg by remember { mutableStateOf<String?>(null) }
 
-    fun reply(text: String) {
+    fun reply(es: String) {
+        val en = CommandParser.english
+        val text = if (en) toEnglish(es) else es
         assistantMsg = text
-        voice.say(text)
+        voice.say(text, en)
         scope.launch { delay(5000); if (assistantMsg == text) assistantMsg = null }
     }
 
@@ -998,6 +1000,26 @@ private fun CircleButton(onClick: () -> Unit, content: @Composable () -> Unit) {
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) { content() }
+}
+
+/** Respuestas del asistente en inglés cuando le hablas en inglés. */
+private fun toEnglish(es: String): String {
+    Regex("^Te faltan (\\d+) minutos y (.+)\\. Llegas a las (.+)$").find(es)?.let { m ->
+        val d = m.groupValues[2].replace("kilómetros", "kilometers").replace("metros", "meters").replace(",", ".")
+        return "${m.groupValues[1]} minutes and $d to go. You'll arrive at ${m.groupValues[3]}"
+    }
+    return when {
+        es.startsWith("No encontré la app ") -> "I couldn't find the app " + es.removePrefix("No encontré la app ")
+        es.startsWith("No encontré ") -> "I couldn't find " + es.removePrefix("No encontré ")
+        es.startsWith("Vamos a ") -> "Let's go to " + es.removePrefix("Vamos a ")
+        es.startsWith("Poniendo ") -> "Playing " + es.removePrefix("Poniendo ")
+        es == "Listo, cancelé la ruta" -> "Done, I canceled the route"
+        es == "No hay ninguna ruta activa" -> "There's no active route"
+        es == "No tengo Spotify instalado" -> "Spotify isn't installed"
+        es == "Listo" -> "Done"
+        es.startsWith("No te entendí") -> "Sorry, I didn't get that. You can say: take me to, play music, next song or cancel the route"
+        else -> es
+    }
 }
 
 // ============================== VELOCIDAD / CLIMA / GEMINI ==============================

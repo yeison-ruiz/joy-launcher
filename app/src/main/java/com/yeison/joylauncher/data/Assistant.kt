@@ -37,8 +37,43 @@ object CommandParser {
     private val playSearchRx = Regex("^(?:pon|ponme|pone|reproduce|reproducir|coloca|colocame|quiero escuchar|escuchar|busca en spotify|toca) (?:una cancion de |musica de |canciones de |la cancion |el album |algo de |a )?(.+?)(?: en spotify)?$")
     private val openRx = Regex("^(?:abre|abrir|abreme|abri|abra|lanza|entra a|entrar a|inicia|ejecuta) (?:la app |la aplicacion |el app |el |la |a )?(.+)$")
 
+    /** true si la última orden vino en inglés (para responder en inglés). */
+    var english = false
+        private set
+
+    // ---- Inglés ----
+    private val enNavRx = Regex("^(?:please )?(?:take me to|navigate to|go to|drive to|directions to|route to|lets go to|let's go to|how do i get to|get me to|find) (?:the )?(.+)$")
+    private val enPlayRx = Regex("^(?:please )?(?:play|put on|i want to listen to|listen to) (?:some |the song |music by |songs by |music from |something by |a song by )?(.+?)(?: on spotify)?$")
+    private val enOpenRx = Regex("^(?:please )?(?:open|launch|start) (?:the )?(?:app )?(.+)$")
+
+    private fun parseEnglish(t: String): Command? = when {
+        Regex("(cancel|stop|end|exit) (the )?(route|navigation|trip|directions)").containsMatchIn(t) -> Command.CancelRoute
+        Regex("(how long|how much longer|how far|when (will|do) i (arrive|get there)|what time (will|do) i (arrive|get there)|eta)").containsMatchIn(t) -> Command.HowLong
+        Regex("^(next|next song|next track|skip|skip song|skip this|skip it)$").containsMatchIn(t) -> Command.Next
+        Regex("^(previous|previous song|previous track|go back|last song|back)$").containsMatchIn(t) -> Command.Previous
+        Regex("^(pause|stop|stop the music|pause the music|pause music|stop music)$").containsMatchIn(t) -> Command.Pause
+        Regex("^(play|play music|resume|resume music|continue|play some music|music|unpause)$").containsMatchIn(t) -> Command.Play
+        Regex("^(home|map|show (me )?the map|center|where am i)$").containsMatchIn(t) -> Command.Home
+        Regex("(change|next|switch|another) (the )?voice").containsMatchIn(t) -> Command.NextVoice
+        enOpenRx.matches(t) -> Command.OpenApp(enOpenRx.find(t)!!.groupValues[1])
+        enNavRx.matches(t) -> Command.Navigate(enNavRx.find(t)!!.groupValues[1])
+        enPlayRx.matches(t) -> Command.PlaySearch(enPlayRx.find(t)!!.groupValues[1])
+        else -> null
+    }
+
+    private val englishHint = Regex("\\b(the|to|please|what|how|take|my|song|music|next|open|navigate|stop|skip|you)\\b")
+
     fun parse(raw: String): Command {
         val t = norm(raw)
+        val es = parseSpanish(t, raw)
+        if (es !is Command.Unknown) { english = false; return es }
+        val en = parseEnglish(t)
+        if (en != null) { english = true; return en }
+        english = englishHint.containsMatchIn(t)
+        return es
+    }
+
+    private fun parseSpanish(t: String, raw: String): Command {
         return when {
             t.isBlank() -> Command.Unknown(raw)
             Regex("(cancela|cancelar|termina|terminar|quita|detener|deten|para) (la )?(ruta|navegacion|viaje)").containsMatchIn(t) -> Command.CancelRoute
@@ -109,6 +144,13 @@ class Listener(private val context: Context) {
             .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
             .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)
+            .putExtra("android.speech.extra.EXTRA_ADDITIONAL_LANGUAGES", arrayOf("en-US"))
+            .apply {
+                if (android.os.Build.VERSION.SDK_INT >= 34) {
+                    putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_DETECTION, true)
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_DETECTION_ALLOWED_LANGUAGES, arrayListOf("es-CO", "en-US"))
+                }
+            }
             .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L)
         quietMusic()
         r.startListening(i)
