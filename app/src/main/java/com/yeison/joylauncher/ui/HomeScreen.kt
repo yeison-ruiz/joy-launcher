@@ -14,6 +14,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.core.graphics.drawable.toBitmap
@@ -81,6 +83,7 @@ import com.yeison.joylauncher.data.Nav
 import com.yeison.joylauncher.data.Progress
 import com.yeison.joylauncher.data.RouteGeometry
 import com.yeison.joylauncher.data.Voice
+import com.yeison.joylauncher.data.MicTest
 import com.yeison.joylauncher.data.WakeWord
 import com.yeison.joylauncher.data.Actions
 import com.yeison.joylauncher.data.Prefs
@@ -397,8 +400,9 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
     }
     val wakeMicLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> micGranted = ok }
     LaunchedEffect(Unit) { if (wakeOn && !micGranted) wakeMicLauncher.launch(Manifest.permission.RECORD_AUDIO) }
-    LaunchedEffect(wakeOn, listening, appResumed, micGranted) {
-        if (wakeOn && micGranted && appResumed && !listening) {
+    var micTesting by remember { mutableStateOf(false) }
+    LaunchedEffect(wakeOn, listening, appResumed, micGranted, micTesting) {
+        if (wakeOn && micGranted && appResumed && !listening && !micTesting) {
             delay(1200) // dejamos terminar la voz del asistente antes de volver a escuchar
             wake.start { startListening() }
         } else {
@@ -584,7 +588,37 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
         }
         if (showSettings) {
             var voiceLabel by remember { mutableStateOf(voice.current()) }
+            var micResult by remember { mutableStateOf<String?>(null) }
             SettingsPanel(
+                wakeStatus = when (wakeState) {
+                    WakeWord.State.OFF -> if (!micGranted) "Sin permiso de micrófono" else if (wakeOn) "Apagado (se activa en el mapa)" else "Apagado"
+                    WakeWord.State.LOADING -> "Cargando modelo de voz…"
+                    WakeWord.State.LISTENING -> "Escuchando"
+                    WakeWord.State.ERROR -> "Error: " + (wake.error ?: "desconocido")
+                },
+                wakeHeard = wakeHeard,
+                micResult = micResult,
+                onMicTest = {
+                    if (!micGranted) { wakeMicLauncher.launch(Manifest.permission.RECORD_AUDIO) }
+                    else scope.launch {
+                        micTesting = true
+                        wake.stop()
+                        delay(300)
+                        micResult = "Habla ahora… (3 segundos)"
+                        val r = MicTest.peakLevel(3)
+                        micResult = r.fold(
+                            onSuccess = { lvl ->
+                                when {
+                                    lvl < 200 -> "Nivel $lvl: casi no llega sonido. El micrófono está bloqueado o lo usa otra app."
+                                    lvl < 2000 -> "Nivel $lvl: llega sonido pero bajito. Habla más cerca."
+                                    else -> "Nivel $lvl: el micrófono funciona bien."
+                                }
+                            },
+                            onFailure = { e -> "No se pudo probar: " + e.message }
+                        )
+                        micTesting = false
+                    }
+                },
                 voiceLabel = voiceLabel,
                 onNextVoice = { voiceLabel = voice.nextVoice() },
                 onTestVoice = { voice.test() },
@@ -1478,6 +1512,10 @@ private fun maneuverIcon(m: String?): ImageVector = when (m) {
 
 @Composable
 private fun SettingsPanel(
+    wakeStatus: String,
+    wakeHeard: String,
+    micResult: String?,
+    onMicTest: () -> Unit,
     voiceLabel: String,
     onNextVoice: () -> Unit,
     onTestVoice: () -> Unit,
@@ -1495,9 +1533,11 @@ private fun SettingsPanel(
         Column(
             Modifier
                 .width(460.dp)
+                .padding(vertical = 16.dp)
                 .clip(RoundedCornerShape(24.dp))
                 .background(JoyColors.CardSolid)
                 .clickable(enabled = false) {}
+                .verticalScroll(rememberScrollState())
                 .padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
@@ -1547,6 +1587,22 @@ private fun SettingsPanel(
                 ) {
                     Box(Modifier.size(24.dp).clip(CircleShape).background(Color.White))
                 }
+            }
+            // Diagnóstico
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Color(0xFF202226))
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text("Diagnóstico de “Oye Joy”", color = JoyColors.TextDim, fontSize = 13.sp)
+                Text("Estado: $wakeStatus", color = JoyColors.Text, fontSize = 14.sp)
+                Text("Último que oyó: " + wakeHeard.ifBlank { "(nada todavía)" }, color = JoyColors.Text, fontSize = 14.sp)
+                micResult?.let { Text(it, color = Color(0xFF81C995), fontSize = 14.sp) }
+                Spacer(Modifier.height(4.dp))
+                SettingsButton("Probar micrófono", Icons.Rounded.Mic, primary = false, onClick = onMicTest)
             }
         }
     }
