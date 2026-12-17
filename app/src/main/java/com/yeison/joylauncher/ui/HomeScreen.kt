@@ -230,6 +230,7 @@ private fun MapPanel(hasLocationPermission: Boolean, location: android.location.
         position = CameraPosition.fromLatLngZoom(bogota, 12f)
     }
     var follow by remember { mutableStateOf(true) }
+    var is3D by remember { mutableStateOf(true) }
 
     // Si el usuario mueve el mapa con el dedo, dejamos de seguir el carro
     LaunchedEffect(cameraState.isMoving) {
@@ -239,15 +240,22 @@ private fun MapPanel(hasLocationPermission: Boolean, location: android.location.
     }
 
     // Seguir el carro: mapa inclinado y girando según la dirección cuando va en movimiento
-    LaunchedEffect(location, follow) {
+    // Vista 3D tipo carro nuevo: cámara inclinada detrás del carro, edificios en 3D
+    // y el mapa girando hacia donde vamos.
+    LaunchedEffect(location, follow, is3D) {
         val l = location ?: return@LaunchedEffect
         if (!follow) return@LaunchedEffect
         val moving = l.hasSpeed() && l.speed > 2.5f
+        val bearing = when {
+            !is3D -> 0f
+            moving && l.hasBearing() -> l.bearing
+            else -> cameraState.position.bearing
+        }
         val target = CameraPosition.Builder()
             .target(LatLng(l.latitude, l.longitude))
-            .zoom(if (moving) 16.5f else 15.5f)
-            .tilt(if (moving) 50f else 0f)
-            .bearing(if (moving && l.hasBearing()) l.bearing else cameraState.position.bearing)
+            .zoom(if (is3D) (if (moving) 17.5f else 18f) else 15.5f)
+            .tilt(if (is3D) 65f else 0f)
+            .bearing(bearing)
             .build()
         runCatching { cameraState.animate(CameraUpdateFactory.newCameraPosition(target), 900) }
     }
@@ -272,13 +280,25 @@ private fun MapPanel(hasLocationPermission: Boolean, location: android.location.
         ),
     )
 
-    Box(Modifier.fillMaxSize()) {
-        AnimatedVisibility(
-            visible = !follow,
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(14.dp)
+    Column(
+        Modifier
+            .fillMaxSize()
+            .padding(14.dp),
+        horizontalAlignment = Alignment.End,
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        // Botón 2D / 3D
+        Box(
+            Modifier
+                .size(56.dp)
+                .clip(CircleShape)
+                .background(Color(0xDD0B0F14))
+                .clickable { is3D = !is3D; follow = true },
+            contentAlignment = Alignment.Center
         ) {
+            Text(if (is3D) "2D" else "3D", color = JoyColors.Text, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+        }
+        AnimatedVisibility(visible = !follow) {
             RoundButton(icon = Icons.Rounded.MyLocation, size = 56.dp, onClick = { follow = true })
         }
     }
