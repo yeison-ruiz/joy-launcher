@@ -337,13 +337,15 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
         return out[0]
     }
 
-    fun goTo(place: Place) {
+    fun goTo(place: Place, say: Boolean = true) {
         showMusic = false
         route = null
         destination = place
         follow = true
         nearbyPlaces = null
-        reply("Vamos a ${place.name}")
+        // Dice también la dirección corta para que sepas que es el sitio correcto
+        val where = place.address.split(",").firstOrNull()?.trim().orEmpty()
+        if (say) reply("Vamos a ${place.name}" + if (where.isNotBlank() && !place.name.contains(where)) ", en $where" else "")
     }
 
     /** Busca lugares de un tipo cerca de tu ubicación real y los muestra en el panel. */
@@ -371,18 +373,30 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                 CommandParser.genericPlace(cmd.query)?.let { findNearby(it); return@launch }
                 assistantMsg = "Buscando “${cmd.query}”…"
                 val near = loc?.let { LatLng(it.latitude, it.longitude) }
+                // 1) Búsqueda real en Google Maps alrededor de ti (sedes, zonas, nombres)
+                val results = if (near != null) Nav.search(cmd.query, near, byDistance = false, radiusM = 40000.0) else emptyList()
+                if (results.isNotEmpty()) {
+                    val qn = Actions.norm(cmd.query)
+                    val sameName = results.filter { val n = Actions.norm(it.name); n.contains(qn) || qn.contains(n) }
+                        .sortedBy { distanceTo(it) ?: Float.MAX_VALUE }
+                    if (!Nav.hasZone(cmd.query) && sameName.size >= 2) {
+                        // Cadena con varias sedes (Olímpica, D1, Éxito…): la más cercana, y la lista por si quieres otra
+                        val best = sameName.first()
+                        goTo(best, say = false)
+                        nearbyTitle = cmd.query.replaceFirstChar { it.uppercase() }
+                        nearbyPlaces = sameName
+                        val d = distanceTo(best)?.let { RouteGeometry.formatDistance(it.toDouble()) }
+                        reply("Vamos a la ${best.name} más cercana" + (d?.let { ", a $it" } ?: "") + ". Si quieres otra, escógela en la lista")
+                    } else {
+                        goTo(results.first())
+                    }
+                    return@launch
+                }
+                // 2) Si no, el buscador de direcciones
                 val first = Nav.autocomplete(cmd.query, near).firstOrNull()
                 val place = first?.let { Nav.place(it.placeId) }
-                if (place == null) {
-                    // No hay un sitio con ese nombre: probamos como tipo de lugar cerca de ti
-                    findNearby(cmd.query)
-                } else {
-                    showMusic = false
-                    route = null
-                    destination = place
-                    follow = true
-                    reply("Vamos a ${place.name}")
-                }
+                if (place != null) goTo(place)
+                else findNearby(cmd.query) // 3) Como tipo de lugar cerca de ti
             }
             Command.CancelRoute -> {
                 if (destination != null) { destination = null; route = null; progress = null; reply("Listo, cancelé la ruta") }
@@ -556,7 +570,9 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                         is Command.Nearby -> "cerca: " + cmd.what
                         is Command.Unknown -> "no entendido"
                     }
-                    if (cmd is Command.Unknown && Groq.configured) askAi(text) else execute(cmd)
+                    val pick = nearbyPlaces?.let { list -> ordinalPick(text)?.let { i -> list.getOrNull(i) } }
+                    if (pick != null) goTo(pick)
+                    else if (cmd is Command.Unknown && Groq.configured) askAi(text) else execute(cmd)
                 }
             }
         )
@@ -1255,6 +1271,23 @@ private fun toEnglish(es: String): String {
         es.startsWith("No te entendí") -> "Sorry, I didn't get that. You can say: take me to, play music, next song or cancel the route"
         else -> es
     }
+}
+
+/** "la primera", "la segunda", "el tercero", "la más cerca", "esa" → posición en la lista. */
+private fun ordinalPick(text: String): Int? {
+    val t = Actions.norm(text)
+    val words = listOf(
+        Regex("\\b(primer[oa]?|uno|una|1|first|la mas cerca(na)?|el mas cerca(no)?|esa|ese|esa misma|that one)\\b") to 0,
+        Regex("\\b(segund[oa]|dos|2|second)\\b") to 1,
+        Regex("\\b(tercer[oa]?|tres|3|third)\\b") to 2,
+        Regex("\\b(cuart[oa]|cuatro|4|fourth)\\b") to 3,
+        Regex("\\b(quint[oa]|cinco|5|fifth)\\b") to 4,
+        Regex("\\b(sext[oa]|seis|6|sixth)\\b") to 5,
+    )
+    // Solo si la frase es corta (una elección), no una orden nueva
+    if (t.split(" ").size > 6) return null
+    for ((rx, i) in words.reversed()) if (rx.containsMatchIn(t)) return i
+    return null
 }
 
 // ============================== LUGARES CERCANOS ==============================

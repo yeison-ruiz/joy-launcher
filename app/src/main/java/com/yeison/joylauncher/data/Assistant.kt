@@ -34,7 +34,7 @@ object CommandParser {
         .replace(Regex("\\s+"), " ")
 
     private val navRx = Regex(
-        "^(?:por favor )?(?:llevame|lleva me|vamos|ir|quiero ir|navega|navegar|como llego|como llegar|ruta|busca|buscar|dame la ruta)" +
+        "^(?:por favor )?(?:llevame|lleva me|llevenme|lleveme|me llevas|me lleva|llame|llama|llamame|lleve|vamos|vamonos|ir|quiero ir|necesito ir|navega|navegar|como llego|como llegar|ruta|busca|buscar|buscame|dame la ruta|guiame|guia me)" +
             "(?: (?:a|al|a la|hasta|hasta el|hasta la|hacia|para|por))? (.+)$"
     )
     private val playlistRx = Regex("^(?:pon|ponme|pone|reproduce|coloca|colocame|play|put on) (?:mi |la |una |my |the )?(?:playlist|lista|lista de reproduccion) (?:de |del |que se llama |llamada |called )?(.+)$")

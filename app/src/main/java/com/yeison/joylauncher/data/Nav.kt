@@ -63,16 +63,25 @@ object Nav {
 
     @Volatile var lastError: String? = null
 
-    /** Lugares cercanos de un tipo ("gasolinera", "restaurante"), ordenados por cercanía. */
-    suspend fun nearby(query: String, near: LatLng): List<Place> = withContext(Dispatchers.IO) {
+    private val zoneRx = Regex("\\b(norte|sur|oriente|occidente|centro|este|oeste|barrio|sector|calle|carrera|avenida|av|cra|cl|diagonal|transversal|via|vereda|municipio|en|del|de la)\\b")
+
+    /** ¿Dijiste una zona o referencia ("del centro", "en el norte", "calle 30")? */
+    fun hasZone(q: String) = zoneRx.containsMatchIn(q.lowercase())
+
+    /**
+     * Búsqueda real en Google Maps alrededor de ti.
+     * [byDistance] = true ordena por cercanía; false por lo que mejor coincide (respeta la zona que dijiste).
+     */
+    suspend fun search(query: String, near: LatLng, byDistance: Boolean, radiusM: Double = 8000.0, max: Int = 6): List<Place> = withContext(Dispatchers.IO) {
         val body = JSONObject()
             .put("textQuery", query)
             .put("languageCode", "es")
-            .put("maxResultCount", 6)
-            .put("rankPreference", "DISTANCE")
+            .put("regionCode", "CO")
+            .put("maxResultCount", max)
+            .put("rankPreference", if (byDistance) "DISTANCE" else "RELEVANCE")
             .put("locationBias", JSONObject().put("circle", JSONObject()
                 .put("center", JSONObject().put("latitude", near.latitude).put("longitude", near.longitude))
-                .put("radius", 6000.0)))
+                .put("radius", radiusM.coerceAtMost(50000.0))))
         val j = request("https://places.googleapis.com/v1/places:searchText", "POST",
             "places.displayName,places.formattedAddress,places.location", body) ?: return@withContext emptyList()
         val arr = j.optJSONArray("places") ?: return@withContext emptyList()
@@ -86,6 +95,11 @@ object Nav {
             )
         }
     }
+
+    /** Lugares de un tipo cerca de ti ("gasolinera", "cancha sintética en el norte"). */
+    suspend fun nearby(query: String, near: LatLng): List<Place> =
+        if (hasZone(query)) search(query, near, byDistance = false, radiusM = 30000.0)
+        else search(query, near, byDistance = true, radiusM = 8000.0)
 
     suspend fun autocomplete(query: String, near: LatLng?): List<Suggestion> = withContext(Dispatchers.IO) {
         if (query.isBlank()) return@withContext emptyList()
