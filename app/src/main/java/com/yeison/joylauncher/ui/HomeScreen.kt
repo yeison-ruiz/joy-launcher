@@ -81,6 +81,7 @@ import com.yeison.joylauncher.data.Nav
 import com.yeison.joylauncher.data.Progress
 import com.yeison.joylauncher.data.RouteGeometry
 import com.yeison.joylauncher.data.Voice
+import com.yeison.joylauncher.data.Actions
 import com.yeison.joylauncher.data.Prefs
 import com.yeison.joylauncher.data.Listener
 import com.yeison.joylauncher.data.Command
@@ -302,26 +303,38 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                     reply("Te faltan ${(sec + 59) / 60} minutos y " + RouteGeometry.formatDistance(m).replace("km", "kilómetros").replace(" m", " metros") + ". Llegas a las $eta")
                 }
             }
-            Command.Play -> { if (media.hasSession()) media.play() else Apps.launch(context, Apps.SPOTIFY); assistantMsg = "Música" }
-            Command.Pause -> { media.pause(); assistantMsg = "Pausado" }
-            Command.Next -> { media.next(); assistantMsg = "Siguiente canción" }
-            Command.Previous -> { media.previous(); assistantMsg = "Canción anterior" }
-            is Command.PlaySearch -> {
-                if (!media.playFromSearch(cmd.query)) {
-                    runCatching {
-                        context.startActivity(
-                            android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("spotify:search:" + cmd.query))
-                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                        )
+            Command.Play -> {
+                if (media.hasSession()) media.play() else Actions.mediaKey(context, android.view.KeyEvent.KEYCODE_MEDIA_PLAY)
+                // Si no había nada sonando, abrimos Spotify y le damos play
+                if (!nowPlaying.isPlaying && nowPlaying.title.isBlank()) scope.launch {
+                    if (!media.hasSession()) {
+                        Apps.launch(context, Apps.SPOTIFY)
+                        delay(2500)
+                        Actions.mediaKey(context, android.view.KeyEvent.KEYCODE_MEDIA_PLAY)
                     }
                 }
-                reply("Poniendo ${cmd.query}")
+                assistantMsg = "Poniendo música"
+            }
+            Command.Pause -> {
+                if (media.hasSession()) media.pause() else Actions.mediaKey(context, android.view.KeyEvent.KEYCODE_MEDIA_PAUSE)
+                assistantMsg = "Pausado"
+            }
+            Command.Next -> {
+                if (media.hasSession()) media.next() else Actions.mediaKey(context, android.view.KeyEvent.KEYCODE_MEDIA_NEXT)
+                assistantMsg = "Siguiente canción"
+            }
+            Command.Previous -> {
+                if (media.hasSession()) media.previous() else Actions.mediaKey(context, android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+                assistantMsg = "Canción anterior"
+            }
+            is Command.PlaySearch -> {
+                val ok = Actions.playFromSearch(context, cmd.query) || media.playFromSearch(cmd.query)
+                if (ok) reply("Poniendo ${cmd.query}") else reply("No pude abrir Spotify")
             }
             is Command.OpenApp -> scope.launch {
                 val all = withContext(Dispatchers.IO) { Apps.loadAll(context) }
-                val q = cmd.name.lowercase()
-                val app = all.firstOrNull { it.label.lowercase() == q } ?: all.firstOrNull { it.label.lowercase().contains(q) }
-                if (app != null) { Apps.launch(context, app.packageName); assistantMsg = "Abriendo ${app.label}" }
+                val app = Actions.findApp(all, cmd.name)
+                if (app != null) { assistantMsg = "Abriendo ${app.label}"; Apps.launch(context, app.packageName) }
                 else reply("No encontré la app ${cmd.name}")
             }
             Command.Home -> { follow = true; reply("Listo") }

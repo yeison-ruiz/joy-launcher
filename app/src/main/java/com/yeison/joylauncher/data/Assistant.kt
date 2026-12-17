@@ -33,8 +33,8 @@ object CommandParser {
         "^(?:por favor )?(?:llevame|lleva me|vamos|ir|quiero ir|navega|navegar|como llego|como llegar|ruta|busca|buscar|dame la ruta)" +
             "(?: (?:a|al|a la|hasta|hasta el|hasta la|hacia|para|por))? (.+)$"
     )
-    private val playSearchRx = Regex("^(?:pon|ponme|reproduce|reproducir|coloca|quiero escuchar|escuchar) (?:musica de |canciones de |la cancion |el album |a )?(.+?)(?: en spotify)?$")
-    private val openRx = Regex("^(?:abre|abrir|abreme|abri|lanza) (?:la app |la aplicacion |el |la )?(.+)$")
+    private val playSearchRx = Regex("^(?:pon|ponme|pone|reproduce|reproducir|coloca|colocame|quiero escuchar|escuchar|busca en spotify|toca) (?:una cancion de |musica de |canciones de |la cancion |el album |algo de |a )?(.+?)(?: en spotify)?$")
+    private val openRx = Regex("^(?:abre|abrir|abreme|abri|abra|lanza|entra a|entrar a|inicia|ejecuta) (?:la app |la aplicacion |el app |el |la |a )?(.+)$")
 
     fun parse(raw: String): Command {
         val t = norm(raw)
@@ -45,7 +45,7 @@ object CommandParser {
             Regex("^(siguiente|cambia(la)?|cambia la cancion|otra cancion|adelanta|la siguiente)").containsMatchIn(t) -> Command.Next
             Regex("^(anterior|la anterior|devuelve|atras|repite)").containsMatchIn(t) -> Command.Previous
             Regex("^(pausa|pausar|para la musica|deten la musica|silencio|para)$").containsMatchIn(t) -> Command.Pause
-            Regex("^(play|pon musica|ponme musica|reproduce|continua|sigue|dale play|reanuda|pon la musica)$").containsMatchIn(t) -> Command.Play
+            Regex("^(play|musica|pon musica|ponme musica|pon algo de musica|reproduce|reproducir|continua|sigue|dale play|reanuda|pon la musica|quiero musica|quiero escuchar musica)$").containsMatchIn(t) -> Command.Play
             Regex("^(inicio|mapa|ve al mapa|centra|mi ubicacion|donde estoy)").containsMatchIn(t) -> Command.Home
             openRx.matches(t) -> Command.OpenApp(openRx.find(t)!!.groupValues[1])
             navRx.matches(t) -> Command.Navigate(navRx.find(t)!!.groupValues[1])
