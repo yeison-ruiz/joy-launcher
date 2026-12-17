@@ -451,13 +451,13 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
         Modifier
             .fillMaxSize()
             .background(JoyColors.Background)
-            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .windowInsetsPadding(WindowInsets.displayCutout)
     ) {
         Row(
             Modifier
                 .fillMaxSize()
-                .padding(top = 8.dp, end = 8.dp, bottom = 8.dp)
         ) {
+            Box(Modifier.fillMaxHeight().padding(vertical = 8.dp)) {
             AppRail(
                 now = now,
                 railApps = railApps,
@@ -467,12 +467,14 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                 onMusic = { showMusic = !showMusic },
                 onApps = { showDrawer = true },
             )
+            }
 
+            // Mapa de borde a borde: sin márgenes arriba, abajo ni a la derecha
             Box(
                 Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .clip(RoundedCornerShape(22.dp))
+                    .clip(RoundedCornerShape(topStart = 22.dp, bottomStart = 22.dp))
                     .background(JoyColors.MapBg)
             ) {
                 MapPanel(

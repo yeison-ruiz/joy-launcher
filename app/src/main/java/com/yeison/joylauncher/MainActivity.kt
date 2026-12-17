@@ -19,6 +19,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
+        hideBars()
         media = MediaHub(applicationContext)
         location = LocationHub(applicationContext)
         setContent {
@@ -26,8 +28,21 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Pantalla completa: sin barra de estado ni de navegación (se muestran deslizando desde el borde). */
+    private fun hideBars() {
+        val c = androidx.core.view.WindowInsetsControllerCompat(window, window.decorView)
+        c.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+        c.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) hideBars()
+    }
+
     override fun onResume() {
         super.onResume()
+        hideBars()
         media.start()
         if (hasLocationPermission()) location.start()
     }
