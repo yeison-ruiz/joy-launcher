@@ -119,11 +119,17 @@ class WakeWord(private val context: Context) {
             _state.value = State.LISTENING
             thread = Thread {
                 val buf = ShortArray(3200) // 0,2 s
+                var ambient = 300.0   // ruido de fondo (se va ajustando solo)
+                var segPeak = 0.0     // lo más fuerte de la frase actual
                 audio.startRecording()
                 try {
                     while (running) {
                         val n = audio.read(buf, 0, buf.size)
                         if (n <= 0) continue
+                        // Volumen de este pedacito (antes de amplificar)
+                        var sum = 0.0
+                        for (i in 0 until n) { val v = buf[i].toDouble(); sum += v * v }
+                        val rms = kotlin.math.sqrt(sum / n)
                         // Con música sonando se sube un poco más tu voz (la música ya se restó con el eco)
                         val g = gain * (if (am.isMusicActive) 1.5f else 1f)
                         for (i in 0 until n) {
@@ -131,16 +137,21 @@ class WakeWord(private val context: Context) {
                             buf[i] = v.coerceIn(-32768, 32767).toShort()
                         }
                         val done = rec.acceptWaveForm(buf, n)
+                        val partialNow = if (done) "" else JSONObject(rec.partialResult).optString("partial")
+                        if (done || partialNow.isNotBlank()) segPeak = maxOf(segPeak, rms)
+                        else ambient = ambient * 0.95 + rms * 0.05
                         if (done) {
+                            val loudRatio = segPeak / maxOf(ambient, 80.0)
+                            segPeak = 0.0
                             val res = JSONObject(rec.result)
                             val text = res.optString("text")
                             if (text.isNotBlank()) {
                                 val words = res.optJSONArray("result")
                                 val confs = if (words == null) emptyList() else (0 until words.length()).map { words.getJSONObject(it).optDouble("conf", 1.0) }
-                                main.post { if (running) check(text, confs) }
+                                main.post { if (running) check(text, confs, loudRatio) }
                             }
                         } else {
-                            val p = JSONObject(rec.partialResult).optString("partial")
+                            val p = partialNow
                             if (p.isNotBlank()) main.post { _heard.value = p.takeLast(40) }
                         }
                     }
@@ -172,13 +183,16 @@ class WakeWord(private val context: Context) {
     }
 
     /** Qué tan seguro debe estar el detector según la sensibilidad. */
-    private val minConf get() = when (sensitivity) { 0 -> 0.92; 2 -> 0.72; else -> 0.83 }
+    private val minConf get() = when (sensitivity) { 0 -> 0.95; 2 -> 0.8; else -> 0.9 }
+    /** Cuánto más fuerte que el fondo debe sonar tu voz (un video lejos suena parejo con el fondo). */
+    private val minLoud get() = when (sensitivity) { 0 -> 4.0; 2 -> 2.2; else -> 3.0 }
 
-    private fun check(text: String, confs: List<Double> = emptyList()) {
+    private fun check(text: String, confs: List<Double> = emptyList(), loudRatio: Double = 99.0) {
         if (text.isNotBlank()) _heard.value = text.takeLast(40)
         val w = text.lowercase().split(Regex("\\s+")).filter { it.isNotBlank() && it != "[unk]" }
         // Solo "Oye Joy" dicho solo: si viene en medio de una frase (un video, una conversación) no cuenta
-        if (w.size !in 2..3) return
+        if (w.size != 2) return
+        if (loudRatio < minLoud) return
         if (!isWake(w.take(2).joinToString(" "))) return
         if (confs.size >= 2 && (confs[0] + confs[1]) / 2 < minConf) return
         val now = System.currentTimeMillis()
