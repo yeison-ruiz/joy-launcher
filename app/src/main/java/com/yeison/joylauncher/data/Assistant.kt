@@ -18,6 +18,7 @@ sealed class Command {
     object Next : Command()
     object Previous : Command()
     data class PlaySearch(val query: String) : Command()
+    data class PlayPlaylist(val name: String) : Command()
     data class OpenApp(val name: String) : Command()
     object Home : Command()
     object NextVoice : Command()
@@ -34,6 +35,7 @@ object CommandParser {
         "^(?:por favor )?(?:llevame|lleva me|vamos|ir|quiero ir|navega|navegar|como llego|como llegar|ruta|busca|buscar|dame la ruta)" +
             "(?: (?:a|al|a la|hasta|hasta el|hasta la|hacia|para|por))? (.+)$"
     )
+    private val playlistRx = Regex("^(?:pon|ponme|pone|reproduce|coloca|colocame|play|put on) (?:mi |la |una |my |the )?(?:playlist|lista|lista de reproduccion) (?:de |del |que se llama |llamada |called )?(.+)$")
     private val playSearchRx = Regex("^(?:pon|ponme|pone|reproduce|reproducir|coloca|colocame|quiero escuchar|escuchar|busca en spotify|toca) (?:una cancion de |musica de |canciones de |la cancion |el album |algo de |a )?(.+?)(?: en spotify)?$")
     private val openRx = Regex("^(?:abre|abrir|abreme|abri|abra|lanza|entra a|entrar a|inicia|ejecuta) (?:la app |la aplicacion |el app |el |la |a )?(.+)$")
 
@@ -57,6 +59,7 @@ object CommandParser {
         Regex("(change|next|switch|another) (the )?voice").containsMatchIn(t) -> Command.NextVoice
         enOpenRx.matches(t) -> Command.OpenApp(enOpenRx.find(t)!!.groupValues[1])
         enNavRx.matches(t) -> Command.Navigate(enNavRx.find(t)!!.groupValues[1])
+        playlistRx.matches(t) -> Command.PlayPlaylist(playlistRx.find(t)!!.groupValues[1])
         enPlayRx.matches(t) -> Command.PlaySearch(enPlayRx.find(t)!!.groupValues[1])
         else -> null
     }
@@ -86,6 +89,7 @@ object CommandParser {
             Regex("(cambia|cambiar|otra|siguiente) (la )?voz").containsMatchIn(t) -> Command.NextVoice
             openRx.matches(t) -> Command.OpenApp(openRx.find(t)!!.groupValues[1])
             navRx.matches(t) -> Command.Navigate(navRx.find(t)!!.groupValues[1])
+            playlistRx.matches(t) -> Command.PlayPlaylist(playlistRx.find(t)!!.groupValues[1])
             playSearchRx.matches(t) -> Command.PlaySearch(playSearchRx.find(t)!!.groupValues[1])
             else -> Command.Unknown(raw)
         }

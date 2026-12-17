@@ -123,9 +123,12 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
     var showMusic by remember { mutableStateOf(true) }
     var showSearch by remember { mutableStateOf(false) }
     var artistPanel by remember { mutableStateOf<Spotify.Panel?>(null) }
-    val lastPanel = remember { mutableStateOf<Spotify.Panel?>(null) }
-    // Se esconde solo después de un rato
-    LaunchedEffect(artistPanel) { if (artistPanel != null) { delay(45_000); artistPanel = null } }
+    var musicPanelOpen by remember { mutableStateOf(false) }
+    var panelTab by remember { mutableStateOf(0) }
+    var myPlaylists by remember { mutableStateOf<List<Spotify.SpPlaylist>?>(null) }
+    var panelTouch by remember { mutableStateOf(0) }
+    // Se esconde solo si no lo tocas en un rato
+    LaunchedEffect(musicPanelOpen, panelTouch) { if (musicPanelOpen) { delay(45_000); musicPanelOpen = false } }
     var showSettings by remember { mutableStateOf(false) }
     var destination by remember { mutableStateOf<Place?>(null) }
     var route by remember { mutableStateOf<RouteInfo?>(null) }
@@ -359,7 +362,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                     val played = Spotify.play(context, q) { Actions.mediaKey(context, android.view.KeyEvent.KEYCODE_MEDIA_PLAY) }
                     if (played != null) {
                         showMusic = true
-                        artistPanel = played.panel
+                        if (played.panel != null) { artistPanel = played.panel; panelTab = 0; musicPanelOpen = true }
                         reply("Poniendo ${played.label}")
                     }
                     else reply(Spotify.lastError ?: "No pude ponerla")
@@ -393,6 +396,13 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                 }
                 if (changed) reply("Poniendo $q")
                 else reply("Spotify no puso $q. Pon la canción a mano y avísame")
+            }
+            is Command.PlayPlaylist -> scope.launch {
+                if (!Spotify.connected.value) { reply("Primero conecta Spotify en Ajustes"); return@launch }
+                assistantMsg = "Buscando tu playlist ${cmd.name}…"
+                val name = Spotify.playPlaylistNamed(context, cmd.name) { Actions.mediaKey(context, android.view.KeyEvent.KEYCODE_MEDIA_PLAY) }
+                if (name != null) { showMusic = true; reply("Poniendo tu playlist $name") }
+                else reply(Spotify.lastError ?: "No encontré esa playlist")
             }
             is Command.OpenApp -> scope.launch {
                 val all = withContext(Dispatchers.IO) { Apps.loadAll(context) }
@@ -439,6 +449,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                         Command.HowLong -> "cuánto falta"
                         Command.Home -> "inicio"
                         Command.NextVoice -> "cambiar voz"
+                        is Command.PlayPlaylist -> "playlist " + cmd.name
                         is Command.Unknown -> "no entendido"
                     }
                     execute(cmd)
@@ -535,6 +546,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                     }
                     if (showMusic) {
                         MediaCard(
+                            onLibrary = { musicPanelOpen = !musicPanelOpen; if (artistPanel == null) panelTab = 1 },
                             np = nowPlaying,
                             hasAccess = hasMediaAccess,
                             media = media,
@@ -637,30 +649,50 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
             }
         }
 
-        // Panel con las canciones del artista (se despliega desde la derecha)
-        val panelNow = artistPanel
+        // Panel de música: canciones del artista y tus playlists (se despliega desde la derecha)
+        LaunchedEffect(musicPanelOpen, panelTab) {
+            if (musicPanelOpen && panelTab == 1 && myPlaylists == null && Spotify.connected.value) myPlaylists = Spotify.playlists(context)
+        }
         AnimatedVisibility(
-            visible = panelNow != null,
+            visible = musicPanelOpen,
             enter = slideInHorizontally { it } + fadeIn(),
             exit = slideOutHorizontally { it } + fadeOut(),
             modifier = Modifier.align(Alignment.CenterEnd)
         ) {
-            val p = panelNow ?: lastPanel.value
-            if (p != null) {
-                lastPanel.value = p
-                ArtistSongs(
-                    panel = p,
-                    nowTitle = nowPlaying.title,
-                    onPlay = { idx ->
-                        scope.launch {
-                            if (!Spotify.playFromPanel(context, p, idx) { Actions.mediaKey(context, android.view.KeyEvent.KEYCODE_MEDIA_PLAY) })
-                                reply(Spotify.lastError ?: "No pude ponerla")
-                            else showMusic = true
-                        }
-                    },
-                    onClose = { artistPanel = null }
-                )
-            }
+            val wakeSpotify = { Actions.mediaKey(context, android.view.KeyEvent.KEYCODE_MEDIA_PLAY) }
+            MusicPanel(
+                artist = artistPanel,
+                playlists = myPlaylists,
+                tab = panelTab,
+                connected = Spotify.connected.collectAsState().value,
+                nowTitle = nowPlaying.title,
+                onTab = { panelTab = it; panelTouch++ },
+                onPlayTrack = { idx ->
+                    panelTouch++
+                    val p = artistPanel
+                    if (p != null) scope.launch {
+                        if (Spotify.playFromPanel(context, p, idx, wakeSpotify)) showMusic = true
+                        else reply(Spotify.lastError ?: "No pude ponerla")
+                    }
+                },
+                onPlayAll = {
+                    panelTouch++
+                    val p = artistPanel
+                    if (p != null) scope.launch {
+                        if (Spotify.playFromPanel(context, p, 0, wakeSpotify)) showMusic = true
+                        else reply(Spotify.lastError ?: "No pude ponerla")
+                    }
+                },
+                onPlayPlaylist = { pl ->
+                    panelTouch++
+                    scope.launch {
+                        if (Spotify.playContext(context, pl.uri, wakeSpotify)) { showMusic = true; assistantMsg = "Poniendo ${pl.name}" }
+                        else reply(Spotify.lastError ?: "No pude ponerla")
+                    }
+                },
+                onConnect = { showSettings = true; musicPanelOpen = false },
+                onClose = { musicPanelOpen = false }
+            )
         }
 
         AnimatedVisibility(visible = showDrawer, enter = fadeIn(), exit = fadeOut()) {
@@ -1087,75 +1119,152 @@ private fun toEnglish(es: String): String {
 // ============================== PANEL DEL ARTISTA ==============================
 
 @Composable
-private fun ArtistSongs(panel: Spotify.Panel, nowTitle: String, onPlay: (Int) -> Unit, onClose: () -> Unit) {
-    val shape = RoundedCornerShape(topStart = 26.dp, bottomStart = 26.dp)
+private fun MusicPanel(
+    artist: Spotify.Panel?,
+    playlists: List<Spotify.SpPlaylist>?,
+    tab: Int,
+    connected: Boolean,
+    nowTitle: String,
+    onTab: (Int) -> Unit,
+    onPlayTrack: (Int) -> Unit,
+    onPlayAll: () -> Unit,
+    onPlayPlaylist: (Spotify.SpPlaylist) -> Unit,
+    onConnect: () -> Unit,
+    onClose: () -> Unit,
+) {
+    val shape = RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp)
+    val green = Color(0xFF1ED760)
     Column(
         Modifier
-            .padding(top = 78.dp, bottom = 92.dp)
-            .width(290.dp)
+            .padding(top = 74.dp, bottom = 88.dp)
+            .width(310.dp)
             .fillMaxHeight()
             .clip(shape)
-            .background(Brush.verticalGradient(listOf(Color(0xF52A2440), Color(0xF5181A20), Color(0xF5141519))))
-            .border(1.dp, Color(0x26FFFFFF), shape)
+            .background(Color(0xFA121317))
+            .border(1.dp, Color(0x22FFFFFF), shape)
             .clickable(enabled = false) {}
     ) {
-        // Encabezado: foto y nombre del artista
-        Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 8.dp, top = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier
-                    .size(46.dp)
-                    .clip(CircleShape)
-                    .background(Brush.linearGradient(listOf(Color(0xFF9B72F2), Color(0xFF4C8DF6)))),
-                contentAlignment = Alignment.Center
-            ) {
-                if (panel.image != null) coil.compose.AsyncImage(
-                    model = panel.image, contentDescription = null,
+        // ---- Encabezado con la foto del artista de fondo ----
+        Box(Modifier.fillMaxWidth().height(if (tab == 0 && artist != null) 104.dp else 58.dp)) {
+            if (tab == 0 && artist?.image != null) {
+                coil.compose.AsyncImage(
+                    model = artist.image, contentDescription = null,
                     contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                ) else Icon(Icons.Rounded.Person, null, tint = Color.White, modifier = Modifier.size(24.dp))
+                    modifier = Modifier.matchParentSize().graphicsLayer { alpha = 0.55f }
+                )
+            } else {
+                Box(Modifier.matchParentSize().background(Brush.linearGradient(listOf(Color(0xFF3A2D6E), Color(0xFF1B3B66)))))
             }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(panel.artist, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("${panel.tracks.size} canciones", color = Color(0xFFB9B3D6), fontSize = 12.sp)
+            Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color(0x33000000), Color(0xF2121317)))))
+            Row(
+                Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = 16.dp, end = 10.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        if (tab == 0) (artist?.artist ?: "Canciones") else "Mis playlists",
+                        color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        if (tab == 0) "${artist?.tracks?.size ?: 0} canciones" else "${playlists?.size ?: 0} listas",
+                        color = Color(0xFFB3B3B3), fontSize = 12.sp
+                    )
+                }
+                if (tab == 0 && artist != null) {
+                    Box(
+                        Modifier.size(46.dp).clip(CircleShape).background(green).clickable(onClick = onPlayAll),
+                        contentAlignment = Alignment.Center
+                    ) { Icon(Icons.Rounded.PlayArrow, "Reproducir todo", tint = Color.Black, modifier = Modifier.size(28.dp)) }
+                    Spacer(Modifier.width(8.dp))
+                }
+                Box(
+                    Modifier.size(36.dp).clip(CircleShape).background(Color(0x33FFFFFF)).clickable(onClick = onClose),
+                    contentAlignment = Alignment.Center
+                ) { Icon(Icons.Rounded.Close, "Cerrar", tint = Color.White, modifier = Modifier.size(18.dp)) }
             }
-            Box(
-                Modifier.size(38.dp).clip(CircleShape).background(Color(0x1AFFFFFF)).clickable(onClick = onClose),
-                contentAlignment = Alignment.Center
-            ) { Icon(Icons.Rounded.Close, "Cerrar", tint = Color.White, modifier = Modifier.size(20.dp)) }
         }
-        Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp).height(1.dp).background(Color(0x1AFFFFFF)))
-        LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = PaddingValues(vertical = 6.dp)) {
-            items(panel.tracks.size) { i ->
-                val t = panel.tracks[i]
-                val playing = Actions.norm(t.name) == Actions.norm(nowTitle)
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 2.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(if (playing) Color(0x2E81C995) else Color.Transparent)
-                        .clickable { onPlay(i) }
-                        .padding(horizontal = 8.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(Modifier.size(42.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF2A2C33))) {
-                        if (t.image != null) coil.compose.AsyncImage(
-                            model = t.image, contentDescription = null,
-                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    }
-                    Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(t.name, color = if (playing) Color(0xFF81C995) else Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(t.artist, color = Color(0xFF9AA0A6), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    if (playing) Icon(Icons.Rounded.GraphicEq, "Sonando", tint = Color(0xFF81C995), modifier = Modifier.size(20.dp))
-                    else Icon(Icons.Rounded.PlayArrow, "Poner", tint = Color(0x99FFFFFF), modifier = Modifier.size(20.dp))
+        // ---- Pestañas ----
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("Artista", "Mis playlists").forEachIndexed { i, label ->
+                val sel = tab == i
+                Text(
+                    label,
+                    color = if (sel) Color.Black else Color.White,
+                    fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .clip(Pill)
+                        .background(if (sel) Color.White else Color(0x22FFFFFF))
+                        .clickable { onTab(i) }
+                        .padding(horizontal = 14.dp, vertical = 7.dp)
+                )
+            }
+        }
+        // ---- Lista ----
+        if (!connected) {
+            Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                Text("Conecta tu Spotify para ver tus canciones y playlists", color = Color(0xFFB3B3B3), fontSize = 14.sp)
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "Conectar Spotify", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 14.sp,
+                    modifier = Modifier.clip(Pill).background(green).clickable(onClick = onConnect).padding(horizontal = 16.dp, vertical = 9.dp)
+                )
+            }
+        } else if (tab == 0) {
+            if (artist == null) {
+                Text("Pide una canción y aquí salen las del artista", color = Color(0xFFB3B3B3), fontSize = 14.sp, modifier = Modifier.padding(16.dp))
+            } else LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = PaddingValues(bottom = 8.dp)) {
+                items(artist.tracks.size) { i ->
+                    val t = artist.tracks[i]
+                    val playing = Actions.norm(t.name) == Actions.norm(nowTitle)
+                    SongRow(i + 1, t.name, t.artist, t.image, playing, green) { onPlayTrack(i) }
+                }
+            }
+        } else {
+            val pls = playlists
+            if (pls == null) Text("Cargando tus playlists…", color = Color(0xFFB3B3B3), fontSize = 14.sp, modifier = Modifier.padding(16.dp))
+            else if (pls.isEmpty()) Text("No encontré playlists en tu cuenta", color = Color(0xFFB3B3B3), fontSize = 14.sp, modifier = Modifier.padding(16.dp))
+            else LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = PaddingValues(bottom = 8.dp)) {
+                items(pls.size) { i ->
+                    val p = pls[i]
+                    SongRow(null, p.name, if (p.count > 0) "${p.count} canciones" else "Playlist", p.image, Actions.norm(p.name) == Actions.norm(nowTitle), green) { onPlayPlaylist(p) }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SongRow(n: Int?, title: String, subtitle: String, image: String?, playing: Boolean, green: Color, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp, vertical = 2.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (playing) Color(0x261ED760) else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (n != null) {
+            Box(Modifier.width(22.dp), contentAlignment = Alignment.Center) {
+                if (playing) Icon(Icons.Rounded.GraphicEq, "Sonando", tint = green, modifier = Modifier.size(18.dp))
+                else Text("$n", color = Color(0xFF8A8A8A), fontSize = 13.sp)
+            }
+            Spacer(Modifier.width(6.dp))
+        }
+        Box(Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF282828)), contentAlignment = Alignment.Center) {
+            if (image != null) coil.compose.AsyncImage(
+                model = image, contentDescription = null,
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            ) else Icon(Icons.Rounded.MusicNote, null, tint = Color(0xFF8A8A8A), modifier = Modifier.size(20.dp))
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, color = if (playing) green else Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, color = Color(0xFFA7A7A7), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Icon(Icons.Rounded.PlayCircle, "Poner", tint = if (playing) green else Color(0x88FFFFFF), modifier = Modifier.size(24.dp))
     }
 }
 
@@ -1393,7 +1502,7 @@ private fun RailAppTile(pkg: String, onRemove: () -> Unit) {
 // ============================== MÚSICA ==============================
 
 @Composable
-private fun MediaCard(np: NowPlaying, hasAccess: Boolean, media: MediaHub, modifier: Modifier) {
+private fun MediaCard(onLibrary: () -> Unit, np: NowPlaying, hasAccess: Boolean, media: MediaHub, modifier: Modifier) {
     val context = LocalContext.current
     val shape = RoundedCornerShape(20.dp)
     Column(
@@ -1453,6 +1562,7 @@ private fun MediaCard(np: NowPlaying, hasAccess: Boolean, media: MediaHub, modif
                     color = JoyColors.TextDim, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
             }
+            MediaButton(Icons.Rounded.QueueMusic, "Canciones y playlists", 40.dp) { onLibrary() }
             MediaButton(Icons.Rounded.SkipPrevious, "Anterior", 40.dp) { media.previous() }
             Box(
                 Modifier

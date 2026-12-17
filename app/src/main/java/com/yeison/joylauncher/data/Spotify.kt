@@ -207,16 +207,30 @@ object Spotify {
         return body to (track.getString("name") + if (by.isNotBlank()) " de $by" else "")
     }
 
-    /** El Spotify de esta pantalla como "dispositivo" (o el que esté activo). */
-    private fun deviceId(c: Context): String? {
+    /**
+     * El Spotify de ESTE equipo (la pantalla del carro o el celular donde está la app),
+     * no el del computador ni el reproductor web.
+     * Con [strict] devuelve null si no lo encuentra (para despertarlo y volver a buscar).
+     */
+    private fun deviceId(c: Context, strict: Boolean): String? {
         val r = api(c, "GET", "/me/player/devices") ?: return null
         if (r.code !in 200..299) return null
         val arr = JSONObject(r.body).optJSONArray("devices") ?: return null
         val list = (0 until arr.length()).map { arr.getJSONObject(it) }.filter { !it.optBoolean("is_restricted") }
-        val model = norm(Build.MODEL)
-        return (list.firstOrNull { norm(it.optString("name")) == model && model.isNotBlank() }
-            ?: list.firstOrNull { it.optBoolean("is_active") }
-            ?: list.firstOrNull())?.optString("id")
+        val cr = c.contentResolver
+        val names = listOfNotNull(
+            runCatching { android.provider.Settings.Global.getString(cr, "device_name") }.getOrNull(),
+            runCatching { android.provider.Settings.Secure.getString(cr, "bluetooth_name") }.getOrNull(),
+            Build.MODEL, "${Build.MANUFACTURER} ${Build.MODEL}"
+        ).map { norm(it) }.filter { it.isNotBlank() }.toSet()
+        val byName = list.firstOrNull { norm(it.optString("name")) in names }
+        if (byName != null) return byName.optString("id")
+        val localTypes = setOf("smartphone", "tablet", "automobile")
+        val local = list.filter { it.optString("type").lowercase() in localTypes }
+        val pick = local.firstOrNull { it.optBoolean("is_active") } ?: local.singleOrNull() ?: local.firstOrNull()
+        if (pick != null) return pick.optString("id")
+        if (strict) return null
+        return (list.firstOrNull { it.optBoolean("is_active") } ?: list.firstOrNull())?.optString("id")
     }
 
     data class SpTrack(val name: String, val artist: String, val uri: String, val image: String?)
@@ -248,10 +262,12 @@ object Spotify {
     }
 
     private suspend fun playBody(c: Context, body: JSONObject, wake: () -> Unit): Boolean {
-        var device = deviceId(c)
+        var device = deviceId(c, strict = true)
         if (device == null) {
+            // El Spotify de este equipo está dormido: lo despertamos por detrás
             withContext(Dispatchers.Main) { wake() }
-            repeat(12) { if (device == null) { delay(500); device = deviceId(c) } }
+            repeat(12) { if (device == null) { delay(500); device = deviceId(c, strict = true) } }
+            if (device == null) device = deviceId(c, strict = false)
         }
         if (device == null) { lastError = "Spotify no está abierto en el carro"; return false }
         var r = api(c, "PUT", "/me/player/play?device_id=${enc(device!!)}", body.toString())
@@ -268,6 +284,18 @@ object Spotify {
                 else -> "Spotify respondió ${r.code}"
             }
             return false
+        }
+        // Revisamos que de verdad esté sonando AQUÍ; si no, la pasamos a este equipo
+        delay(1500)
+        val st = api(c, "GET", "/me/player")
+        val ok = st != null && st.code == 200 && runCatching {
+            val j = JSONObject(st.body)
+            j.optBoolean("is_playing") && j.optJSONObject("device")?.optString("id") == device
+        }.getOrDefault(false)
+        if (!ok) {
+            api(c, "PUT", "/me/player", JSONObject().put("device_ids", org.json.JSONArray().put(device)).put("play", true).toString())
+            delay(800)
+            api(c, "PUT", "/me/player/play?device_id=${enc(device!!)}", null)
         }
         return true
     }
@@ -297,5 +325,34 @@ object Spotify {
         }
         if (!playBody(c, body, wake)) return@withContext null
         Played(found.second, panel)
+    }
+
+    data class SpPlaylist(val name: String, val uri: String, val image: String?, val count: Int)
+
+    /** Tus playlists de Spotify. */
+    suspend fun playlists(c: Context): List<SpPlaylist> = withContext(Dispatchers.IO) {
+        val r = api(c, "GET", "/me/playlists?limit=50") ?: return@withContext emptyList()
+        if (r.code !in 200..299) { lastError = "Playlists ${r.code}"; return@withContext emptyList() }
+        val items = JSONObject(r.body).optJSONArray("items") ?: return@withContext emptyList()
+        (0 until items.length()).mapNotNull { items.optJSONObject(it) }.map { p ->
+            val imgs = p.optJSONArray("images")
+            val img = if (imgs != null && imgs.length() > 0) imgs.getJSONObject(0).optString("url") else null
+            val count = p.optJSONObject("tracks")?.optInt("total") ?: p.optJSONObject("items")?.optInt("total") ?: 0
+            SpPlaylist(p.optString("name"), p.optString("uri"), img, count)
+        }
+    }
+
+    suspend fun playContext(c: Context, uri: String, wake: () -> Unit): Boolean = withContext(Dispatchers.IO) {
+        lastError = null
+        playBody(c, JSONObject().put("context_uri", uri), wake)
+    }
+
+    /** "Pon mi playlist de gimnasio": busca entre tus playlists la que más se parezca. */
+    suspend fun playPlaylistNamed(c: Context, name: String, wake: () -> Unit): String? {
+        val list = playlists(c)
+        val q = words(name)
+        val best = list.maxByOrNull { p -> overlap(q, words(p.name)) * 10 - (words(p.name).size - overlap(words(p.name), q)) } ?: return null
+        if (overlap(q, words(best.name)) == 0) { lastError = "No encontré la playlist $name"; return null }
+        return if (playContext(c, best.uri, wake)) best.name else null
     }
 }
