@@ -1334,8 +1334,13 @@ private fun SearchScreen(near: LatLng?, onClose: () -> Unit, onPicked: (Place) -
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
-    val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    var editRef by remember { mutableStateOf<android.widget.EditText?>(null) }
+    fun hideKeyboard() {
+        val v = editRef ?: return
+        (v.context.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
+            .hideSoftInputFromWindow(v.windowToken, 0)
+        v.clearFocus()
+    }
 
     LaunchedEffect(query) {
         if (query.length < 2) { results = emptyList(); return@LaunchedEffect }
@@ -1350,7 +1355,8 @@ private fun SearchScreen(near: LatLng?, onClose: () -> Unit, onPicked: (Place) -
         Modifier
             .fillMaxSize()
             .background(Color(0xF7000000))
-            .padding(horizontal = 32.dp, vertical = 24.dp)
+            .imePadding()
+            .padding(horizontal = 24.dp, vertical = 10.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             CircleButton(onClick = onClose) {
@@ -1360,7 +1366,7 @@ private fun SearchScreen(near: LatLng?, onClose: () -> Unit, onPicked: (Place) -
             Row(
                 Modifier
                     .weight(1f)
-                    .height(56.dp)
+                    .height(50.dp)
                     .clip(Pill)
                     .background(JoyColors.CardSolid)
                     .padding(horizontal = 20.dp),
@@ -1368,21 +1374,37 @@ private fun SearchScreen(near: LatLng?, onClose: () -> Unit, onPicked: (Place) -
             ) {
                 Icon(Icons.Rounded.Search, null, tint = JoyColors.TextDim, modifier = Modifier.size(22.dp))
                 Spacer(Modifier.width(12.dp))
-                Box(Modifier.weight(1f)) {
-                    if (query.isEmpty()) Text("¿A dónde vamos?", color = JoyColors.TextDim, fontSize = 18.sp)
-                    BasicTextField(
-                        value = query,
-                        onValueChange = { query = it },
-                        singleLine = true,
-                        textStyle = TextStyle(color = JoyColors.Text, fontSize = 18.sp),
-                        cursorBrush = SolidColor(JoyColors.Accent),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(onSearch = {}),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .focusRequester(focus)
-                    )
-                }
+                // Campo nativo para que el teclado NO ocupe toda la pantalla en horizontal
+                androidx.compose.ui.viewinterop.AndroidView(
+                    factory = { ctx ->
+                        android.widget.EditText(ctx).apply {
+                            background = null
+                            setPadding(0, 0, 0, 0)
+                            setTextColor(0xFFE8EAED.toInt())
+                            setHintTextColor(0xFF9AA0A6.toInt())
+                            hint = "¿A dónde vamos?"
+                            textSize = 18f
+                            isSingleLine = true
+                            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH or
+                                android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI or
+                                android.view.inputmethod.EditorInfo.IME_FLAG_NO_FULLSCREEN
+                            addTextChangedListener(object : android.text.TextWatcher {
+                                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                                override fun afterTextChanged(s: android.text.Editable?) { query = s?.toString() ?: "" }
+                            })
+                            setOnEditorActionListener { _, _, _ -> hideKeyboard(); true }
+                            editRef = this
+                            requestFocus()
+                            postDelayed({
+                                (ctx.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
+                                    .showSoftInput(this, 0)
+                            }, 250)
+                        }
+                    },
+                    update = { if (it.text.toString() != query) it.setText(query) },
+                    modifier = Modifier.weight(1f)
+                )
                 if (query.isNotEmpty()) {
                     Icon(
                         Icons.Rounded.Close, "Borrar", tint = JoyColors.TextDim,
@@ -1393,10 +1415,14 @@ private fun SearchScreen(near: LatLng?, onClose: () -> Unit, onPicked: (Place) -
                 }
             }
         }
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(8.dp))
         error?.let { Text(it, color = Color(0xFFF28B82), fontSize = 14.sp, modifier = Modifier.padding(bottom = 10.dp)) }
         if (loading && results.isEmpty()) Text("Buscando…", color = JoyColors.TextDim, fontSize = 15.sp)
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (results.isNotEmpty()) Text(
+            "Toca \"Buscar\" en el teclado para esconderlo y ver todas",
+            color = JoyColors.TextDim, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp)
+        )
+        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             items(results.size) { i ->
                 val sug = results[i]
                 Row(
@@ -1404,6 +1430,7 @@ private fun SearchScreen(near: LatLng?, onClose: () -> Unit, onPicked: (Place) -
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp))
                         .clickable {
+                            hideKeyboard()
                             scope.launch {
                                 loading = true
                                 val p = Nav.place(sug.placeId)
@@ -1411,22 +1438,22 @@ private fun SearchScreen(near: LatLng?, onClose: () -> Unit, onPicked: (Place) -
                                 if (p != null) onPicked(p) else error = "No se pudo abrir ese lugar."
                             }
                         }
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
                         Modifier
-                            .size(42.dp)
+                            .size(36.dp)
                             .clip(CircleShape)
                             .background(JoyColors.Control),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Rounded.Place, null, tint = JoyColors.Accent, modifier = Modifier.size(22.dp))
+                        Icon(Icons.Rounded.Place, null, tint = JoyColors.Accent, modifier = Modifier.size(20.dp))
                     }
-                    Spacer(Modifier.width(14.dp))
+                    Spacer(Modifier.width(12.dp))
                     Column {
-                        Text(sug.title, color = JoyColors.Text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (sug.subtitle.isNotBlank()) Text(sug.subtitle, color = JoyColors.TextDim, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(sug.title, color = JoyColors.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (sug.subtitle.isNotBlank()) Text(sug.subtitle, color = JoyColors.TextDim, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
