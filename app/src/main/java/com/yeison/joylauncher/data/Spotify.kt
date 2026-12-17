@@ -219,25 +219,46 @@ object Spotify {
             ?: list.firstOrNull())?.optString("id")
     }
 
-    /**
-     * Pone la canción. Devuelve el nombre de lo que puso o null (mira lastError).
-     * [wake] despierta el Spotify del carro si todavía no aparece como dispositivo.
-     */
-    suspend fun play(c: Context, query: String, wake: () -> Unit): String? = withContext(Dispatchers.IO) {
-        lastError = null
-        val found = search(c, query) ?: run { if (lastError == null) lastError = "No encontré $query"; return@withContext null }
+    data class SpTrack(val name: String, val artist: String, val uri: String, val image: String?)
+    data class Panel(val artist: String, val image: String?, val tracks: List<SpTrack>)
+    data class Played(val label: String, val panel: Panel?)
+
+    private fun toTrack(t: JSONObject): SpTrack {
+        val imgs = t.optJSONObject("album")?.optJSONArray("images")
+        val img = if (imgs != null && imgs.length() > 0) imgs.getJSONObject(imgs.length() - 1).optString("url") else null
+        val artist = t.optJSONArray("artists")?.optJSONObject(0)?.optString("name").orEmpty()
+        return SpTrack(t.getString("name"), artist, t.getString("uri"), img)
+    }
+
+    /** Canciones del artista (para la cola y el panel). */
+    private fun artistPanel(c: Context, artist: String): Panel? {
+        val r = api(c, "GET", "/search?q=${enc("artist:\"$artist\"")}&type=track,artist&limit=10") ?: return null
+        if (r.code !in 200..299) return null
+        val j = JSONObject(r.body)
+        val a = j.optJSONObject("artists")?.optJSONArray("items")?.optJSONObject(0)
+        val aImgs = a?.optJSONArray("images")
+        val aImg = if (aImgs != null && aImgs.length() > 0) aImgs.getJSONObject(aImgs.length() - 1).optString("url") else null
+        val items = j.optJSONObject("tracks")?.optJSONArray("items") ?: return null
+        val wanted = norm(artist)
+        val tracks = (0 until items.length()).map { toTrack(items.getJSONObject(it)) }
+            .filter { norm(it.artist) == wanted || norm(it.artist).contains(wanted) }
+            .distinctBy { norm(it.name) }
+        if (tracks.isEmpty()) return null
+        return Panel(a?.optString("name")?.takeIf { it.isNotBlank() } ?: artist, aImg, tracks)
+    }
+
+    private suspend fun playBody(c: Context, body: JSONObject, wake: () -> Unit): Boolean {
         var device = deviceId(c)
         if (device == null) {
             withContext(Dispatchers.Main) { wake() }
             repeat(12) { if (device == null) { delay(500); device = deviceId(c) } }
         }
-        if (device == null) { lastError = "Spotify no está abierto en el carro"; return@withContext null }
-        var r = api(c, "PUT", "/me/player/play?device_id=${enc(device!!)}", found.first.toString())
+        if (device == null) { lastError = "Spotify no está abierto en el carro"; return false }
+        var r = api(c, "PUT", "/me/player/play?device_id=${enc(device!!)}", body.toString())
         if (r != null && r.code == 404) {
-            // A veces hay que "pasar" la reproducción a este dispositivo primero
             api(c, "PUT", "/me/player", JSONObject().put("device_ids", org.json.JSONArray().put(device)).put("play", false).toString())
             delay(700)
-            r = api(c, "PUT", "/me/player/play?device_id=${enc(device!!)}", found.first.toString())
+            r = api(c, "PUT", "/me/player/play?device_id=${enc(device!!)}", body.toString())
         }
         if (r == null || r.code !in 200..299) {
             lastError = when (r?.code) {
@@ -246,8 +267,35 @@ object Spotify {
                 null -> lastError ?: "Sin conexión con Spotify"
                 else -> "Spotify respondió ${r.code}"
             }
-            return@withContext null
+            return false
         }
-        found.second
+        return true
+    }
+
+    /** Toca una canción del panel: suena esa y siguen las demás (así "siguiente" funciona). */
+    suspend fun playFromPanel(c: Context, panel: Panel, index: Int, wake: () -> Unit): Boolean = withContext(Dispatchers.IO) {
+        val uris = org.json.JSONArray()
+        panel.tracks.forEach { uris.put(it.uri) }
+        playBody(c, JSONObject().put("uris", uris).put("offset", JSONObject().put("position", index)), wake)
+    }
+
+    /**
+     * Pone lo que pediste. Si es una canción, detrás pone más canciones del mismo artista
+     * para que el botón "siguiente" tenga a dónde pasar. Devuelve también el panel del artista.
+     */
+    suspend fun play(c: Context, query: String, wake: () -> Unit): Played? = withContext(Dispatchers.IO) {
+        lastError = null
+        val found = search(c, query) ?: run { if (lastError == null) lastError = "No encontré $query"; return@withContext null }
+        val body = found.first
+        val artistName = if (body.has("context_uri")) found.second else found.second.substringAfterLast(" de ", "")
+        val panel = artistName.takeIf { it.isNotBlank() }?.let { artistPanel(c, it) }
+        if (body.has("uris") && panel != null) {
+            val first = body.getJSONArray("uris").getString(0)
+            val uris = org.json.JSONArray().put(first)
+            panel.tracks.filter { it.uri != first }.forEach { uris.put(it.uri) }
+            body.put("uris", uris)
+        }
+        if (!playBody(c, body, wake)) return@withContext null
+        Played(found.second, panel)
     }
 }

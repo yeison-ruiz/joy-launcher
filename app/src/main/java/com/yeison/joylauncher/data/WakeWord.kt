@@ -39,6 +39,7 @@ class WakeWord(private val context: Context) {
     private var model: Model? = null
     private var recognizer: Recognizer? = null
     @Volatile private var running = false
+    private val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private var thread: Thread? = null
     private val main = Handler(Looper.getMainLooper())
 
@@ -102,8 +103,15 @@ class WakeWord(private val context: Context) {
             recognizer = rec
             val rate = 16000
             val min = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-            val audio = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, 8192) * 2)
+            // VOICE_COMMUNICATION activa la cancelación de eco del equipo (como en llamadas manos libres):
+            // le resta al micrófono la música que suena por los parlantes.
+            var audio = AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, 8192) * 2)
+            if (audio.state != AudioRecord.STATE_INITIALIZED) {
+                audio.release()
+                audio = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, 8192) * 2)
+            }
             check(audio.state == AudioRecord.STATE_INITIALIZED) { "el micrófono está ocupado" }
+            if (android.media.audiofx.AcousticEchoCanceler.isAvailable()) runCatching { android.media.audiofx.AcousticEchoCanceler.create(audio.audioSessionId)?.enabled = true }
             if (AutomaticGainControl.isAvailable()) runCatching { AutomaticGainControl.create(audio.audioSessionId)?.enabled = true }
             if (NoiseSuppressor.isAvailable()) runCatching { NoiseSuppressor.create(audio.audioSessionId)?.enabled = true }
             running = true
@@ -115,7 +123,8 @@ class WakeWord(private val context: Context) {
                     while (running) {
                         val n = audio.read(buf, 0, buf.size)
                         if (n <= 0) continue
-                        val g = gain
+                        // Con música sonando se sube un poco más tu voz (la música ya se restó con el eco)
+                        val g = gain * (if (am.isMusicActive) 1.5f else 1f)
                         for (i in 0 until n) {
                             val v = (buf[i] * g).toInt()
                             buf[i] = v.coerceIn(-32768, 32767).toShort()

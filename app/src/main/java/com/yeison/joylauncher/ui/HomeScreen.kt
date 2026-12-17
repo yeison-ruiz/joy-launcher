@@ -50,6 +50,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
@@ -120,6 +122,10 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
     var follow by remember { mutableStateOf(true) }
     var showMusic by remember { mutableStateOf(true) }
     var showSearch by remember { mutableStateOf(false) }
+    var artistPanel by remember { mutableStateOf<Spotify.Panel?>(null) }
+    val lastPanel = remember { mutableStateOf<Spotify.Panel?>(null) }
+    // Se esconde solo después de un rato
+    LaunchedEffect(artistPanel) { if (artistPanel != null) { delay(45_000); artistPanel = null } }
     var showSettings by remember { mutableStateOf(false) }
     var destination by remember { mutableStateOf<Place?>(null) }
     var route by remember { mutableStateOf<RouteInfo?>(null) }
@@ -350,8 +356,12 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                 val q = cmd.query
                 if (Spotify.connected.value) {
                     assistantMsg = "Buscando $q…"
-                    val name = Spotify.play(context, q) { Actions.mediaKey(context, android.view.KeyEvent.KEYCODE_MEDIA_PLAY) }
-                    if (name != null) { showMusic = true; reply("Poniendo $name") }
+                    val played = Spotify.play(context, q) { Actions.mediaKey(context, android.view.KeyEvent.KEYCODE_MEDIA_PLAY) }
+                    if (played != null) {
+                        showMusic = true
+                        artistPanel = played.panel
+                        reply("Poniendo ${played.label}")
+                    }
                     else reply(Spotify.lastError ?: "No pude ponerla")
                     return@launch
                 }
@@ -623,6 +633,32 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                             .padding(start = 270.dp, end = 14.dp, bottom = 14.dp)
                     )
                 }
+            }
+        }
+
+        // Panel con las canciones del artista (se despliega desde la derecha)
+        val panelNow = artistPanel
+        AnimatedVisibility(
+            visible = panelNow != null,
+            enter = slideInHorizontally { it } + fadeIn(),
+            exit = slideOutHorizontally { it } + fadeOut(),
+            modifier = Modifier.align(Alignment.CenterEnd)
+        ) {
+            val p = panelNow ?: lastPanel.value
+            if (p != null) {
+                lastPanel.value = p
+                ArtistSongs(
+                    panel = p,
+                    nowTitle = nowPlaying.title,
+                    onPlay = { idx ->
+                        scope.launch {
+                            if (!Spotify.playFromPanel(context, p, idx) { Actions.mediaKey(context, android.view.KeyEvent.KEYCODE_MEDIA_PLAY) })
+                                reply(Spotify.lastError ?: "No pude ponerla")
+                            else showMusic = true
+                        }
+                    },
+                    onClose = { artistPanel = null }
+                )
             }
         }
 
@@ -1044,6 +1080,81 @@ private fun toEnglish(es: String): String {
         es == "Listo" -> "Done"
         es.startsWith("No te entendí") -> "Sorry, I didn't get that. You can say: take me to, play music, next song or cancel the route"
         else -> es
+    }
+}
+
+// ============================== PANEL DEL ARTISTA ==============================
+
+@Composable
+private fun ArtistSongs(panel: Spotify.Panel, nowTitle: String, onPlay: (Int) -> Unit, onClose: () -> Unit) {
+    val shape = RoundedCornerShape(topStart = 26.dp, bottomStart = 26.dp)
+    Column(
+        Modifier
+            .padding(top = 78.dp, bottom = 92.dp)
+            .width(290.dp)
+            .fillMaxHeight()
+            .clip(shape)
+            .background(Brush.verticalGradient(listOf(Color(0xF52A2440), Color(0xF5181A20), Color(0xF5141519))))
+            .border(1.dp, Color(0x26FFFFFF), shape)
+            .clickable(enabled = false) {}
+    ) {
+        // Encabezado: foto y nombre del artista
+        Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 8.dp, top = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier
+                    .size(46.dp)
+                    .clip(CircleShape)
+                    .background(Brush.linearGradient(listOf(Color(0xFF9B72F2), Color(0xFF4C8DF6)))),
+                contentAlignment = Alignment.Center
+            ) {
+                if (panel.image != null) coil.compose.AsyncImage(
+                    model = panel.image, contentDescription = null,
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                ) else Icon(Icons.Rounded.Person, null, tint = Color.White, modifier = Modifier.size(24.dp))
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(panel.artist, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("${panel.tracks.size} canciones", color = Color(0xFFB9B3D6), fontSize = 12.sp)
+            }
+            Box(
+                Modifier.size(38.dp).clip(CircleShape).background(Color(0x1AFFFFFF)).clickable(onClick = onClose),
+                contentAlignment = Alignment.Center
+            ) { Icon(Icons.Rounded.Close, "Cerrar", tint = Color.White, modifier = Modifier.size(20.dp)) }
+        }
+        Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp).height(1.dp).background(Color(0x1AFFFFFF)))
+        LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = PaddingValues(vertical = 6.dp)) {
+            items(panel.tracks.size) { i ->
+                val t = panel.tracks[i]
+                val playing = Actions.norm(t.name) == Actions.norm(nowTitle)
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (playing) Color(0x2E81C995) else Color.Transparent)
+                        .clickable { onPlay(i) }
+                        .padding(horizontal = 8.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(Modifier.size(42.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF2A2C33))) {
+                        if (t.image != null) coil.compose.AsyncImage(
+                            model = t.image, contentDescription = null,
+                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(t.name, color = if (playing) Color(0xFF81C995) else Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(t.artist, color = Color(0xFF9AA0A6), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    if (playing) Icon(Icons.Rounded.GraphicEq, "Sonando", tint = Color(0xFF81C995), modifier = Modifier.size(20.dp))
+                    else Icon(Icons.Rounded.PlayArrow, "Poner", tint = Color(0x99FFFFFF), modifier = Modifier.size(20.dp))
+                }
+            }
+        }
     }
 }
 
