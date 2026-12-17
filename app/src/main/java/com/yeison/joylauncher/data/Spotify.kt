@@ -141,8 +141,15 @@ object Spotify {
 
     /** Busca: si dijiste solo un artista pone sus canciones; si no, la canción. Devuelve (uri, nombre). */
     private fun search(c: Context, query: String): Pair<JSONObject, String>? {
-        val r = api(c, "GET", "/search?q=${enc(query)}&type=track,artist&limit=1&market=from_token") ?: return null
-        if (r.code !in 200..299) { lastError = "Búsqueda ${r.code}"; return null }
+        var r = api(c, "GET", "/search?q=${enc(query)}&type=track,artist&limit=1") ?: return null
+        if (r.code == 403) r = api(c, "GET", "/search?q=${enc(query)}&type=track&limit=1") ?: return null
+        if (r.code !in 200..299) {
+            val why = runCatching { JSONObject(r.body).getJSONObject("error").getString("message") }.getOrDefault("")
+            lastError = if (r.code == 403 && why.contains("registered", true))
+                "Tu cuenta no está agregada en la app de Spotify (User Management)"
+            else "Búsqueda ${r.code}: $why".trim()
+            return null
+        }
         val j = JSONObject(r.body)
         val artist = j.optJSONObject("artists")?.optJSONArray("items")?.optJSONObject(0)
         if (artist != null && norm(artist.getString("name")) == norm(query)) {
