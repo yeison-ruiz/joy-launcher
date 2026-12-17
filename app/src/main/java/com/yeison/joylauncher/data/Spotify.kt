@@ -355,4 +355,16 @@ object Spotify {
         if (overlap(q, words(best.name)) == 0) { lastError = "No encontré la playlist $name"; return null }
         return if (playContext(c, best.uri, wake)) best.name else null
     }
+
+    /** Música por género o ánimo: busca una playlist pública y la pone. Devuelve su nombre. */
+    suspend fun playMood(c: Context, query: String, wake: () -> Unit): String? = withContext(Dispatchers.IO) {
+        lastError = null
+        val r = api(c, "GET", "/search?q=${enc(query)}&type=playlist&limit=5") ?: return@withContext null
+        if (r.code !in 200..299) { lastError = "Búsqueda ${r.code}"; return@withContext null }
+        val items = JSONObject(r.body).optJSONObject("playlists")?.optJSONArray("items") ?: return@withContext null
+        val pl = (0 until items.length()).mapNotNull { items.optJSONObject(it) }.firstOrNull() ?: run {
+            lastError = "No encontré música de $query"; return@withContext null
+        }
+        if (playBody(c, JSONObject().put("context_uri", pl.getString("uri")), wake)) pl.optString("name") else null
+    }
 }

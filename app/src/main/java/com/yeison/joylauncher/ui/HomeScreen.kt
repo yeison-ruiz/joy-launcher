@@ -90,6 +90,7 @@ import com.yeison.joylauncher.data.Progress
 import com.yeison.joylauncher.data.RouteGeometry
 import com.yeison.joylauncher.data.Voice
 import com.yeison.joylauncher.data.Spotify
+import com.yeison.joylauncher.data.Groq
 import com.yeison.joylauncher.data.MicTest
 import com.yeison.joylauncher.data.WakeWord
 import com.yeison.joylauncher.data.Actions
@@ -124,6 +125,12 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
     var showSearch by remember { mutableStateOf(false) }
     var artistPanel by remember { mutableStateOf<Spotify.Panel?>(null) }
     var musicPanelOpen by remember { mutableStateOf(false) }
+    // IA: lugares cercanos encontrados y respuesta larga para mostrar
+    var nearbyPlaces by remember { mutableStateOf<List<Place>?>(null) }
+    var nearbyTitle by remember { mutableStateOf("") }
+    var aiAnswer by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(aiAnswer) { if (aiAnswer != null) { delay(15_000); aiAnswer = null } }
+    LaunchedEffect(nearbyPlaces) { if (nearbyPlaces != null) { delay(60_000); nearbyPlaces = null } }
     var panelTab by remember { mutableStateOf(0) }
     var myPlaylists by remember { mutableStateOf<List<Spotify.SpPlaylist>?>(null) }
     var panelTouch by remember { mutableStateOf(0) }
@@ -421,6 +428,90 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
         if (!ok) assistantMsg = "Necesito permiso del micrófono para escucharte"
         permsTick++
     }
+    // ---- IA (Groq): entiende frases libres ----
+    fun aiContext(): String {
+        val sb = StringBuilder()
+        sb.append("Hora: ").append(SimpleDateFormat("EEEE d 'de' MMMM, h:mm a", Locale("es", "CO")).format(Date())).append('\n')
+        street?.let { sb.append("Calle actual: ").append(it).append('\n') }
+        loc?.let { sb.append("Coordenadas: %.5f, %.5f".format(Locale.US, it.latitude, it.longitude)).append('\n') }
+        sb.append("Velocidad: ").append(speed).append(" km/h\n")
+        weather?.let { sb.append("Clima: ").append(it.tempC).append("°C, ").append(it.label).append('\n') }
+        val d = destination; val r = route
+        if (d != null && r != null) {
+            val m = progress?.remainingMeters ?: r.meters.toDouble()
+            val sec = if (r.meters > 0) (r.seconds * m / r.meters).toInt() else r.seconds
+            val eta = SimpleDateFormat("h:mm a", Locale("es", "CO")).format(Date(System.currentTimeMillis() + sec * 1000L))
+            sb.append("Ruta activa hacia: ").append(d.name).append(" (").append(d.address).append("). Faltan ")
+                .append((sec + 59) / 60).append(" min y ").append(RouteGeometry.formatDistance(m)).append(", llegada ").append(eta).append('\n')
+        } else sb.append("Sin ruta activa\n")
+        if (nowPlaying.title.isNotBlank()) sb.append(if (nowPlaying.isPlaying) "Sonando: " else "En pausa: ")
+            .append(nowPlaying.title).append(" - ").append(nowPlaying.artist).append('\n')
+        nearbyPlaces?.let { list ->
+            sb.append("Lugares mostrados en pantalla:\n")
+            list.forEachIndexed { i, p -> sb.append("${i + 1}) ${p.name} — ${p.address}\n") }
+        }
+        return sb.toString()
+    }
+
+    fun distanceTo(p: Place): Float? {
+        val l = loc ?: return null
+        val out = FloatArray(1)
+        android.location.Location.distanceBetween(l.latitude, l.longitude, p.latLng.latitude, p.latLng.longitude, out)
+        return out[0]
+    }
+
+    fun goTo(place: Place) {
+        showMusic = false
+        route = null
+        destination = place
+        follow = true
+        nearbyPlaces = null
+        reply("Vamos a ${place.name}")
+    }
+
+    fun askAi(text: String) = scope.launch {
+        assistantMsg = "Pensando…"
+        val act = Groq.ask(text, aiContext())
+        if (act == null) { reply(Groq.lastError ?: "No pude pensar en eso ahora"); return@launch }
+        val say = act.say
+        val wakeSpotify = { Actions.mediaKey(context, android.view.KeyEvent.KEYCODE_MEDIA_PLAY) }
+        when (act.action) {
+            "navigate" -> if (act.query.isNotBlank()) execute(Command.Navigate(act.query)) else reply(say)
+            "nearby" -> {
+                val near = loc?.let { LatLng(it.latitude, it.longitude) }
+                if (near == null) { reply("Todavía no tengo tu ubicación"); return@launch }
+                assistantMsg = "Buscando ${act.query} cerca…"
+                val list = Nav.nearby(act.query.ifBlank { text }, near)
+                if (list.isEmpty()) { reply("No encontré ${act.query} cerca"); return@launch }
+                nearbyTitle = act.query.replaceFirstChar { it.uppercase() }
+                nearbyPlaces = list
+                val first = list.first()
+                val dist = distanceTo(first)?.let { RouteGeometry.formatDistance(it.toDouble()) } ?: ""
+                reply("Encontré ${list.size}. La más cerca es ${first.name}" + (if (dist.isNotBlank()) ", a $dist" else "") + ". ¿A cuál vamos?")
+            }
+            "play" -> execute(Command.PlaySearch(act.query))
+            "play_mood" -> {
+                if (!Spotify.connected.value) { reply("Primero conecta Spotify en Ajustes"); return@launch }
+                assistantMsg = "Buscando ${act.query}…"
+                val name = Spotify.playMood(context, act.query, wakeSpotify)
+                if (name != null) { showMusic = true; reply(say.ifBlank { "Poniendo $name" }) }
+                else reply(Spotify.lastError ?: "No encontré esa música")
+            }
+            "playlist" -> execute(Command.PlayPlaylist(act.query))
+            "pause" -> execute(Command.Pause)
+            "resume" -> execute(Command.Play)
+            "next" -> execute(Command.Next)
+            "previous" -> execute(Command.Previous)
+            "cancel_route" -> execute(Command.CancelRoute)
+            "open_app" -> execute(Command.OpenApp(act.query))
+            else -> {
+                if (say.isBlank()) { reply("No te entendí"); return@launch }
+                reply(say)
+                if (say.length > 70) aiAnswer = say
+            }
+        }
+    }
+
     fun startListening() {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             micLauncher.launch(Manifest.permission.RECORD_AUDIO)
@@ -452,11 +543,12 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                         is Command.PlayPlaylist -> "playlist " + cmd.name
                         is Command.Unknown -> "no entendido"
                     }
-                    execute(cmd)
+                    if (cmd is Command.Unknown && Groq.configured) askAi(text) else execute(cmd)
                 }
             }
         )
     }
+
 
     // ---- "Oye Joy" sin tocar la pantalla ----
     val wake = remember { WakeWord(context).apply { sensitivity = Prefs(context).wakeSens } }
@@ -646,7 +738,43 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                             .padding(start = 270.dp, end = 14.dp, bottom = 14.dp)
                     )
                 }
+                // Respuesta larga de la IA, encima de la barra del asistente
+                aiAnswer?.let { ans ->
+                    Row(
+                        Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(start = 270.dp, end = 14.dp, bottom = 86.dp)
+                            .widthIn(max = 400.dp)
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(Brush.linearGradient(listOf(Color(0xF52A2440), Color(0xF51B1D24))))
+                            .border(1.dp, Color(0x339B72F2), RoundedCornerShape(20.dp))
+                            .clickable { aiAnswer = null }
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Icon(Icons.Rounded.AutoAwesome, null, tint = Color(0xFFB79CFF), modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Text(ans, color = Color.White, fontSize = 15.sp, lineHeight = 20.sp, maxLines = 6, overflow = TextOverflow.Ellipsis)
+                    }
+                }
             }
+        }
+
+        // Lugares cercanos que encontró la IA
+        AnimatedVisibility(
+            visible = nearbyPlaces != null,
+            enter = slideInHorizontally { it } + fadeIn(),
+            exit = slideOutHorizontally { it } + fadeOut(),
+            modifier = Modifier.align(Alignment.CenterEnd)
+        ) {
+            val list = nearbyPlaces.orEmpty()
+            NearbyPanel(
+                title = nearbyTitle,
+                places = list,
+                distance = { p -> distanceTo(p)?.let { RouteGeometry.formatDistance(it.toDouble()) } },
+                onPick = { goTo(it) },
+                onClose = { nearbyPlaces = null }
+            )
         }
 
         // Panel de música: canciones del artista y tus playlists (se despliega desde la derecha)
@@ -1113,6 +1241,72 @@ private fun toEnglish(es: String): String {
         es == "Listo" -> "Done"
         es.startsWith("No te entendí") -> "Sorry, I didn't get that. You can say: take me to, play music, next song or cancel the route"
         else -> es
+    }
+}
+
+// ============================== LUGARES CERCANOS ==============================
+
+@Composable
+private fun NearbyPanel(title: String, places: List<Place>, distance: (Place) -> String?, onPick: (Place) -> Unit, onClose: () -> Unit) {
+    val shape = RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp)
+    Column(
+        Modifier
+            .padding(top = 74.dp, bottom = 88.dp)
+            .width(300.dp)
+            .fillMaxHeight()
+            .clip(shape)
+            .background(Color(0xFA121317))
+            .border(1.dp, Color(0x22FFFFFF), shape)
+            .clickable(enabled = false) {}
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .background(Brush.linearGradient(listOf(Color(0xFF1B3B66), Color(0xFF2A2470))))
+                .padding(start = 16.dp, end = 10.dp, top = 12.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(Modifier.size(40.dp).clip(CircleShape).background(Color(0x33FFFFFF)), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Place, null, tint = Color.White, modifier = Modifier.size(22.dp))
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(title.ifBlank { "Cerca de ti" }, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("Toca uno para ir", color = Color(0xFFC9D7FF), fontSize = 12.sp)
+            }
+            Box(
+                Modifier.size(36.dp).clip(CircleShape).background(Color(0x33FFFFFF)).clickable(onClick = onClose),
+                contentAlignment = Alignment.Center
+            ) { Icon(Icons.Rounded.Close, "Cerrar", tint = Color.White, modifier = Modifier.size(18.dp)) }
+        }
+        LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = PaddingValues(vertical = 6.dp)) {
+            items(places.size) { i ->
+                val p = places[i]
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable { onPick(p) }
+                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        Modifier.size(30.dp).clip(CircleShape).background(if (i == 0) Color(0xFF4C8DF6) else Color(0xFF2A2C33)),
+                        contentAlignment = Alignment.Center
+                    ) { Text("${i + 1}", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(p.name, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(p.address, color = Color(0xFF9AA0A6), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    distance(p)?.let {
+                        Spacer(Modifier.width(6.dp))
+                        Text(it, color = Color(0xFF8AB4F8), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
     }
 }
 

@@ -63,6 +63,30 @@ object Nav {
 
     @Volatile var lastError: String? = null
 
+    /** Lugares cercanos de un tipo ("gasolinera", "restaurante"), ordenados por cercanía. */
+    suspend fun nearby(query: String, near: LatLng): List<Place> = withContext(Dispatchers.IO) {
+        val body = JSONObject()
+            .put("textQuery", query)
+            .put("languageCode", "es")
+            .put("maxResultCount", 6)
+            .put("rankPreference", "DISTANCE")
+            .put("locationBias", JSONObject().put("circle", JSONObject()
+                .put("center", JSONObject().put("latitude", near.latitude).put("longitude", near.longitude))
+                .put("radius", 6000.0)))
+        val j = request("https://places.googleapis.com/v1/places:searchText", "POST",
+            "places.displayName,places.formattedAddress,places.location", body) ?: return@withContext emptyList()
+        val arr = j.optJSONArray("places") ?: return@withContext emptyList()
+        (0 until arr.length()).mapNotNull { i ->
+            val p = arr.getJSONObject(i)
+            val l = p.optJSONObject("location") ?: return@mapNotNull null
+            Place(
+                p.optJSONObject("displayName")?.optString("text").orEmpty(),
+                p.optString("formattedAddress"),
+                LatLng(l.getDouble("latitude"), l.getDouble("longitude"))
+            )
+        }
+    }
+
     suspend fun autocomplete(query: String, near: LatLng?): List<Suggestion> = withContext(Dispatchers.IO) {
         if (query.isBlank()) return@withContext emptyList()
         val body = JSONObject()

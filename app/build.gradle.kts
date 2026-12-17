@@ -32,6 +32,8 @@ android {
         buildConfigField("String", "MAPS_KEY", "\"$mapsKey\"")
         val spotifyId = System.getenv("SPOTIFY_CLIENT_ID")?.takeIf { it.isNotBlank() } ?: "b7afc3c826124967bcb86340a1461043"
         buildConfigField("String", "SPOTIFY_CLIENT_ID", "\"$spotifyId\"")
+        val groqKey = System.getenv("GROQ_API_KEY") ?: ""
+        buildConfigField("String", "GROQ_KEY", "\"$groqKey\"")
     }
 
     signingConfigs {
