@@ -150,6 +150,16 @@ class Voice(context: Context, private val prefs: Prefs) {
 
     private fun countryRank(c: String) = when (c) { "CO" -> 0; "US" -> 1; "MX" -> 2; "419" -> 3; "ES" -> 5; else -> 4 }
 
+    /** Descripción de la voz actual, p. ej. "Voz 2 de 5". */
+    fun current(): String {
+        if (!ready) return "Cargando voces…"
+        if (voices.isEmpty()) return "Voz del sistema (no hay voces en español instaladas)"
+        val i = voices.indexOfFirst { it.name == tts.voice?.name }
+        return "Voz ${if (i < 0) 1 else i + 1} de ${voices.size}"
+    }
+
+    fun test() = speakNow("Hola Yeison, así sueno. En 300 metros, gira a la derecha.")
+
     /** Pasa a la siguiente voz en español y dice una frase de prueba. Devuelve el número de voz. */
     fun nextVoice(): String {
         if (!ready || voices.isEmpty()) return "No hay más voces en español instaladas"

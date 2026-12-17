@@ -112,6 +112,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
     var follow by remember { mutableStateOf(true) }
     var showMusic by remember { mutableStateOf(true) }
     var showSearch by remember { mutableStateOf(false) }
+    var showSettings by remember { mutableStateOf(false) }
     var destination by remember { mutableStateOf<Place?>(null) }
     var route by remember { mutableStateOf<RouteInfo?>(null) }
 
@@ -341,6 +342,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                 else reply("No encontré la app ${cmd.name}")
             }
             Command.Home -> { follow = true; reply("Listo") }
+            Command.NextVoice -> { assistantMsg = voice.nextVoice() }
             is Command.Unknown -> reply("No te entendí. Puedes decir: llévame a, pon música, siguiente canción o cancela la ruta")
         }
     }
@@ -375,6 +377,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                         Command.CancelRoute -> "cancelar ruta"
                         Command.HowLong -> "cuánto falta"
                         Command.Home -> "inicio"
+                        Command.NextVoice -> "cambiar voz"
                         is Command.Unknown -> "no entendido"
                     }
                     execute(cmd)
@@ -509,6 +512,9 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                         CircleButton(onClick = { is3D = !is3D; follow = true }) {
                             Text(if (is3D) "2D" else "3D", color = JoyColors.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                         }
+                        CircleButton(onClick = { showSettings = true }) {
+                            Icon(Icons.Rounded.Settings, "Ajustes", tint = JoyColors.Text, modifier = Modifier.size(22.dp))
+                        }
                     }
                     AnimatedVisibility(visible = !follow) {
                         CircleButton(onClick = { follow = true }) {
@@ -574,6 +580,17 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                     else saveRail(railApps + pkg)
                 },
                 onClose = { showDrawer = false },
+            )
+        }
+        if (showSettings) {
+            var voiceLabel by remember { mutableStateOf(voice.current()) }
+            SettingsPanel(
+                voiceLabel = voiceLabel,
+                onNextVoice = { voiceLabel = voice.nextVoice() },
+                onTestVoice = { voice.test() },
+                wakeOn = wakeOn,
+                onToggleWake = { wakeOn = !wakeOn; prefs.wakeOn = wakeOn },
+                onClose = { showSettings = false },
             )
         }
         AnimatedVisibility(visible = showSearch, enter = fadeIn(), exit = fadeOut()) {
@@ -1455,4 +1472,99 @@ private fun maneuverIcon(m: String?): ImageVector = when (m) {
     "ROUNDABOUT_LEFT" -> Icons.Rounded.RoundaboutLeft
     "ROUNDABOUT_RIGHT" -> Icons.Rounded.RoundaboutRight
     else -> Icons.Rounded.Straight
+}
+
+// ============================== AJUSTES ==============================
+
+@Composable
+private fun SettingsPanel(
+    voiceLabel: String,
+    onNextVoice: () -> Unit,
+    onTestVoice: () -> Unit,
+    wakeOn: Boolean,
+    onToggleWake: () -> Unit,
+    onClose: () -> Unit,
+) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color(0xB3000000))
+            .clickable(onClick = onClose),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            Modifier
+                .width(460.dp)
+                .clip(RoundedCornerShape(24.dp))
+                .background(JoyColors.CardSolid)
+                .clickable(enabled = false) {}
+                .padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Ajustes", color = JoyColors.Text, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                CircleButton(onClick = onClose) {
+                    Icon(Icons.Rounded.Close, "Cerrar", tint = JoyColors.Text, modifier = Modifier.size(22.dp))
+                }
+            }
+            // Voz
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Voz de la guía", color = JoyColors.TextDim, fontSize = 13.sp)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.RecordVoiceOver, null, tint = JoyColors.Accent, modifier = Modifier.size(24.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Text(voiceLabel, color = JoyColors.Text, fontSize = 16.sp, modifier = Modifier.weight(1f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SettingsButton("Cambiar voz", Icons.Rounded.SkipNext, primary = true, onClick = onNextVoice)
+                    SettingsButton("Probar", Icons.Rounded.VolumeUp, primary = false, onClick = onTestVoice)
+                }
+                Text(
+                    "Si todas suenan robóticas, instala o actualiza “Servicios de voz de Google” en Play Store.",
+                    color = JoyColors.TextDim, fontSize = 12.sp
+                )
+            }
+            // Oye Joy
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .clickable(onClick = onToggleWake)
+                    .padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("“Oye Joy”", color = JoyColors.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Activa el asistente sin tocar la pantalla", color = JoyColors.TextDim, fontSize = 13.sp)
+                }
+                Box(
+                    Modifier
+                        .size(width = 52.dp, height = 30.dp)
+                        .clip(Pill)
+                        .background(if (wakeOn) Color(0xFF2F7BF5) else JoyColors.Control)
+                        .padding(3.dp),
+                    contentAlignment = if (wakeOn) Alignment.CenterEnd else Alignment.CenterStart
+                ) {
+                    Box(Modifier.size(24.dp).clip(CircleShape).background(Color.White))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsButton(label: String, icon: ImageVector, primary: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .height(48.dp)
+            .clip(Pill)
+            .background(if (primary) Color(0xFF2F7BF5) else JoyColors.Control)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 18.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, null, tint = Color.White, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(label, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+    }
 }

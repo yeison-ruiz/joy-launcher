@@ -20,6 +20,7 @@ sealed class Command {
     data class PlaySearch(val query: String) : Command()
     data class OpenApp(val name: String) : Command()
     object Home : Command()
+    object NextVoice : Command()
     data class Unknown(val text: String) : Command()
 }
 
@@ -47,6 +48,7 @@ object CommandParser {
             Regex("^(pausa|pausar|para la musica|deten la musica|silencio|para)$").containsMatchIn(t) -> Command.Pause
             Regex("^(play|musica|pon musica|ponme musica|pon algo de musica|reproduce|reproducir|continua|sigue|dale play|reanuda|pon la musica|quiero musica|quiero escuchar musica)$").containsMatchIn(t) -> Command.Play
             Regex("^(inicio|mapa|ve al mapa|centra|mi ubicacion|donde estoy)").containsMatchIn(t) -> Command.Home
+            Regex("(cambia|cambiar|otra|siguiente) (la )?voz").containsMatchIn(t) -> Command.NextVoice
             openRx.matches(t) -> Command.OpenApp(openRx.find(t)!!.groupValues[1])
             navRx.matches(t) -> Command.Navigate(navRx.find(t)!!.groupValues[1])
             playSearchRx.matches(t) -> Command.PlaySearch(playSearchRx.find(t)!!.groupValues[1])
