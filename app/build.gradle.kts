@@ -77,4 +77,8 @@ dependencies {
     implementation("com.google.maps.android:maps-compose:6.4.0")
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+
+    // "Oye Joy": reconocimiento de voz sin internet
+    implementation("net.java.dev.jna:jna:5.13.0@aar")
+    implementation("com.alphacephei:vosk-android:0.3.47@aar")
 }

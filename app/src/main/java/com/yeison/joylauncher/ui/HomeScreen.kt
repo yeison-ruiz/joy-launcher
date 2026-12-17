@@ -81,6 +81,7 @@ import com.yeison.joylauncher.data.Nav
 import com.yeison.joylauncher.data.Progress
 import com.yeison.joylauncher.data.RouteGeometry
 import com.yeison.joylauncher.data.Voice
+import com.yeison.joylauncher.data.WakeWord
 import com.yeison.joylauncher.data.Actions
 import com.yeison.joylauncher.data.Prefs
 import com.yeison.joylauncher.data.Listener
@@ -135,11 +136,13 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
         }
     }
 
+    var appResumed by remember { mutableStateOf(true) }
     // ---- Revisar acceso a música al volver a la app ----
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val obs = LifecycleEventObserver { _, e ->
-            if (e == Lifecycle.Event.ON_RESUME) media.checkAccess()
+            if (e == Lifecycle.Event.ON_RESUME) { media.checkAccess(); appResumed = true }
+            if (e == Lifecycle.Event.ON_PAUSE) appResumed = false
         }
         lifecycleOwner.lifecycle.addObserver(obs)
         onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
@@ -380,6 +383,25 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
         )
     }
 
+    // ---- "Oye Joy" sin tocar la pantalla ----
+    val wake = remember { WakeWord(context) }
+    DisposableEffect(Unit) { onDispose { wake.release() } }
+    var wakeOn by remember { mutableStateOf(prefs.wakeOn) }
+    val wakeState by wake.state.collectAsState()
+    var micGranted by remember {
+        mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
+    }
+    val wakeMicLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> micGranted = ok }
+    LaunchedEffect(Unit) { if (wakeOn && !micGranted) wakeMicLauncher.launch(Manifest.permission.RECORD_AUDIO) }
+    LaunchedEffect(wakeOn, listening, appResumed, micGranted) {
+        if (wakeOn && micGranted && appResumed && !listening) {
+            delay(1200) // dejamos terminar la voz del asistente antes de volver a escuchar
+            wake.start { startListening() }
+        } else {
+            wake.stop()
+        }
+    }
+
     Box(
         Modifier
             .fillMaxSize()
@@ -521,6 +543,13 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                         listening = listening,
                         heard = heard,
                         message = assistantMsg,
+                        wakeOn = wakeOn,
+                        wakeReady = wakeState == WakeWord.State.LISTENING,
+                        onToggleWake = {
+                            wakeOn = !wakeOn
+                            prefs.wakeOn = wakeOn
+                            android.widget.Toast.makeText(context, if (wakeOn) "\"Oye Joy\" activado" else "\"Oye Joy\" apagado", android.widget.Toast.LENGTH_SHORT).show()
+                        },
                         onMic = { if (listening) { listener.stop(); listening = false } else startListening() },
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
@@ -914,8 +943,18 @@ private fun weatherIcon(w: Weather): ImageVector = when (w.code) {
     else -> Icons.Rounded.Cloud
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun AssistantBar(listening: Boolean, heard: String, message: String?, onMic: () -> Unit, modifier: Modifier) {
+private fun AssistantBar(
+    listening: Boolean,
+    heard: String,
+    message: String?,
+    wakeOn: Boolean,
+    wakeReady: Boolean,
+    onToggleWake: () -> Unit,
+    onMic: () -> Unit,
+    modifier: Modifier,
+) {
     val title = when {
         listening -> "Te escucho…"
         message != null -> message
@@ -924,6 +963,8 @@ private fun AssistantBar(listening: Boolean, heard: String, message: String?, on
     val subtitle = when {
         listening -> heard.ifBlank { "Dime a dónde vamos o qué música poner" }
         message != null -> if (heard.isNotBlank()) "“$heard”" else ""
+        wakeOn && wakeReady -> "Di “Oye Joy” o toca aquí"
+        wakeOn -> "Preparando “Oye Joy”…"
         else -> "“Llévame a…”, “pon música”, “siguiente”"
     }
     Row(
@@ -933,7 +974,7 @@ private fun AssistantBar(listening: Boolean, heard: String, message: String?, on
             .clip(Pill)
             .background(Color(0xF7202226))
             .border(1.dp, if (listening) Color(0xCC8AB4F8) else Color(0x598AB4F8), Pill)
-            .clickable(onClick = onMic)
+            .combinedClickable(onClick = onMic, onLongClick = onToggleWake)
             .padding(start = 18.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -958,7 +999,13 @@ private fun AssistantBar(listening: Boolean, heard: String, message: String?, on
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, color = JoyColors.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(title, color = JoyColors.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                if (wakeOn && wakeReady && !listening) {
+                    Spacer(Modifier.width(8.dp))
+                    Box(Modifier.size(8.dp).clip(CircleShape).background(Color(0xFF81C995)))
+                }
+            }
             if (subtitle.isNotBlank()) Text(subtitle, color = JoyColors.TextDim, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Box(

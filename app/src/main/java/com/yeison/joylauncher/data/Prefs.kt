@@ -10,6 +10,10 @@ class Prefs(context: Context) {
         get() = (sp.getString("rail_apps", null) ?: DEFAULT_RAIL).split(",").filter { it.isNotBlank() }
         set(v) = sp.edit().putString("rail_apps", v.joinToString(",")).apply()
 
+    var wakeOn: Boolean
+        get() = sp.getBoolean("wake_on", true)
+        set(v) = sp.edit().putBoolean("wake_on", v).apply()
+
     var voiceName: String?
         get() = sp.getString("voice_name", null)
         set(v) = sp.edit().putString("voice_name", v).apply()
