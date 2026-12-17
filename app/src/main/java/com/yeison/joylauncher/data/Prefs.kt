@@ -14,6 +14,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("wake_on", true)
         set(v) = sp.edit().putBoolean("wake_on", v).apply()
 
+    /** Sensibilidad de "Oye Joy": 0 normal, 1 alta, 2 máxima. */
+    var wakeSens: Int
+        get() = sp.getInt("wake_sens", 1)
+        set(v) = sp.edit().putInt("wake_sens", v).apply()
+
     var voiceName: String?
         get() = sp.getString("voice_name", null)
         set(v) = sp.edit().putString("voice_name", v).apply()

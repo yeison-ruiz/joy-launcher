@@ -427,7 +427,8 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
     }
 
     // ---- "Oye Joy" sin tocar la pantalla ----
-    val wake = remember { WakeWord(context) }
+    val wake = remember { WakeWord(context).apply { sensitivity = Prefs(context).wakeSens } }
+    var wakeSens by remember { mutableStateOf(prefs.wakeSens) }
     DisposableEffect(Unit) { onDispose { wake.release() } }
     var wakeOn by remember { mutableStateOf(prefs.wakeOn) }
     val wakeState by wake.state.collectAsState()
@@ -634,6 +635,12 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                 },
                 wakeHeard = wakeHeard,
                 micResult = micResult,
+                sensLabel = listOf("Normal", "Alta", "Máxima")[wakeSens.coerceIn(0, 2)],
+                onSens = {
+                    wakeSens = (wakeSens + 1) % 3
+                    prefs.wakeSens = wakeSens
+                    wake.sensitivity = wakeSens
+                },
                 onMicTest = {
                     if (!micGranted) { wakeMicLauncher.launch(Manifest.permission.RECORD_AUDIO) }
                     else scope.launch {
@@ -1617,6 +1624,8 @@ private fun SettingsPanel(
     wakeHeard: String,
     micResult: String?,
     onMicTest: () -> Unit,
+    sensLabel: String,
+    onSens: () -> Unit,
     voiceLabel: String,
     onNextVoice: () -> Unit,
     onTestVoice: () -> Unit,
@@ -1703,7 +1712,9 @@ private fun SettingsPanel(
                 Text("Último que oyó: " + wakeHeard.ifBlank { "(nada todavía)" }, color = JoyColors.Text, fontSize = 14.sp)
                 micResult?.let { Text(it, color = Color(0xFF81C995), fontSize = 14.sp) }
                 Spacer(Modifier.height(4.dp))
+                SettingsButton("Sensibilidad: $sensLabel", Icons.Rounded.GraphicEq, primary = true, onClick = onSens)
                 SettingsButton("Probar micrófono", Icons.Rounded.Mic, primary = false, onClick = onMicTest)
+                Text("Si tienes que gritar, súbela a Máxima. Si se activa sola, bájala.", color = JoyColors.TextDim, fontSize = 12.sp)
             }
         }
     }

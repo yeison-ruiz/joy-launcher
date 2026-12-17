@@ -10,9 +10,15 @@ import org.vosk.LibVosk
 import org.vosk.LogLevel
 import org.vosk.Model
 import org.vosk.Recognizer
-import org.vosk.android.RecognitionListener
-import org.vosk.android.SpeechService
 import org.vosk.android.StorageService
+import android.annotation.SuppressLint
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
+import android.media.audiofx.AutomaticGainControl
+import android.media.audiofx.NoiseSuppressor
+import android.os.Handler
+import android.os.Looper
 
 /**
  * "Oye Joy": escucha sin internet (Vosk) solo la palabra para despertar el asistente.
@@ -32,12 +38,26 @@ class WakeWord(private val context: Context) {
 
     private var model: Model? = null
     private var recognizer: Recognizer? = null
-    private var service: SpeechService? = null
+    @Volatile private var running = false
+    private var thread: Thread? = null
+    private val main = Handler(Looper.getMainLooper())
+
+    /** 0 normal, 1 alta, 2 máxima: cuánto se amplifica el micrófono. */
+    var sensitivity: Int = 1
+    private val gain get() = when (sensitivity) { 0 -> 1.5f; 2 -> 5f; else -> 3f }
+
+    /** Solo frases parecidas a "Oye Joy": así no hay que pronunciar perfecto. */
+    private val grammar = org.json.JSONArray(
+        listOf(
+            "oye joy", "oye hoy", "oye yo", "oye soy", "oye voy", "oye doy", "oye toy",
+            "oiga hoy", "oiga yo", "hey hoy", "ey hoy", "oye", "hoy", "yo", "[unk]"
+        )
+    ).toString()
     private var onWake: (() -> Unit)? = null
     private var wanted = false
     private var lastTrigger = 0L
 
-    private val firstWords = setOf("oye", "olle", "oie", "oyé", "oiga", "oi", "hoye", "joye", "oyes", "olla", "oyen")
+    private val firstWords = setOf("oye", "olle", "oie", "oyé", "oiga", "oi", "hoye", "joye", "oyes", "olla", "oyen", "hey", "ey")
     private val secondWords = setOf("joy", "joi", "yoi", "yoy", "hoy", "oi", "soy", "toy", "jo", "yo", "jose", "joyce", "doy", "voy", "goy", "loi")
 
     /** "Oye Joy" con todas las formas en que el modelo en español lo suele escuchar. */
@@ -57,7 +77,7 @@ class WakeWord(private val context: Context) {
     fun start(onWake: () -> Unit) {
         this.onWake = onWake
         wanted = true
-        if (service != null) return
+        if (running) return
         val m = model
         if (m == null) {
             if (_state.value == State.LOADING) return
@@ -70,22 +90,52 @@ class WakeWord(private val context: Context) {
         } else begin(m)
     }
 
+    @SuppressLint("MissingPermission")
     private fun begin(m: Model) {
         runCatching {
-            val rec = Recognizer(m, 16000f)
+            val rec = runCatching { Recognizer(m, 16000f, grammar) }.getOrElse { Recognizer(m, 16000f) }
             recognizer = rec
-            val s = SpeechService(rec, 16000f)
-            service = s
-            s.startListening(listener)
+            val rate = 16000
+            val min = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+            val audio = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, 8192) * 2)
+            check(audio.state == AudioRecord.STATE_INITIALIZED) { "el micrófono está ocupado" }
+            if (AutomaticGainControl.isAvailable()) runCatching { AutomaticGainControl.create(audio.audioSessionId)?.enabled = true }
+            if (NoiseSuppressor.isAvailable()) runCatching { NoiseSuppressor.create(audio.audioSessionId)?.enabled = true }
+            running = true
             _state.value = State.LISTENING
+            thread = Thread {
+                val buf = ShortArray(3200) // 0,2 s
+                audio.startRecording()
+                try {
+                    while (running) {
+                        val n = audio.read(buf, 0, buf.size)
+                        if (n <= 0) continue
+                        val g = gain
+                        for (i in 0 until n) {
+                            val v = (buf[i] * g).toInt()
+                            buf[i] = v.coerceIn(-32768, 32767).toShort()
+                        }
+                        val done = rec.acceptWaveForm(buf, n)
+                        val text = if (done) JSONObject(rec.result).optString("text")
+                                   else JSONObject(rec.partialResult).optString("partial")
+                        if (text.isNotBlank()) main.post { if (running) check(text) }
+                    }
+                } catch (e: Exception) {
+                    main.post { error = "Error del micrófono: " + e.message; _state.value = State.ERROR }
+                } finally {
+                    runCatching { audio.stop() }
+                    audio.release()
+                }
+            }.apply { isDaemon = true; start() }
         }.onFailure { e -> error = "No pude abrir el micrófono: " + e.message; _state.value = State.ERROR }
     }
 
     /** Suelta el micrófono (para que el asistente o una llamada lo use). */
     fun stop() {
         wanted = false
-        service?.let { runCatching { it.stop(); it.shutdown() } }
-        service = null
+        running = false
+        thread?.let { runCatching { it.join(600) } }
+        thread = null
         recognizer?.let { runCatching { it.close() } }
         recognizer = null
         if (_state.value != State.ERROR) _state.value = State.OFF
@@ -107,17 +157,5 @@ class WakeWord(private val context: Context) {
         val cb = onWake
         stop()
         cb?.invoke()
-    }
-
-    private val listener = object : RecognitionListener {
-        override fun onPartialResult(hypothesis: String?) {
-            hypothesis?.let { check(JSONObject(it).optString("partial")) }
-        }
-        override fun onResult(hypothesis: String?) {
-            hypothesis?.let { check(JSONObject(it).optString("text")) }
-        }
-        override fun onFinalResult(hypothesis: String?) {}
-        override fun onError(exception: Exception?) { error = "Error del micrófono: " + exception?.message; _state.value = State.ERROR }
-        override fun onTimeout() {}
     }
 }

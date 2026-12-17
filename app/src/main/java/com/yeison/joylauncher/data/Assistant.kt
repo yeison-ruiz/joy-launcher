@@ -60,6 +60,26 @@ object CommandParser {
 /** Escucha por el micrófono con el reconocimiento de voz de Google, dentro de la app. */
 class Listener(private val context: Context) {
     private var recognizer: SpeechRecognizer? = null
+    private val am = context.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+    private var focus: android.media.AudioFocusRequest? = null
+
+    /** Pausa la música mientras te escucha (se reanuda sola al terminar). */
+    private fun quietMusic() {
+        if (android.os.Build.VERSION.SDK_INT < 26) return
+        val req = android.media.AudioFocusRequest.Builder(android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
+            .setAudioAttributes(
+                android.media.AudioAttributes.Builder()
+                    .setUsage(android.media.AudioAttributes.USAGE_ASSISTANT)
+                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build()
+            ).build()
+        focus = req
+        runCatching { am.requestAudioFocus(req) }
+    }
+
+    private fun restoreMusic() {
+        focus?.let { f -> runCatching { am.abandonAudioFocusRequest(f) } }
+        focus = null
+    }
 
     fun available() = SpeechRecognizer.isRecognitionAvailable(context)
 
@@ -88,10 +108,14 @@ class Listener(private val context: Context) {
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "es-CO")
             .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)
+            .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L)
+        quietMusic()
         r.startListening(i)
     }
 
     fun stop() {
+        restoreMusic()
         recognizer?.let { runCatching { it.cancel(); it.destroy() } }
         recognizer = null
     }
