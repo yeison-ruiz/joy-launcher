@@ -54,7 +54,7 @@ class MainActivity : ComponentActivity() {
         val ctx = applicationContext
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
             val ok = com.yeison.joylauncher.data.Spotify.handleRedirect(ctx, uri)
-            android.widget.Toast.makeText(ctx, if (ok) "Spotify conectado ✔" else "No se pudo conectar Spotify", android.widget.Toast.LENGTH_LONG).show()
+            android.widget.Toast.makeText(ctx, if (ok) "Spotify conectado ✔" else "No se pudo conectar Spotify: " + (com.yeison.joylauncher.data.Spotify.lastError ?: "sin detalle"), android.widget.Toast.LENGTH_LONG).show()
         }
     }
 

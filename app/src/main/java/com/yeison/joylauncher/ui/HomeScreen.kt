@@ -348,6 +348,11 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                     else reply(Spotify.lastError ?: "No pude ponerla")
                     return@launch
                 }
+                if (Spotify.configured) {
+                    reply("Primero conecta Spotify: Ajustes, Conectar Spotify")
+                    showSettings = true
+                    return@launch
+                }
                 val before = media.state.value.title
                 assistantMsg = "Buscando $q…"
                 if (media.sessionOf(Apps.SPOTIFY) == null) {
