@@ -84,6 +84,7 @@ import com.yeison.joylauncher.data.Nav
 import com.yeison.joylauncher.data.Progress
 import com.yeison.joylauncher.data.RouteGeometry
 import com.yeison.joylauncher.data.Voice
+import com.yeison.joylauncher.data.Spotify
 import com.yeison.joylauncher.data.MicTest
 import com.yeison.joylauncher.data.WakeWord
 import com.yeison.joylauncher.data.Actions
@@ -340,6 +341,13 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
             is Command.PlaySearch -> scope.launch {
                 // Todo sin salir del mapa: se le habla a Spotify por detrás
                 val q = cmd.query
+                if (Spotify.connected.value) {
+                    assistantMsg = "Buscando $q…"
+                    val name = Spotify.play(context, q) { Actions.mediaKey(context, android.view.KeyEvent.KEYCODE_MEDIA_PLAY) }
+                    if (name != null) { showMusic = true; reply("Poniendo $name") }
+                    else reply(Spotify.lastError ?: "No pude ponerla")
+                    return@launch
+                }
                 val before = media.state.value.title
                 assistantMsg = "Buscando $q…"
                 if (media.sessionOf(Apps.SPOTIFY) == null) {
@@ -616,6 +624,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
         if (showSettings) {
             var voiceLabel by remember { mutableStateOf(voice.current()) }
             var micResult by remember { mutableStateOf<String?>(null) }
+            val spotifyOn by Spotify.connected.collectAsState()
             SettingsPanel(
                 wakeStatus = when (wakeState) {
                     WakeWord.State.OFF -> if (!micGranted) "Sin permiso de micrófono" else if (wakeOn) "Apagado (se activa en el mapa)" else "Apagado"
@@ -625,6 +634,18 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                 },
                 wakeHeard = wakeHeard,
                 micResult = micResult,
+                spotifyLabel = when {
+                    !Spotify.configured -> "Spotify: falta configurar"
+                    spotifyOn -> "Spotify conectado (tocar para desconectar)"
+                    else -> "Conectar Spotify"
+                },
+                onSpotify = {
+                    when {
+                        !Spotify.configured -> android.widget.Toast.makeText(context, "Falta el Client ID de Spotify en GitHub", android.widget.Toast.LENGTH_LONG).show()
+                        spotifyOn -> Spotify.disconnect(context)
+                        else -> Spotify.login(context)
+                    }
+                },
                 sensLabel = listOf("Normal", "Alta", "Máxima")[wakeSens.coerceIn(0, 2)],
                 onSens = {
                     wakeSens = (wakeSens + 1) % 3
@@ -1637,6 +1658,8 @@ private fun SettingsPanel(
     onMicTest: () -> Unit,
     sensLabel: String,
     onSens: () -> Unit,
+    spotifyLabel: String,
+    onSpotify: () -> Unit,
     voiceLabel: String,
     onNextVoice: () -> Unit,
     onTestVoice: () -> Unit,
@@ -1709,6 +1732,7 @@ private fun SettingsPanel(
                     Box(Modifier.size(24.dp).clip(CircleShape).background(Color.White))
                 }
             }
+            SettingsButton(spotifyLabel, Icons.Rounded.MusicNote, primary = true, onClick = onSpotify)
             // Diagnóstico
             Column(
                 Modifier

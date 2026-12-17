@@ -1,6 +1,7 @@
 package com.yeison.joylauncher
 
 import android.Manifest
+import kotlinx.coroutines.launch
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.view.WindowManager
@@ -23,6 +24,8 @@ class MainActivity : ComponentActivity() {
         hideBars()
         media = MediaHub(applicationContext)
         location = LocationHub(applicationContext)
+        com.yeison.joylauncher.data.Spotify.init(applicationContext)
+        handleSpotify(intent)
         setContent {
             HomeScreen(media = media, location = location)
         }
@@ -38,6 +41,21 @@ class MainActivity : ComponentActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) hideBars()
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        handleSpotify(intent)
+    }
+
+    private fun handleSpotify(i: android.content.Intent?) {
+        val uri = i?.data ?: return
+        if (uri.scheme != "joylauncher") return
+        val ctx = applicationContext
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main).launch {
+            val ok = com.yeison.joylauncher.data.Spotify.handleRedirect(ctx, uri)
+            android.widget.Toast.makeText(ctx, if (ok) "Spotify conectado ✔" else "No se pudo conectar Spotify", android.widget.Toast.LENGTH_LONG).show()
+        }
     }
 
     override fun onResume() {

@@ -44,6 +44,13 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Spotify nos devuelve aquí después de iniciar sesión -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="joylauncher" android:host="spotify-callback" />
+            </intent-filter>
             <!-- Esto la vuelve app de inicio (launcher) -->
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

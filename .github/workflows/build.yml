@@ -35,6 +35,7 @@ jobs:
       - name: Compilar
         env:
           MAPS_API_KEY: ${{ secrets.MAPS_API_KEY }}
+          SPOTIFY_CLIENT_ID: ${{ secrets.SPOTIFY_CLIENT_ID }}
         run: gradle assembleRelease --no-daemon --stacktrace
 
       - name: Renombrar APK
