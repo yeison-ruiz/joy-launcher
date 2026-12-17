@@ -113,9 +113,12 @@ class Listener(private val context: Context) {
             ).build()
         focus = req
         runCatching { am.requestAudioFocus(req) }
+        // Por si el reproductor no se pausa, al menos se baja mientras hablas
+        MusicDuck.duck(context, 12_000)
     }
 
     private fun restoreMusic() {
+        MusicDuck.releaseIn(1200)
         focus?.let { f -> runCatching { am.abandonAudioFocusRequest(f) } }
         focus = null
     }

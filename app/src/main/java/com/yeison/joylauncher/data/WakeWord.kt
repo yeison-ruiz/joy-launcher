@@ -152,7 +152,11 @@ class WakeWord(private val context: Context) {
                             }
                         } else {
                             val p = partialNow
-                            if (p.isNotBlank()) main.post { _heard.value = p.takeLast(40) }
+                            if (p.isNotBlank()) main.post {
+                                _heard.value = p.takeLast(40)
+                                // Apenas oye "Oye…" con música sonando, baja la música para escuchar el "Joy" y tu orden
+                                if (running && am.isMusicActive && p.split(" ").any { it in firstWords }) MusicDuck.duck(context, 3500)
+                            }
                         }
                     }
                 } catch (e: Exception) {
@@ -204,6 +208,7 @@ class WakeWord(private val context: Context) {
         if (now - lastTrigger < 3000) return
         lastTrigger = now
         runCatching { ToneGenerator(AudioManager.STREAM_MUSIC, 80).startTone(ToneGenerator.TONE_PROP_ACK, 150) }
+        if (am.isMusicActive) MusicDuck.duck(context, 12_000)
         val cb = onWake
         stop()
         cb?.invoke()

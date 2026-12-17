@@ -907,10 +907,10 @@ private fun MapPanel(
     }
 }
 
-/** Tu carro: Joy blanco visto desde arriba, escalado a ~30 dp de ancho. */
+/** Tu carro: Joy blanco visto desde arriba (la imagen trae su sombra), ~32 dp de carro. */
 private fun makeCar(context: android.content.Context): Bitmap {
     val src = android.graphics.BitmapFactory.decodeResource(context.resources, com.yeison.joylauncher.R.drawable.car_joy)
-    val w = (30 * context.resources.displayMetrics.density).toInt().coerceAtLeast(20)
+    val w = (40 * context.resources.displayMetrics.density).toInt().coerceAtLeast(24)
     val h = (w * src.height.toFloat() / src.width).toInt()
     return Bitmap.createScaledBitmap(src, w, h, true)
 }
