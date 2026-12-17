@@ -338,44 +338,31 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                 assistantMsg = "Canción anterior"
             }
             is Command.PlaySearch -> scope.launch {
+                // Todo sin salir del mapa: se le habla a Spotify por detrás
                 val q = cmd.query
-                // 1) Spotify ya está abierto en segundo plano: se lo pedimos sin salir del mapa
-                if (media.playInApp(Apps.SPOTIFY, q)) {
-                    showMusic = true; reply("Poniendo $q"); return@launch
+                val before = media.state.value.title
+                assistantMsg = "Buscando $q…"
+                if (media.sessionOf(Apps.SPOTIFY) == null) {
+                    // Despierta Spotify en segundo plano con la tecla "play" (no abre su pantalla)
+                    Actions.mediaKey(context, android.view.KeyEvent.KEYCODE_MEDIA_PLAY)
+                    var tries = 0
+                    while (media.sessionOf(Apps.SPOTIFY) == null && tries < 20) { delay(250); tries++ }
                 }
-                val spotify = context.packageManager.getLaunchIntentForPackage(Apps.SPOTIFY)
-                if (spotify == null) {
-                    if (Actions.playFromSearch(context, q)) reply("Poniendo $q") else reply("No tengo Spotify instalado")
-                    return@launch
+                if (!media.playInApp(Apps.SPOTIFY, q)) {
+                    reply("Abre Spotify una vez y vuelve a intentarlo"); return@launch
                 }
-                // 2) Spotify está cerrado: lo despertamos un momento, le pedimos la canción y volvemos al mapa
-                assistantMsg = "Abriendo Spotify para poner $q…"
-                spotify.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                runCatching { context.startActivity(spotify) }
-                var played = false
-                repeat(25) {
-                    if (!played) {
-                        delay(300)
-                        if (media.sessionOf(Apps.SPOTIFY) != null) {
-                            delay(400)
-                            played = media.playInApp(Apps.SPOTIFY, q)
-                        }
+                showMusic = true
+                var changed = false
+                repeat(16) {
+                    if (!changed) {
+                        delay(250)
+                        media.refreshSessions()
+                        val now = media.state.value
+                        changed = now.title.isNotBlank() && now.title != before
                     }
                 }
-                if (played) {
-                    delay(600)
-                    runCatching {
-                        context.startActivity(
-                            Intent(context, com.yeison.joylauncher.MainActivity::class.java)
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                        )
-                    }
-                    showMusic = true
-                    reply("Poniendo $q")
-                } else {
-                    // Último recurso: búsqueda dentro de Spotify
-                    Actions.playFromSearch(context, q)
-                }
+                if (changed) reply("Poniendo $q")
+                else reply("Spotify no puso $q. Pon la canción a mano y avísame")
             }
             is Command.OpenApp -> scope.launch {
                 val all = withContext(Dispatchers.IO) { Apps.loadAll(context) }
@@ -606,9 +593,10 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                             android.widget.Toast.makeText(context, if (wakeOn) "\"Oye Joy\" activado" else "\"Oye Joy\" apagado", android.widget.Toast.LENGTH_SHORT).show()
                         },
                         onMic = { if (listening) { listener.stop(); listening = false } else startListening() },
+                        // A la derecha del velocímetro y el clima, sin montarse encima
                         modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(bottom = 14.dp)
+                            .align(Alignment.BottomEnd)
+                            .padding(start = 270.dp, end = 14.dp, bottom = 14.dp)
                     )
                 }
             }
@@ -1127,7 +1115,8 @@ private fun AssistantBar(
     }
     Row(
         modifier
-            .width(400.dp)
+            .widthIn(max = 400.dp)
+            .fillMaxWidth()
             .height(64.dp)
             .clip(Pill)
             .background(Color(0xF7202226))

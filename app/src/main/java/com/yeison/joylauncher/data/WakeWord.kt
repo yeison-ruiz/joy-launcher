@@ -44,13 +44,18 @@ class WakeWord(private val context: Context) {
 
     /** 0 normal, 1 alta, 2 máxima: cuánto se amplifica el micrófono. */
     var sensitivity: Int = 1
-    private val gain get() = when (sensitivity) { 0 -> 1.5f; 2 -> 5f; else -> 3f }
+    private val gain get() = when (sensitivity) { 0 -> 1.0f; 2 -> 2.2f; else -> 1.5f }
 
     /** Solo frases parecidas a "Oye Joy": así no hay que pronunciar perfecto. */
+    // Frases de "Oye Joy" + palabras comunes de relleno: así una conversación normal
+    // cae en el relleno y no dispara el asistente por error.
     private val grammar = org.json.JSONArray(
         listOf(
-            "oye joy", "oye hoy", "oye yo", "oye soy", "oye voy", "oye doy", "oye toy",
-            "oiga hoy", "oiga yo", "hey hoy", "ey hoy", "oye", "hoy", "yo", "[unk]"
+            "oye joy", "oye hoy", "oye yo", "oiga hoy", "hey hoy",
+            "que", "de", "la", "el", "y", "a", "en", "no", "si", "pero", "como", "para", "con",
+            "una", "un", "eso", "esto", "bueno", "listo", "vamos", "dale", "mira", "ya", "hola",
+            "oye", "hoy", "yo", "es", "lo", "me", "te", "se", "por", "mas", "muy", "bien",
+            "[unk]"
         )
     ).toString()
     private var onWake: (() -> Unit)? = null
@@ -58,7 +63,7 @@ class WakeWord(private val context: Context) {
     private var lastTrigger = 0L
 
     private val firstWords = setOf("oye", "olle", "oie", "oyé", "oiga", "oi", "hoye", "joye", "oyes", "olla", "oyen", "hey", "ey")
-    private val secondWords = setOf("joy", "joi", "yoi", "yoy", "hoy", "oi", "soy", "toy", "jo", "yo", "jose", "joyce", "doy", "voy", "goy", "loi")
+    private val secondWords = setOf("joy", "joi", "yoi", "yoy", "hoy", "yo")
 
     /** "Oye Joy" con todas las formas en que el modelo en español lo suele escuchar. */
     private fun isWake(text: String): Boolean {
@@ -116,9 +121,13 @@ class WakeWord(private val context: Context) {
                             buf[i] = v.coerceIn(-32768, 32767).toShort()
                         }
                         val done = rec.acceptWaveForm(buf, n)
-                        val text = if (done) JSONObject(rec.result).optString("text")
-                                   else JSONObject(rec.partialResult).optString("partial")
-                        if (text.isNotBlank()) main.post { if (running) check(text) }
+                        if (done) {
+                            val text = JSONObject(rec.result).optString("text")
+                            if (text.isNotBlank()) main.post { if (running) check(text) }
+                        } else {
+                            val p = JSONObject(rec.partialResult).optString("partial")
+                            if (p.isNotBlank()) main.post { _heard.value = p.takeLast(40) }
+                        }
                     }
                 } catch (e: Exception) {
                     main.post { error = "Error del micrófono: " + e.message; _state.value = State.ERROR }
