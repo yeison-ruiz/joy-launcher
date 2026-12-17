@@ -18,6 +18,16 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.ImeAction
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -57,12 +67,17 @@ import com.google.maps.android.compose.GoogleMap
 import com.google.maps.android.compose.MapProperties
 import com.google.maps.android.compose.MapUiSettings
 import com.google.maps.android.compose.Marker
+import com.google.maps.android.compose.Polyline
 import com.google.maps.android.compose.MarkerState
 import com.google.maps.android.compose.rememberCameraPositionState
 import com.yeison.joylauncher.BuildConfig
 import com.yeison.joylauncher.data.AppInfo
 import com.yeison.joylauncher.data.Apps
 import com.yeison.joylauncher.data.LocationHub
+import com.yeison.joylauncher.data.Nav
+import com.yeison.joylauncher.data.Place
+import com.yeison.joylauncher.data.RouteInfo
+import com.yeison.joylauncher.data.Suggestion
 import com.yeison.joylauncher.data.Street
 import com.yeison.joylauncher.data.Weather
 import com.yeison.joylauncher.data.WeatherApi
@@ -84,6 +99,9 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
     var is3D by remember { mutableStateOf(true) }
     var follow by remember { mutableStateOf(true) }
     var showMusic by remember { mutableStateOf(true) }
+    var showSearch by remember { mutableStateOf(false) }
+    var destination by remember { mutableStateOf<Place?>(null) }
+    var route by remember { mutableStateOf<RouteInfo?>(null) }
 
     // ---- Permiso de ubicación ----
     var hasLocation by remember {
@@ -117,7 +135,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
     }
 
     // Es el launcher: atrás cierra el cajón de apps y nunca cierra la pantalla principal
-    BackHandler { showDrawer = false }
+    BackHandler { showDrawer = false; showSearch = false }
 
     val nowPlaying by media.state.collectAsState()
     val hasMediaAccess by media.hasAccess.collectAsState()
@@ -157,6 +175,16 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
         }
     }
 
+    // ---- Ruta: se recalcula cada 2 min con el tráfico ----
+    LaunchedEffect(destination) {
+        val dest = destination ?: run { route = null; return@LaunchedEffect }
+        while (true) {
+            val l = location.location.value
+            if (l != null) Nav.route(LatLng(l.latitude, l.longitude), dest.latLng)?.let { route = it }
+            delay(120_000)
+        }
+    }
+
     Box(
         Modifier
             .fillMaxSize()
@@ -189,6 +217,8 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                     is3D = is3D,
                     follow = follow,
                     onUserMoved = { follow = false },
+                    route = route,
+                    destination = destination,
                 )
 
                 // Niebla arriba para que el horizonte 3D se pierda
@@ -242,7 +272,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        CircleButton(onClick = { Apps.openWaze(context) }) {
+                        CircleButton(onClick = { showSearch = true }) {
                             Icon(Icons.Rounded.Search, "Buscar destino", tint = JoyColors.Text, modifier = Modifier.size(24.dp))
                         }
                         CircleButton(onClick = { is3D = !is3D; follow = true }) {
@@ -264,16 +294,41 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                         .padding(14.dp)
                 )
 
-                GeminiBar(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(bottom = 14.dp)
-                )
+                val dest = destination
+                if (dest != null) {
+                    TripBar(
+                        place = dest,
+                        route = route,
+                        onWaze = { Nav.openInWaze(context, dest.latLng) },
+                        onCancel = { destination = null; route = null },
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 14.dp)
+                    )
+                } else {
+                    GeminiBar(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 14.dp)
+                    )
+                }
             }
         }
 
         AnimatedVisibility(visible = showDrawer, enter = fadeIn(), exit = fadeOut()) {
             AppDrawer(onClose = { showDrawer = false })
+        }
+        AnimatedVisibility(visible = showSearch, enter = fadeIn(), exit = fadeOut()) {
+            SearchScreen(
+                near = loc?.let { LatLng(it.latitude, it.longitude) },
+                onClose = { showSearch = false },
+                onPicked = { place ->
+                    showSearch = false
+                    route = null
+                    destination = place
+                    follow = true
+                },
+            )
         }
     }
 }
@@ -287,6 +342,8 @@ private fun MapPanel(
     is3D: Boolean,
     follow: Boolean,
     onUserMoved: () -> Unit,
+    route: RouteInfo?,
+    destination: Place?,
 ) {
     if (!BuildConfig.HAS_MAPS_KEY) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -354,6 +411,14 @@ private fun MapPanel(
             tiltGesturesEnabled = true,
         ),
     ) {
+        route?.let { r ->
+            Polyline(points = r.points, color = Color(0xFF0B3D7A), width = 30f, zIndex = 1f)
+            Polyline(points = r.points, color = Color(0xFF4C8DF6), width = 18f, zIndex = 2f)
+        }
+        destination?.let { d ->
+            val dState = remember(d) { MarkerState(d.latLng) }
+            Marker(state = dState, title = d.name, zIndex = 5f)
+        }
         if (hasLocationPermission && location != null) {
             val car = remember { BitmapDescriptorFactory.fromBitmap(makeCar(ctx)) }
             // El carro va "acostado" sobre el mapa (flat) y apunta hacia donde vas
@@ -841,6 +906,171 @@ private fun AppDrawer(onClose: () -> Unit) {
                     Text(app.label, color = JoyColors.TextSoft, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
+        }
+    }
+}
+
+// ============================== BÚSQUEDA Y RUTA ==============================
+
+@Composable
+private fun SearchScreen(near: LatLng?, onClose: () -> Unit, onPicked: (Place) -> Unit) {
+    var query by remember { mutableStateOf("") }
+    var results by remember { mutableStateOf<List<Suggestion>>(emptyList()) }
+    var loading by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+
+    LaunchedEffect(query) {
+        if (query.length < 2) { results = emptyList(); return@LaunchedEffect }
+        delay(350)
+        loading = true
+        results = Nav.autocomplete(query, near)
+        error = if (results.isEmpty() && Nav.lastError != null) "No se pudo buscar. Revisa internet o que la clave tenga Places API (New)." else null
+        loading = false
+    }
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(Color(0xF7000000))
+            .padding(horizontal = 32.dp, vertical = 24.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            CircleButton(onClick = onClose) {
+                Icon(Icons.Rounded.ArrowBack, "Volver", tint = JoyColors.Text, modifier = Modifier.size(24.dp))
+            }
+            Spacer(Modifier.width(14.dp))
+            Row(
+                Modifier
+                    .weight(1f)
+                    .height(56.dp)
+                    .clip(Pill)
+                    .background(JoyColors.CardSolid)
+                    .padding(horizontal = 20.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Rounded.Search, null, tint = JoyColors.TextDim, modifier = Modifier.size(22.dp))
+                Spacer(Modifier.width(12.dp))
+                Box(Modifier.weight(1f)) {
+                    if (query.isEmpty()) Text("¿A dónde vamos?", color = JoyColors.TextDim, fontSize = 18.sp)
+                    BasicTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        singleLine = true,
+                        textStyle = TextStyle(color = JoyColors.Text, fontSize = 18.sp),
+                        cursorBrush = SolidColor(JoyColors.Accent),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = {}),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(focus)
+                    )
+                }
+                if (query.isNotEmpty()) {
+                    Icon(
+                        Icons.Rounded.Close, "Borrar", tint = JoyColors.TextDim,
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clickable { query = "" }
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(18.dp))
+        error?.let { Text(it, color = Color(0xFFF28B82), fontSize = 14.sp, modifier = Modifier.padding(bottom = 10.dp)) }
+        if (loading && results.isEmpty()) Text("Buscando…", color = JoyColors.TextDim, fontSize = 15.sp)
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(results.size) { i ->
+                val sug = results[i]
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable {
+                            scope.launch {
+                                loading = true
+                                val p = Nav.place(sug.placeId)
+                                loading = false
+                                if (p != null) onPicked(p) else error = "No se pudo abrir ese lugar."
+                            }
+                        }
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        Modifier
+                            .size(42.dp)
+                            .clip(CircleShape)
+                            .background(JoyColors.Control),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Rounded.Place, null, tint = JoyColors.Accent, modifier = Modifier.size(22.dp))
+                    }
+                    Spacer(Modifier.width(14.dp))
+                    Column {
+                        Text(sug.title, color = JoyColors.Text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (sug.subtitle.isNotBlank()) Text(sug.subtitle, color = JoyColors.TextDim, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TripBar(place: Place, route: RouteInfo?, onWaze: () -> Unit, onCancel: () -> Unit, modifier: Modifier) {
+    val minutes = route?.let { (it.seconds + 59) / 60 }
+    val km = route?.let { it.meters / 1000.0 }
+    val eta = route?.let {
+        SimpleDateFormat("h:mm a", Locale("es", "CO")).format(Date(System.currentTimeMillis() + it.seconds * 1000L))
+    }
+    Row(
+        modifier
+            .width(500.dp)
+            .height(64.dp)
+            .clip(Pill)
+            .background(Color(0xF7202226))
+            .border(1.dp, Color(0x598AB4F8), Pill)
+            .padding(start = 8.dp, end = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onCancel),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(Icons.Rounded.Close, "Cancelar ruta", tint = JoyColors.TextSoft, modifier = Modifier.size(22.dp))
+        }
+        Spacer(Modifier.width(6.dp))
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(
+                    if (minutes != null) "$minutes min" else "Calculando…",
+                    color = Color(0xFF81C995), fontSize = 18.sp, fontWeight = FontWeight.Bold
+                )
+                if (km != null) {
+                    Spacer(Modifier.width(8.dp))
+                    Text(String.format(Locale("es", "CO"), "%.1f km · llegas %s", km, eta), color = JoyColors.TextDim, fontSize = 14.sp)
+                }
+            }
+            Text(place.name, color = JoyColors.Text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Row(
+            Modifier
+                .height(48.dp)
+                .clip(Pill)
+                .background(Brush.linearGradient(listOf(Color(0xFF5FDBFF), Color(0xFF1BA8E0))))
+                .clickable(onClick = onWaze)
+                .padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            ArrowIcon(Color.White, 20.dp)
+            Spacer(Modifier.width(8.dp))
+            Text("Guía con voz", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
         }
     }
 }

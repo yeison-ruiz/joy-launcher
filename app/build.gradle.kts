@@ -27,6 +27,7 @@ android {
         versionName = "1.$runNumber"
         manifestPlaceholders["MAPS_API_KEY"] = mapsKey
         buildConfigField("boolean", "HAS_MAPS_KEY", if (mapsKey.isNotBlank()) "true" else "false")
+        buildConfigField("String", "MAPS_KEY", "\"$mapsKey\"")
     }
 
     signingConfigs {
