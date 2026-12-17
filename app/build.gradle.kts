@@ -30,7 +30,7 @@ android {
         manifestPlaceholders["MAPS_API_KEY"] = mapsKey
         buildConfigField("boolean", "HAS_MAPS_KEY", if (mapsKey.isNotBlank()) "true" else "false")
         buildConfigField("String", "MAPS_KEY", "\"$mapsKey\"")
-        val spotifyId = System.getenv("SPOTIFY_CLIENT_ID") ?: ""
+        val spotifyId = System.getenv("SPOTIFY_CLIENT_ID")?.takeIf { it.isNotBlank() } ?: "b7afc3c826124967bcb86340a1461043"
         buildConfigField("String", "SPOTIFY_CLIENT_ID", "\"$spotifyId\"")
     }
 
