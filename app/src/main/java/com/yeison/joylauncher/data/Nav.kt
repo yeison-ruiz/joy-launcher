@@ -15,7 +15,13 @@ import java.net.URLEncoder
 
 data class Suggestion(val placeId: String, val title: String, val subtitle: String)
 data class Place(val name: String, val address: String, val latLng: LatLng)
-data class RouteInfo(val points: List<LatLng>, val seconds: Int, val meters: Int)
+data class RouteInfo(
+    val points: List<LatLng>,
+    val seconds: Int,
+    val meters: Int,
+    val steps: List<Step> = emptyList(),
+    val traffic: List<TrafficSpan> = emptyList(),
+)
 
 /**
  * Búsqueda de lugares (Places API New) y rutas con tráfico (Routes API).
@@ -113,15 +119,46 @@ object Nav {
             .put("travelMode", "DRIVE")
             .put("routingPreference", "TRAFFIC_AWARE")
             .put("languageCode", "es")
+            .put("units", "METRIC")
+            .put("extraComputations", JSONArray().put("TRAFFIC_ON_POLYLINE"))
         val res = request(
             "https://routes.googleapis.com/directions/v2:computeRoutes", "POST",
-            "routes.duration,routes.distanceMeters,routes.polyline.encodedPolyline", body
+            "routes.duration,routes.distanceMeters,routes.polyline.encodedPolyline," +
+                "routes.legs.steps.navigationInstruction,routes.legs.steps.startLocation," +
+                "routes.travelAdvisory.speedReadingIntervals", body
         ) ?: return@withContext null
         val r = res.optJSONArray("routes")?.optJSONObject(0) ?: return@withContext null
+
+        val steps = ArrayList<Step>()
+        val legs = r.optJSONArray("legs") ?: JSONArray()
+        for (l in 0 until legs.length()) {
+            val arr = legs.getJSONObject(l).optJSONArray("steps") ?: continue
+            for (i in 0 until arr.length()) {
+                val st = arr.getJSONObject(i)
+                val ni = st.optJSONObject("navigationInstruction") ?: continue
+                val ll = st.optJSONObject("startLocation")?.optJSONObject("latLng") ?: continue
+                steps.add(
+                    Step(
+                        instruction = ni.optString("instructions"),
+                        maneuver = ni.optString("maneuver", "STRAIGHT"),
+                        start = LatLng(ll.getDouble("latitude"), ll.getDouble("longitude")),
+                    )
+                )
+            }
+        }
+        val traffic = ArrayList<TrafficSpan>()
+        val spans = r.optJSONObject("travelAdvisory")?.optJSONArray("speedReadingIntervals") ?: JSONArray()
+        for (i in 0 until spans.length()) {
+            val sp = spans.getJSONObject(i)
+            traffic.add(TrafficSpan(sp.optInt("startPolylinePointIndex", 0), sp.optInt("endPolylinePointIndex", 0), sp.optString("speed", "NORMAL")))
+        }
         RouteInfo(
             points = decode(r.getJSONObject("polyline").getString("encodedPolyline")),
             seconds = r.optString("duration", "0s").removeSuffix("s").toDoubleOrNull()?.toInt() ?: 0,
             meters = r.optInt("distanceMeters"),
+            // El primer paso es "sal hacia..." y ya estás ahí: lo dejamos igual para el primer aviso
+            steps = steps,
+            traffic = traffic,
         )
     }
 

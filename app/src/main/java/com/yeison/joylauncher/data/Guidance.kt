@@ -1,0 +1,141 @@
+package com.yeison.joylauncher.data
+
+import android.content.Context
+import android.speech.tts.TextToSpeech
+import com.google.android.gms.maps.model.LatLng
+import java.util.Locale
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
+
+data class Step(val instruction: String, val maneuver: String, val start: LatLng)
+data class TrafficSpan(val startIdx: Int, val endIdx: Int, val speed: String)
+
+/** Dónde vas dentro de la ruta. */
+data class Progress(
+    val segIndex: Int,          // segmento de la polilínea en el que vas
+    val snapped: LatLng,        // tu posición pegada a la ruta
+    val offRouteMeters: Double,
+    val remainingMeters: Double,
+    val nextStep: Int,          // índice del próximo paso (maniobra), -1 si no hay
+    val metersToNext: Double,
+    val bearing: Float,         // dirección de la ruta en tu posición
+)
+
+/** Cálculos sobre la polilínea (aproximación plana, precisa a escala de ciudad). */
+class RouteGeometry(val points: List<LatLng>, steps: List<Step>) {
+    private val cum = DoubleArray(points.size)
+    val total: Double
+    val stepIdx: IntArray
+
+    init {
+        for (i in 1 until points.size) cum[i] = cum[i - 1] + dist(points[i - 1], points[i])
+        total = if (points.isEmpty()) 0.0 else cum[points.size - 1]
+        stepIdx = IntArray(steps.size) { s -> nearestVertex(steps[s].start) }
+    }
+
+    private fun nearestVertex(p: LatLng): Int {
+        var best = 0
+        var bestD = Double.MAX_VALUE
+        for (i in points.indices) {
+            val d = dist(points[i], p)
+            if (d < bestD) { bestD = d; best = i }
+        }
+        return best
+    }
+
+    fun progress(p: LatLng, lastSeg: Int): Progress? {
+        if (points.size < 2) return null
+        var bestSeg = 0
+        var bestD = Double.MAX_VALUE
+        var bestT = 0.0
+        // Buscamos cerca del último segmento conocido para no "saltar" a otra parte de la ruta
+        val from = (lastSeg - 30).coerceAtLeast(0)
+        for (i in from until points.size - 1) {
+            val (d, t) = segDist(p, points[i], points[i + 1])
+            if (d < bestD) { bestD = d; bestSeg = i; bestT = t }
+        }
+        val a = points[bestSeg]
+        val b = points[bestSeg + 1]
+        val snapped = LatLng(a.latitude + (b.latitude - a.latitude) * bestT, a.longitude + (b.longitude - a.longitude) * bestT)
+        val along = cum[bestSeg] + dist(a, snapped)
+        var next = -1
+        for (s in stepIdx.indices) if (stepIdx[s] > bestSeg) { next = s; break }
+        val toNext = if (next >= 0) (cum[stepIdx[next]] - along).coerceAtLeast(0.0) else (total - along)
+        return Progress(
+            segIndex = bestSeg,
+            snapped = snapped,
+            offRouteMeters = bestD,
+            remainingMeters = (total - along).coerceAtLeast(0.0),
+            nextStep = next,
+            metersToNext = toNext,
+            bearing = bearing(a, b),
+        )
+    }
+
+    companion object {
+        private const val R = 6371000.0
+
+        fun dist(a: LatLng, b: LatLng): Double {
+            val lat = Math.toRadians((a.latitude + b.latitude) / 2)
+            val dx = Math.toRadians(b.longitude - a.longitude) * cos(lat) * R
+            val dy = Math.toRadians(b.latitude - a.latitude) * R
+            return sqrt(dx * dx + dy * dy)
+        }
+
+        /** Distancia del punto al segmento y posición relativa (0..1) sobre él. */
+        fun segDist(p: LatLng, a: LatLng, b: LatLng): Pair<Double, Double> {
+            val lat = Math.toRadians(a.latitude)
+            val ax = 0.0; val ay = 0.0
+            val bx = Math.toRadians(b.longitude - a.longitude) * cos(lat) * R
+            val by = Math.toRadians(b.latitude - a.latitude) * R
+            val px = Math.toRadians(p.longitude - a.longitude) * cos(lat) * R
+            val py = Math.toRadians(p.latitude - a.latitude) * R
+            val len2 = (bx - ax) * (bx - ax) + (by - ay) * (by - ay)
+            val t = if (len2 == 0.0) 0.0 else (((px - ax) * (bx - ax) + (py - ay) * (by - ay)) / len2).coerceIn(0.0, 1.0)
+            val cx = ax + t * (bx - ax)
+            val cy = ay + t * (by - ay)
+            return sqrt((px - cx) * (px - cx) + (py - cy) * (py - cy)) to t
+        }
+
+        fun bearing(a: LatLng, b: LatLng): Float {
+            val lat = Math.toRadians(a.latitude)
+            val dx = Math.toRadians(b.longitude - a.longitude) * cos(lat)
+            val dy = Math.toRadians(b.latitude - a.latitude)
+            return ((Math.toDegrees(atan2(dx, dy)) + 360) % 360).toFloat()
+        }
+
+        fun formatDistance(m: Double): String = when {
+            m >= 1000 -> String.format(Locale("es", "CO"), "%.1f km", m / 1000)
+            m >= 100 -> "${(m / 50).roundToInt() * 50} m"
+            else -> "${(m / 10).roundToInt() * 10} m"
+        }
+    }
+}
+
+/** Voz en español para la guía. */
+class Voice(context: Context) {
+    private var ready = false
+    private val tts: TextToSpeech = TextToSpeech(context.applicationContext) { status ->
+        if (status == TextToSpeech.SUCCESS) ready = true
+    }.also { t ->
+        runCatching {
+            val co = Locale("es", "CO")
+            if (t.setLanguage(co) < 0) t.setLanguage(Locale("es"))
+        }
+    }
+
+    var enabled = true
+
+    fun say(text: String) {
+        if (!enabled || !ready) return
+        runCatching {
+            val co = Locale("es", "CO")
+            if (tts.voice?.locale?.language != "es") { if (tts.setLanguage(co) < 0) tts.setLanguage(Locale("es")) }
+            tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "joy-" + System.currentTimeMillis())
+        }
+    }
+
+    fun shutdown() = runCatching { tts.stop(); tts.shutdown() }
+}

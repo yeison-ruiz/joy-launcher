@@ -75,6 +75,9 @@ import com.yeison.joylauncher.data.AppInfo
 import com.yeison.joylauncher.data.Apps
 import com.yeison.joylauncher.data.LocationHub
 import com.yeison.joylauncher.data.Nav
+import com.yeison.joylauncher.data.Progress
+import com.yeison.joylauncher.data.RouteGeometry
+import com.yeison.joylauncher.data.Voice
 import com.yeison.joylauncher.data.Place
 import com.yeison.joylauncher.data.RouteInfo
 import com.yeison.joylauncher.data.Suggestion
@@ -175,13 +178,71 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
         }
     }
 
-    // ---- Ruta: se recalcula cada 2 min con el tráfico ----
-    LaunchedEffect(destination) {
+    // ---- Ruta: se recalcula cada 2 min con el tráfico, o al salirte ----
+    var rerouteTick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(destination, rerouteTick) {
         val dest = destination ?: run { route = null; return@LaunchedEffect }
         while (true) {
             val l = location.location.value
             if (l != null) Nav.route(LatLng(l.latitude, l.longitude), dest.latLng)?.let { route = it }
             delay(120_000)
+        }
+    }
+
+    // ---- Guía giro a giro ----
+    val voice = remember { Voice(context) }
+    DisposableEffect(Unit) { onDispose { voice.shutdown() } }
+    var voiceOn by remember { mutableStateOf(true) }
+    voice.enabled = voiceOn
+    val geo = remember(route) { route?.let { RouteGeometry(it.points, it.steps) } }
+    var progress by remember { mutableStateOf<Progress?>(null) }
+    var lastSeg by remember { mutableIntStateOf(0) }
+    val spoken = remember(route) { mutableSetOf<String>() }
+    var offCount by remember { mutableIntStateOf(0) }
+    var lastReroute by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(route) { lastSeg = 0; progress = null }
+    LaunchedEffect(loc, geo) {
+        val g = geo ?: run { progress = null; return@LaunchedEffect }
+        val l = loc ?: return@LaunchedEffect
+        val r = route ?: return@LaunchedEffect
+        val pr = g.progress(LatLng(l.latitude, l.longitude), lastSeg) ?: return@LaunchedEffect
+        lastSeg = pr.segIndex
+        progress = pr
+
+        // Llegada
+        if (pr.remainingMeters < 30) {
+            if (spoken.add("arrive")) voice.say("Has llegado a tu destino")
+            delay(6000)
+            destination = null; route = null; progress = null
+            return@LaunchedEffect
+        }
+        // Fuera de la ruta: recalcular
+        if (pr.offRouteMeters > 60) offCount++ else offCount = 0
+        if (offCount >= 3 && System.currentTimeMillis() - lastReroute > 20_000) {
+            offCount = 0
+            lastReroute = System.currentTimeMillis()
+            voice.say("Recalculando ruta")
+            rerouteTick++
+            return@LaunchedEffect
+        }
+        // Avisos de voz
+        if (spoken.add("start")) {
+            val first = r.steps.getOrNull(pr.nextStep)
+            voice.say(
+                "Ruta lista. " + (r.seconds + 59) / 60 + " minutos. " +
+                    (first?.let { "En " + RouteGeometry.formatDistance(pr.metersToNext).replace("km", "kilómetros").replace(" m", " metros") + ", " + it.instruction } ?: "")
+            )
+        } else if (pr.nextStep >= 0) {
+            val st = r.steps[pr.nextStep]
+            val d = pr.metersToNext
+            val key = pr.nextStep.toString()
+            when {
+                d < 40 && spoken.add("$key-now") -> voice.say(st.instruction)
+                d in 40.0..200.0 && spoken.add("$key-near") ->
+                    voice.say("En " + ((d / 10).toInt() * 10) + " metros, " + st.instruction)
+                d in 400.0..700.0 && spoken.add("$key-far") ->
+                    voice.say("En " + ((d / 100).toInt() * 100) + " metros, " + st.instruction)
+            }
         }
     }
 
@@ -219,6 +280,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                     onUserMoved = { follow = false },
                     route = route,
                     destination = destination,
+                    progress = progress,
                 )
 
                 // Niebla arriba para que el horizonte 3D se pierda
@@ -229,20 +291,30 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                         .background(Brush.verticalGradient(listOf(JoyColors.MapBg, Color.Transparent)))
                 )
 
-                if (showMusic) {
-                    MediaCard(
-                        np = nowPlaying,
-                        hasAccess = hasMediaAccess,
-                        media = media,
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .padding(14.dp)
-                            .width(380.dp)
-                    )
+                Column(
+                    Modifier
+                        .align(Alignment.TopStart)
+                        .padding(14.dp)
+                        .width(380.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    val pr = progress
+                    val r = route
+                    if (destination != null && r != null && pr != null) {
+                        ManeuverBanner(step = r.steps.getOrNull(pr.nextStep), meters = pr.metersToNext)
+                    }
+                    if (showMusic) {
+                        MediaCard(
+                            np = nowPlaying,
+                            hasAccess = hasMediaAccess,
+                            media = media,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                 }
 
                 // Calle actual
-                if (street != null) {
+                if (street != null && destination == null) {
                     Row(
                         Modifier
                             .align(Alignment.TopCenter)
@@ -299,8 +371,10 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                     TripBar(
                         place = dest,
                         route = route,
-                        onWaze = { Nav.openInWaze(context, dest.latLng) },
-                        onCancel = { destination = null; route = null },
+                        progress = progress,
+                        voiceOn = voiceOn,
+                        onVoice = { voiceOn = !voiceOn },
+                        onCancel = { destination = null; route = null; progress = null },
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .padding(bottom = 14.dp)
@@ -324,6 +398,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                 onClose = { showSearch = false },
                 onPicked = { place ->
                     showSearch = false
+                    showMusic = false
                     route = null
                     destination = place
                     follow = true
@@ -344,6 +419,7 @@ private fun MapPanel(
     onUserMoved: () -> Unit,
     route: RouteInfo?,
     destination: Place?,
+    progress: Progress?,
 ) {
     if (!BuildConfig.HAS_MAPS_KEY) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -369,12 +445,13 @@ private fun MapPanel(
     }
 
     // Vista 3D: cámara inclinada detrás de ti y girando hacia donde vas
-    LaunchedEffect(location, follow, is3D) {
+    LaunchedEffect(location, follow, is3D, progress?.segIndex) {
         val l = location ?: return@LaunchedEffect
         if (!follow) return@LaunchedEffect
         val moving = l.hasSpeed() && l.speed > 2.5f
         val bearing = when {
             !is3D -> 0f
+            progress != null -> progress.bearing
             moving && l.hasBearing() -> l.bearing
             else -> cameraState.position.bearing
         }
@@ -412,8 +489,25 @@ private fun MapPanel(
         ),
     ) {
         route?.let { r ->
-            Polyline(points = r.points, color = Color(0xFF0B3D7A), width = 30f, zIndex = 1f)
-            Polyline(points = r.points, color = Color(0xFF4C8DF6), width = 18f, zIndex = 2f)
+            val from = progress?.segIndex ?: 0
+            val rest = buildList {
+                progress?.let { add(it.snapped) }
+                addAll(r.points.subList((from + 1).coerceAtMost(r.points.size), r.points.size))
+            }.ifEmpty { r.points }
+            Polyline(points = rest, color = Color(0xFF0B3D7A), width = 30f, zIndex = 1f)
+            Polyline(points = rest, color = Color(0xFF4C8DF6), width = 18f, zIndex = 2f)
+            // Tramos lentos (naranja) y con trancón (rojo) encima
+            r.traffic.filter { it.speed != "NORMAL" && it.endIdx > from }.forEach { span ->
+                val a = maxOf(span.startIdx, from + 1).coerceAtMost(r.points.size - 1)
+                val b = span.endIdx.coerceAtMost(r.points.size - 1)
+                if (b > a) {
+                    Polyline(
+                        points = r.points.subList(a, b + 1),
+                        color = if (span.speed == "TRAFFIC_JAM") Color(0xFFE53935) else Color(0xFFF9A825),
+                        width = 18f, zIndex = 3f
+                    )
+                }
+            }
         }
         destination?.let { d ->
             val dState = remember(d) { MarkerState(d.latLng) }
@@ -422,22 +516,27 @@ private fun MapPanel(
         if (hasLocationPermission && location != null) {
             val car = remember { BitmapDescriptorFactory.fromBitmap(makeCar(ctx)) }
             // El carro va "acostado" sobre el mapa (flat) y apunta hacia donde vas
+            LaunchedEffect(progress?.snapped) { progress?.let { markerState.position = it.snapped } }
             Marker(
                 state = markerState,
                 icon = car,
                 anchor = Offset(0.5f, 0.5f),
                 flat = true,
-                rotation = if (location.hasBearing()) location.bearing else cameraState.position.bearing,
+                rotation = when {
+                    progress != null -> progress.bearing
+                    location.hasBearing() && location.hasSpeed() && location.speed > 2f -> location.bearing
+                    else -> cameraState.position.bearing
+                },
                 zIndex = 10f,
             )
         }
     }
 }
 
-/** Tu carro: Joy blanco visto desde arriba, escalado a ~46 dp de ancho. */
+/** Tu carro: Joy blanco visto desde arriba, escalado a ~30 dp de ancho. */
 private fun makeCar(context: android.content.Context): Bitmap {
     val src = android.graphics.BitmapFactory.decodeResource(context.resources, com.yeison.joylauncher.R.drawable.car_joy)
-    val w = (46 * context.resources.displayMetrics.density).toInt().coerceAtLeast(24)
+    val w = (30 * context.resources.displayMetrics.density).toInt().coerceAtLeast(20)
     val h = (w * src.height.toFloat() / src.width).toInt()
     return Bitmap.createScaledBitmap(src, w, h, true)
 }
@@ -505,7 +604,6 @@ private fun AppRail(
                         .background(JoyColors.Accent)
                 )
             }
-            AppTile(listOf(Color(0xFF5FDBFF), Color(0xFF1BA8E0)), onClick = { Apps.openWaze(context) }) { ArrowIcon(Color.White) }
             Box {
                 AppTile(listOf(Color(0xFF3BE27A), Color(0xFF14A44A)), onClick = onMusic) { BarsIcon(Color(0xFF06331A), 28.dp) }
                 if (musicShown) {
@@ -1020,11 +1118,22 @@ private fun SearchScreen(near: LatLng?, onClose: () -> Unit, onPicked: (Place) -
 }
 
 @Composable
-private fun TripBar(place: Place, route: RouteInfo?, onWaze: () -> Unit, onCancel: () -> Unit, modifier: Modifier) {
-    val minutes = route?.let { (it.seconds + 59) / 60 }
-    val km = route?.let { it.meters / 1000.0 }
-    val eta = route?.let {
-        SimpleDateFormat("h:mm a", Locale("es", "CO")).format(Date(System.currentTimeMillis() + it.seconds * 1000L))
+private fun TripBar(
+    place: Place,
+    route: RouteInfo?,
+    progress: Progress?,
+    voiceOn: Boolean,
+    onVoice: () -> Unit,
+    onCancel: () -> Unit,
+    modifier: Modifier,
+) {
+    // Lo que falta, en vivo: distancia por la ruta y tiempo proporcional con tráfico
+    val remainingM = progress?.remainingMeters ?: route?.meters?.toDouble()
+    val remainingS = if (route != null && remainingM != null && route.meters > 0)
+        (route.seconds * (remainingM / route.meters)).toInt() else null
+    val minutes = remainingS?.let { (it + 59) / 60 }
+    val eta = remainingS?.let {
+        SimpleDateFormat("h:mm a", Locale("es", "CO")).format(Date(System.currentTimeMillis() + it * 1000L))
     }
     Row(
         modifier
@@ -1043,7 +1152,7 @@ private fun TripBar(place: Place, route: RouteInfo?, onWaze: () -> Unit, onCance
                 .clickable(onClick = onCancel),
             contentAlignment = Alignment.Center
         ) {
-            Icon(Icons.Rounded.Close, "Cancelar ruta", tint = JoyColors.TextSoft, modifier = Modifier.size(22.dp))
+            Icon(Icons.Rounded.Close, "Terminar ruta", tint = JoyColors.TextSoft, modifier = Modifier.size(22.dp))
         }
         Spacer(Modifier.width(6.dp))
         Column(Modifier.weight(1f)) {
@@ -1052,25 +1161,66 @@ private fun TripBar(place: Place, route: RouteInfo?, onWaze: () -> Unit, onCance
                     if (minutes != null) "$minutes min" else "Calculando…",
                     color = Color(0xFF81C995), fontSize = 18.sp, fontWeight = FontWeight.Bold
                 )
-                if (km != null) {
+                if (remainingM != null && eta != null) {
                     Spacer(Modifier.width(8.dp))
-                    Text(String.format(Locale("es", "CO"), "%.1f km · llegas %s", km, eta), color = JoyColors.TextDim, fontSize = 14.sp)
+                    Text(RouteGeometry.formatDistance(remainingM) + " · llegas " + eta, color = JoyColors.TextDim, fontSize = 14.sp, maxLines = 1)
                 }
             }
             Text(place.name, color = JoyColors.Text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Row(
+        Box(
             Modifier
-                .height(48.dp)
-                .clip(Pill)
-                .background(Brush.linearGradient(listOf(Color(0xFF5FDBFF), Color(0xFF1BA8E0))))
-                .clickable(onClick = onWaze)
-                .padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .size(48.dp)
+                .clip(CircleShape)
+                .background(if (voiceOn) Brush.linearGradient(listOf(Color(0xFF5B9BFF), Color(0xFF2F6FE0))) else Brush.linearGradient(listOf(JoyColors.Control, JoyColors.Control)))
+                .clickable(onClick = onVoice),
+            contentAlignment = Alignment.Center
         ) {
-            ArrowIcon(Color.White, 20.dp)
-            Spacer(Modifier.width(8.dp))
-            Text("Guía con voz", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Icon(
+                if (voiceOn) Icons.Rounded.VolumeUp else Icons.Rounded.VolumeOff,
+                if (voiceOn) "Silenciar voz" else "Activar voz", tint = Color.White, modifier = Modifier.size(24.dp)
+            )
         }
     }
+}
+
+@Composable
+private fun ManeuverBanner(step: com.yeison.joylauncher.data.Step?, meters: Double) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .background(Brush.linearGradient(listOf(Color(0xFF1A5FE0), Color(0xFF2F7BF5))))
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(maneuverIcon(step?.maneuver), null, tint = Color.White, modifier = Modifier.size(48.dp))
+        Spacer(Modifier.width(14.dp))
+        Column {
+            Text(RouteGeometry.formatDistance(meters), color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+            Text(
+                step?.instruction?.ifBlank { null } ?: "Sigue derecho hasta tu destino",
+                color = Color(0xFFE3ECFF), fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+private fun maneuverIcon(m: String?): ImageVector = when (m) {
+    "TURN_LEFT" -> Icons.Rounded.TurnLeft
+    "TURN_RIGHT" -> Icons.Rounded.TurnRight
+    "TURN_SLIGHT_LEFT" -> Icons.Rounded.TurnSlightLeft
+    "TURN_SLIGHT_RIGHT" -> Icons.Rounded.TurnSlightRight
+    "TURN_SHARP_LEFT" -> Icons.Rounded.TurnSharpLeft
+    "TURN_SHARP_RIGHT" -> Icons.Rounded.TurnSharpRight
+    "UTURN_LEFT" -> Icons.Rounded.UTurnLeft
+    "UTURN_RIGHT" -> Icons.Rounded.UTurnRight
+    "RAMP_LEFT" -> Icons.Rounded.RampLeft
+    "RAMP_RIGHT" -> Icons.Rounded.RampRight
+    "FORK_LEFT" -> Icons.Rounded.ForkLeft
+    "FORK_RIGHT" -> Icons.Rounded.ForkRight
+    "MERGE" -> Icons.Rounded.Merge
+    "ROUNDABOUT_LEFT" -> Icons.Rounded.RoundaboutLeft
+    "ROUNDABOUT_RIGHT" -> Icons.Rounded.RoundaboutRight
+    else -> Icons.Rounded.Straight
 }
