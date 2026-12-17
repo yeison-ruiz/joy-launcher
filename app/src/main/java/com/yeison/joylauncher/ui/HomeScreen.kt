@@ -124,6 +124,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
     var destination by remember { mutableStateOf<Place?>(null) }
     var route by remember { mutableStateOf<RouteInfo?>(null) }
 
+    var permsTick by remember { mutableStateOf(0) }
     // ---- Permiso de ubicación ----
     var hasLocation by remember {
         mutableStateOf(
@@ -134,15 +135,16 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
     val permLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { result ->
-        hasLocation = result.values.any { it }
+        hasLocation = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
         if (hasLocation) location.start()
+        permsTick++
     }
     LaunchedEffect(Unit) {
-        if (!hasLocation) {
-            permLauncher.launch(
-                arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
-            )
-        }
+        // Ubicación y micrófono en una sola pregunta (si se piden a la vez por separado, Android cancela una)
+        val need = listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.RECORD_AUDIO)
+            .filter { ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED }
+        if (need.isNotEmpty()) permLauncher.launch(need.toTypedArray())
     }
 
     var appResumed by remember { mutableStateOf(true) }
@@ -150,7 +152,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val obs = LifecycleEventObserver { _, e ->
-            if (e == Lifecycle.Event.ON_RESUME) { media.checkAccess(); appResumed = true }
+            if (e == Lifecycle.Event.ON_RESUME) { media.checkAccess(); appResumed = true; permsTick++ }
             if (e == Lifecycle.Event.ON_PAUSE) appResumed = false
         }
         lifecycleOwner.lifecycle.addObserver(obs)
@@ -394,6 +396,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
 
     val micLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (!ok) assistantMsg = "Necesito permiso del micrófono para escucharte"
+        permsTick++
     }
     fun startListening() {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
@@ -442,7 +445,10 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
         mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
     }
     val wakeMicLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> micGranted = ok }
-    LaunchedEffect(Unit) { if (wakeOn && !micGranted) wakeMicLauncher.launch(Manifest.permission.RECORD_AUDIO) }
+    // Se revisa cada vez que vuelves a la app o respondes un permiso: así arranca sin reiniciar
+    LaunchedEffect(permsTick) {
+        micGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+    }
     var micTesting by remember { mutableStateOf(false) }
     LaunchedEffect(wakeOn, listening, appResumed, micGranted, micTesting) {
         if (wakeOn && micGranted && appResumed && !listening && !micTesting) {

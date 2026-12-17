@@ -139,10 +139,31 @@ object Spotify {
 
     private fun norm(s: String) = Actions.norm(s)
 
-    /** Busca: si dijiste solo un artista pone sus canciones; si no, la canción. Devuelve (uri, nombre). */
+    private val stop = setOf("de", "del", "la", "el", "los", "las", "y", "a", "cancion", "canciones", "musica", "tema", "por", "favor", "un", "una", "que", "se", "llama", "feat", "ft", "con")
+    private fun words(s: String) = norm(s).split(" ").filter { it.isNotBlank() && it !in stop }.toSet()
+
+    /** Qué tanto se parece una palabra dicha a una escrita (tolera errores de reconocimiento). */
+    private fun close(a: String, b: String): Boolean {
+        if (a == b) return true
+        if (a.length < 4 || b.length < 4) return false
+        if (a.startsWith(b) || b.startsWith(a)) return true
+        val d = Array(a.length + 1) { IntArray(b.length + 1) }
+        for (x in 0..a.length) d[x][0] = x
+        for (y in 0..b.length) d[0][y] = y
+        for (x in 1..a.length) for (y in 1..b.length)
+            d[x][y] = minOf(d[x - 1][y] + 1, d[x][y - 1] + 1, d[x - 1][y - 1] + if (a[x - 1] == b[y - 1]) 0 else 1)
+        return d[a.length][b.length] <= maxOf(1, minOf(a.length, b.length) / 4)
+    }
+
+    private fun overlap(q: Set<String>, t: Set<String>) = q.count { w -> t.any { close(w, it) } }
+
+    /**
+     * Busca varias opciones y escoge la que más se parece a lo que dijiste
+     * (nombre de la canción + artista), no simplemente la primera.
+     */
     private fun search(c: Context, query: String): Pair<JSONObject, String>? {
-        var r = api(c, "GET", "/search?q=${enc(query)}&type=track,artist&limit=1") ?: return null
-        if (r.code == 403) r = api(c, "GET", "/search?q=${enc(query)}&type=track&limit=1") ?: return null
+        var r = api(c, "GET", "/search?q=${enc(query)}&type=track,artist&limit=10&best_match=true") ?: return null
+        if (r.code == 403 || r.code == 400) r = api(c, "GET", "/search?q=${enc(query)}&type=track&limit=10") ?: return null
         if (r.code !in 200..299) {
             val why = runCatching { JSONObject(r.body).getJSONObject("error").getString("message") }.getOrDefault("")
             lastError = if (r.code == 403 && why.contains("registered", true))
@@ -151,11 +172,36 @@ object Spotify {
             return null
         }
         val j = JSONObject(r.body)
-        val artist = j.optJSONObject("artists")?.optJSONArray("items")?.optJSONObject(0)
-        if (artist != null && norm(artist.getString("name")) == norm(query)) {
-            return JSONObject().put("context_uri", artist.getString("uri")) to artist.getString("name")
+        val q = words(query)
+        if (q.isEmpty()) return null
+
+        // ¿Dijiste solo un artista? ("pon Yeison Jiménez")
+        val artists = j.optJSONObject("artists")?.optJSONArray("items")
+        if (artists != null) for (k in 0 until artists.length()) {
+            val a = artists.getJSONObject(k)
+            val aw = words(a.getString("name"))
+            if (aw.isNotEmpty() && overlap(q, aw) == q.size && overlap(aw, q) == aw.size) {
+                return JSONObject().put("context_uri", a.getString("uri")) to a.getString("name")
+            }
         }
-        val track = j.optJSONObject("tracks")?.optJSONArray("items")?.optJSONObject(0) ?: return null
+
+        val tracks = j.optJSONObject("tracks")?.optJSONArray("items") ?: return null
+        var best: JSONObject? = null
+        var bestScore = -1.0
+        for (k in 0 until tracks.length()) {
+            val t = tracks.getJSONObject(k)
+            val name = words(t.getString("name").replace(Regex("\\(.*?\\)|\\[.*?]| - .*$"), ""))
+            val arts = t.optJSONArray("artists")?.let { a -> (0 until a.length()).flatMap { words(a.getJSONObject(it).getString("name")) }.toSet() } ?: emptySet()
+            val all = name + arts
+            var score = overlap(q, all) * 10.0                      // palabras tuyas que aparecen
+            if (name.isNotEmpty() && overlap(name, q) == name.size) score += 25  // dijiste el nombre completo
+            if (arts.isNotEmpty() && overlap(arts, q) > 0) score += 10           // y el artista
+            score -= (all.size - overlap(all, q)) * 1.5                          // palabras de más
+            score -= k * 0.8                                                     // Spotify ya ordena por relevancia
+            score += t.optInt("popularity", 0) / 25.0
+            if (score > bestScore) { bestScore = score; best = t }
+        }
+        val track = best ?: return null
         val by = track.optJSONArray("artists")?.optJSONObject(0)?.optString("name").orEmpty()
         val body = JSONObject().put("uris", org.json.JSONArray().put(track.getString("uri")))
         return body to (track.getString("name") + if (by.isNotBlank()) " de $by" else "")
