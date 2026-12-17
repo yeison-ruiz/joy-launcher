@@ -402,7 +402,8 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
             }
             Command.Home -> { follow = true; reply("Listo") }
             Command.NextVoice -> { assistantMsg = voice.nextVoice() }
-            is Command.Unknown -> reply("No te entendí. Puedes decir: llévame a, pon música, siguiente canción o cancela la ruta")
+            // Sin voz: si se activó por error (un video, otra persona) no se pone a hablar
+            is Command.Unknown -> { assistantMsg = "No te entendí"; scope.launch { delay(3000); if (assistantMsg == "No te entendí") assistantMsg = null } }
         }
     }
 
@@ -618,7 +619,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                         wakeReady = wakeState == WakeWord.State.LISTENING,
                         wakeInfo = when (wakeState) {
                             WakeWord.State.ERROR -> wake.error ?: "No se pudo activar “Oye Joy”"
-                            WakeWord.State.LISTENING -> if (wakeHeard.isNotBlank()) "Oigo: “$wakeHeard”" else null
+                            WakeWord.State.LISTENING -> null
                             else -> null
                         },
                         onToggleWake = {

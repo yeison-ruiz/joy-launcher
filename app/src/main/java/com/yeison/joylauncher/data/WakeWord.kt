@@ -100,6 +100,7 @@ class WakeWord(private val context: Context) {
     private fun begin(m: Model) {
         runCatching {
             val rec = runCatching { Recognizer(m, 16000f, grammar) }.getOrElse { Recognizer(m, 16000f) }
+            runCatching { rec.setWords(true) }
             recognizer = rec
             val rate = 16000
             val min = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
@@ -131,8 +132,13 @@ class WakeWord(private val context: Context) {
                         }
                         val done = rec.acceptWaveForm(buf, n)
                         if (done) {
-                            val text = JSONObject(rec.result).optString("text")
-                            if (text.isNotBlank()) main.post { if (running) check(text) }
+                            val res = JSONObject(rec.result)
+                            val text = res.optString("text")
+                            if (text.isNotBlank()) {
+                                val words = res.optJSONArray("result")
+                                val confs = if (words == null) emptyList() else (0 until words.length()).map { words.getJSONObject(it).optDouble("conf", 1.0) }
+                                main.post { if (running) check(text, confs) }
+                            }
                         } else {
                             val p = JSONObject(rec.partialResult).optString("partial")
                             if (p.isNotBlank()) main.post { _heard.value = p.takeLast(40) }
@@ -165,9 +171,16 @@ class WakeWord(private val context: Context) {
         model = null
     }
 
-    private fun check(text: String) {
+    /** Qué tan seguro debe estar el detector según la sensibilidad. */
+    private val minConf get() = when (sensitivity) { 0 -> 0.92; 2 -> 0.72; else -> 0.83 }
+
+    private fun check(text: String, confs: List<Double> = emptyList()) {
         if (text.isNotBlank()) _heard.value = text.takeLast(40)
-        if (!isWake(text)) return
+        val w = text.lowercase().split(Regex("\\s+")).filter { it.isNotBlank() && it != "[unk]" }
+        // Solo "Oye Joy" dicho solo: si viene en medio de una frase (un video, una conversación) no cuenta
+        if (w.size !in 2..3) return
+        if (!isWake(w.take(2).joinToString(" "))) return
+        if (confs.size >= 2 && (confs[0] + confs[1]) / 2 < minConf) return
         val now = System.currentTimeMillis()
         if (now - lastTrigger < 3000) return
         lastTrigger = now
