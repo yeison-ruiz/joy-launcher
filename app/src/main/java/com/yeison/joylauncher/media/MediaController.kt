@@ -135,6 +135,16 @@ class MediaHub(private val context: Context) {
         if (_state.value.isPlaying) t.pause() else t.play()
     }
 
+    fun play() = controller?.transportControls?.play()
+    fun pause() = controller?.transportControls?.pause()
+    fun hasSession() = controller != null
+
+    /** Pide a la app de música (Spotify) que busque y reproduzca algo. */
+    fun playFromSearch(query: String): Boolean {
+        val t = controller?.transportControls ?: return false
+        return runCatching { t.playFromSearch(query, android.os.Bundle()); true }.getOrDefault(false)
+    }
+
     fun next() = controller?.transportControls?.skipToNext()
     fun previous() = controller?.transportControls?.skipToPrevious()
 }

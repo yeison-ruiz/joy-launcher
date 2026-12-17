@@ -1,0 +1,22 @@
+package com.yeison.joylauncher.data
+
+import android.content.Context
+
+/** Preferencias guardadas: apps de la barra y voz elegida. */
+class Prefs(context: Context) {
+    private val sp = context.getSharedPreferences("joy", Context.MODE_PRIVATE)
+
+    var railApps: List<String>
+        get() = (sp.getString("rail_apps", null) ?: DEFAULT_RAIL).split(",").filter { it.isNotBlank() }
+        set(v) = sp.edit().putString("rail_apps", v.joinToString(",")).apply()
+
+    var voiceName: String?
+        get() = sp.getString("voice_name", null)
+        set(v) = sp.edit().putString("voice_name", v).apply()
+
+    companion object {
+        const val MAX_RAIL = 3
+        const val CHROME = "com.android.chrome"
+        private const val DEFAULT_RAIL = CHROME
+    }
+}

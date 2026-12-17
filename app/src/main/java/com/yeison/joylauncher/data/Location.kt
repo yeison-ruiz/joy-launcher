@@ -31,8 +31,20 @@ class LocationHub(context: Context) {
                 current.provider == LocationManager.GPS_PROVIDER &&
                 loc.time - current.time < 10_000
             ) return
+            // Filtro anti-temblor: quieto (< 5 km/h) y el GPS se mueve poquito -> no movemos el carro
+            val prev = _location.value
+            val slow = !loc.hasSpeed() || loc.speed < 1.4f
+            if (prev != null && slow) {
+                val jitter = maxOf(15f, if (loc.hasAccuracy()) loc.accuracy else 15f)
+                if (prev.distanceTo(loc) < jitter) {
+                    _speedKmh.value = 0
+                    return
+                }
+            }
+            // Si está quieto, conservamos la última dirección conocida para que no gire solo
+            if (slow && prev != null && prev.hasBearing()) loc.bearing = prev.bearing
             _location.value = loc
-            _speedKmh.value = if (loc.hasSpeed()) (loc.speed * 3.6f).toInt() else 0
+            _speedKmh.value = if (loc.hasSpeed() && !slow) (loc.speed * 3.6f).toInt() else 0
         }
         @Deprecated("Deprecated in Java")
         override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}

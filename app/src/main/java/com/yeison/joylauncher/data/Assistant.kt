@@ -1,0 +1,96 @@
+package com.yeison.joylauncher.data
+
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import java.text.Normalizer
+
+/** Lo que el asistente entendió. */
+sealed class Command {
+    data class Navigate(val query: String) : Command()
+    object CancelRoute : Command()
+    object HowLong : Command()
+    object Play : Command()
+    object Pause : Command()
+    object Next : Command()
+    object Previous : Command()
+    data class PlaySearch(val query: String) : Command()
+    data class OpenApp(val name: String) : Command()
+    object Home : Command()
+    data class Unknown(val text: String) : Command()
+}
+
+object CommandParser {
+    private fun norm(s: String) = Normalizer.normalize(s.lowercase().trim(), Normalizer.Form.NFD)
+        .replace(Regex("\\p{Mn}+"), "")
+        .replace(Regex("[¿?¡!.,]"), "")
+        .replace(Regex("\\s+"), " ")
+
+    private val navRx = Regex(
+        "^(?:por favor )?(?:llevame|lleva me|vamos|ir|quiero ir|navega|navegar|como llego|como llegar|ruta|busca|buscar|dame la ruta)" +
+            "(?: (?:a|al|a la|hasta|hasta el|hasta la|hacia|para|por))? (.+)$"
+    )
+    private val playSearchRx = Regex("^(?:pon|ponme|reproduce|reproducir|coloca|quiero escuchar|escuchar) (?:musica de |canciones de |la cancion |el album |a )?(.+?)(?: en spotify)?$")
+    private val openRx = Regex("^(?:abre|abrir|abreme|abri|lanza) (?:la app |la aplicacion |el |la )?(.+)$")
+
+    fun parse(raw: String): Command {
+        val t = norm(raw)
+        return when {
+            t.isBlank() -> Command.Unknown(raw)
+            Regex("(cancela|cancelar|termina|terminar|quita|detener|deten|para) (la )?(ruta|navegacion|viaje)").containsMatchIn(t) -> Command.CancelRoute
+            Regex("(cuanto (me )?falta|a que hora llego|cuanto demoro|cuanto tiempo)").containsMatchIn(t) -> Command.HowLong
+            Regex("^(siguiente|cambia(la)?|cambia la cancion|otra cancion|adelanta|la siguiente)").containsMatchIn(t) -> Command.Next
+            Regex("^(anterior|la anterior|devuelve|atras|repite)").containsMatchIn(t) -> Command.Previous
+            Regex("^(pausa|pausar|para la musica|deten la musica|silencio|para)$").containsMatchIn(t) -> Command.Pause
+            Regex("^(play|pon musica|ponme musica|reproduce|continua|sigue|dale play|reanuda|pon la musica)$").containsMatchIn(t) -> Command.Play
+            Regex("^(inicio|mapa|ve al mapa|centra|mi ubicacion|donde estoy)").containsMatchIn(t) -> Command.Home
+            openRx.matches(t) -> Command.OpenApp(openRx.find(t)!!.groupValues[1])
+            navRx.matches(t) -> Command.Navigate(navRx.find(t)!!.groupValues[1])
+            playSearchRx.matches(t) -> Command.PlaySearch(playSearchRx.find(t)!!.groupValues[1])
+            else -> Command.Unknown(raw)
+        }
+    }
+}
+
+/** Escucha por el micrófono con el reconocimiento de voz de Google, dentro de la app. */
+class Listener(private val context: Context) {
+    private var recognizer: SpeechRecognizer? = null
+
+    fun available() = SpeechRecognizer.isRecognitionAvailable(context)
+
+    fun start(onPartial: (String) -> Unit, onResult: (String?) -> Unit) {
+        stop()
+        val r = SpeechRecognizer.createSpeechRecognizer(context)
+        recognizer = r
+        r.setRecognitionListener(object : RecognitionListener {
+            override fun onReadyForSpeech(params: Bundle?) {}
+            override fun onBeginningOfSpeech() {}
+            override fun onRmsChanged(rmsdB: Float) {}
+            override fun onBufferReceived(buffer: ByteArray?) {}
+            override fun onEndOfSpeech() {}
+            override fun onError(error: Int) { onResult(null); stop() }
+            override fun onEvent(eventType: Int, params: Bundle?) {}
+            override fun onPartialResults(partialResults: Bundle?) {
+                partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.let(onPartial)
+            }
+            override fun onResults(results: Bundle?) {
+                onResult(results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull())
+                stop()
+            }
+        })
+        val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "es-CO")
+            .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+        r.startListening(i)
+    }
+
+    fun stop() {
+        recognizer?.let { runCatching { it.cancel(); it.destroy() } }
+        recognizer = null
+    }
+}

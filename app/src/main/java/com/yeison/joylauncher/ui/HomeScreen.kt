@@ -14,6 +14,9 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.core.graphics.drawable.toBitmap
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -78,6 +81,10 @@ import com.yeison.joylauncher.data.Nav
 import com.yeison.joylauncher.data.Progress
 import com.yeison.joylauncher.data.RouteGeometry
 import com.yeison.joylauncher.data.Voice
+import com.yeison.joylauncher.data.Prefs
+import com.yeison.joylauncher.data.Listener
+import com.yeison.joylauncher.data.Command
+import com.yeison.joylauncher.data.CommandParser
 import com.yeison.joylauncher.data.Place
 import com.yeison.joylauncher.data.RouteInfo
 import com.yeison.joylauncher.data.Suggestion
@@ -190,7 +197,11 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
     }
 
     // ---- Guía giro a giro ----
-    val voice = remember { Voice(context) }
+    val prefs = remember { Prefs(context) }
+    val voice = remember { Voice(context, prefs) }
+    val scope = rememberCoroutineScope()
+    var railApps by remember { mutableStateOf(prefs.railApps) }
+    fun saveRail(list: List<String>) { railApps = list; prefs.railApps = list }
     DisposableEffect(Unit) { onDispose { voice.shutdown() } }
     var voiceOn by remember { mutableStateOf(true) }
     voice.enabled = voiceOn
@@ -246,6 +257,100 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
         }
     }
 
+    // ---- Asistente de voz propio ----
+    val listener = remember { Listener(context) }
+    DisposableEffect(Unit) { onDispose { listener.stop() } }
+    var listening by remember { mutableStateOf(false) }
+    var heard by remember { mutableStateOf("") }
+    var assistantMsg by remember { mutableStateOf<String?>(null) }
+
+    fun reply(text: String) {
+        assistantMsg = text
+        voice.say(text)
+        scope.launch { delay(5000); if (assistantMsg == text) assistantMsg = null }
+    }
+
+    fun execute(cmd: Command) {
+        when (cmd) {
+            is Command.Navigate -> scope.launch {
+                assistantMsg = "Buscando “${cmd.query}”…"
+                val near = loc?.let { LatLng(it.latitude, it.longitude) }
+                val first = Nav.autocomplete(cmd.query, near).firstOrNull()
+                val place = first?.let { Nav.place(it.placeId) }
+                if (place == null) {
+                    reply("No encontré ${cmd.query}")
+                } else {
+                    showMusic = false
+                    route = null
+                    destination = place
+                    follow = true
+                    reply("Vamos a ${place.name}")
+                }
+            }
+            Command.CancelRoute -> {
+                if (destination != null) { destination = null; route = null; progress = null; reply("Listo, cancelé la ruta") }
+                else reply("No hay ninguna ruta activa")
+            }
+            Command.HowLong -> {
+                val r = route
+                val pr = progress
+                if (r == null || destination == null) reply("No hay ninguna ruta activa")
+                else {
+                    val m = pr?.remainingMeters ?: r.meters.toDouble()
+                    val sec = if (r.meters > 0) (r.seconds * m / r.meters).toInt() else r.seconds
+                    val eta = SimpleDateFormat("h:mm a", Locale("es", "CO")).format(Date(System.currentTimeMillis() + sec * 1000L))
+                    reply("Te faltan ${(sec + 59) / 60} minutos y " + RouteGeometry.formatDistance(m).replace("km", "kilómetros").replace(" m", " metros") + ". Llegas a las $eta")
+                }
+            }
+            Command.Play -> { if (media.hasSession()) media.play() else Apps.launch(context, Apps.SPOTIFY); assistantMsg = "Música" }
+            Command.Pause -> { media.pause(); assistantMsg = "Pausado" }
+            Command.Next -> { media.next(); assistantMsg = "Siguiente canción" }
+            Command.Previous -> { media.previous(); assistantMsg = "Canción anterior" }
+            is Command.PlaySearch -> {
+                if (!media.playFromSearch(cmd.query)) {
+                    runCatching {
+                        context.startActivity(
+                            android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("spotify:search:" + cmd.query))
+                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    }
+                }
+                reply("Poniendo ${cmd.query}")
+            }
+            is Command.OpenApp -> scope.launch {
+                val all = withContext(Dispatchers.IO) { Apps.loadAll(context) }
+                val q = cmd.name.lowercase()
+                val app = all.firstOrNull { it.label.lowercase() == q } ?: all.firstOrNull { it.label.lowercase().contains(q) }
+                if (app != null) { Apps.launch(context, app.packageName); assistantMsg = "Abriendo ${app.label}" }
+                else reply("No encontré la app ${cmd.name}")
+            }
+            Command.Home -> { follow = true; reply("Listo") }
+            is Command.Unknown -> reply("No te entendí. Puedes decir: llévame a, pon música, siguiente canción o cancela la ruta")
+        }
+    }
+
+    val micLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (!ok) assistantMsg = "Necesito permiso del micrófono para escucharte"
+    }
+    fun startListening() {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            micLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            return
+        }
+        if (!listener.available()) { reply("Este equipo no tiene reconocimiento de voz de Google"); return }
+        heard = ""
+        assistantMsg = null
+        listening = true
+        listener.start(
+            onPartial = { heard = it },
+            onResult = { text ->
+                listening = false
+                if (text.isNullOrBlank()) assistantMsg = "No te escuché, intenta otra vez"
+                else { heard = text; execute(CommandParser.parse(text)) }
+            }
+        )
+    }
+
     Box(
         Modifier
             .fillMaxSize()
@@ -259,6 +364,8 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
         ) {
             AppRail(
                 now = now,
+                railApps = railApps,
+                onRemoveApp = { pkg -> saveRail(railApps - pkg); android.widget.Toast.makeText(context, "Quitada de la barra", android.widget.Toast.LENGTH_SHORT).show() },
                 musicShown = showMusic,
                 onHome = { follow = true; showDrawer = false },
                 onMusic = { showMusic = !showMusic },
@@ -374,13 +481,18 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                         progress = progress,
                         voiceOn = voiceOn,
                         onVoice = { voiceOn = !voiceOn },
+                        onNextVoice = { android.widget.Toast.makeText(context, voice.nextVoice(), android.widget.Toast.LENGTH_SHORT).show() },
                         onCancel = { destination = null; route = null; progress = null },
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .padding(bottom = 14.dp)
                     )
                 } else {
-                    GeminiBar(
+                    AssistantBar(
+                        listening = listening,
+                        heard = heard,
+                        message = assistantMsg,
+                        onMic = { if (listening) { listener.stop(); listening = false } else startListening() },
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .padding(bottom = 14.dp)
@@ -390,7 +502,15 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
         }
 
         AnimatedVisibility(visible = showDrawer, enter = fadeIn(), exit = fadeOut()) {
-            AppDrawer(onClose = { showDrawer = false })
+            AppDrawer(
+                pinned = railApps,
+                onTogglePin = { pkg ->
+                    if (pkg in railApps) saveRail(railApps - pkg)
+                    else if (railApps.size >= Prefs.MAX_RAIL) android.widget.Toast.makeText(context, "La barra ya tiene ${Prefs.MAX_RAIL} apps. Quita una primero.", android.widget.Toast.LENGTH_SHORT).show()
+                    else saveRail(railApps + pkg)
+                },
+                onClose = { showDrawer = false },
+            )
         }
         AnimatedVisibility(visible = showSearch, enter = fadeIn(), exit = fadeOut()) {
             SearchScreen(
@@ -574,6 +694,8 @@ private fun makePuck(): Bitmap {
 @Composable
 private fun AppRail(
     now: Date,
+    railApps: List<String>,
+    onRemoveApp: (String) -> Unit,
     musicShown: Boolean,
     onHome: () -> Unit,
     onMusic: () -> Unit,
@@ -617,8 +739,18 @@ private fun AppRail(
                     )
                 }
             }
-            AppTile(listOf(Color(0xFF5EE08A), Color(0xFF1E9E4E)), onClick = { Apps.openDialer(context) }) {
-                Icon(Icons.Rounded.Phone, "Teléfono", tint = Color.White, modifier = Modifier.size(26.dp))
+            railApps.forEach { pkg -> RailAppTile(pkg, onRemove = { onRemoveApp(pkg) }) }
+            if (railApps.size < Prefs.MAX_RAIL) {
+                Box(
+                    Modifier
+                        .size(54.dp)
+                        .clip(RoundedCornerShape(17.dp))
+                        .border(1.dp, Color(0x29FFFFFF), RoundedCornerShape(17.dp))
+                        .clickable(onClick = onApps),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Rounded.Add, "Agregar app a la barra", tint = JoyColors.TextDim, modifier = Modifier.size(26.dp))
+                }
             }
         }
         Box(
@@ -754,16 +886,25 @@ private fun weatherIcon(w: Weather): ImageVector = when (w.code) {
 }
 
 @Composable
-private fun GeminiBar(modifier: Modifier) {
-    val context = LocalContext.current
+private fun AssistantBar(listening: Boolean, heard: String, message: String?, onMic: () -> Unit, modifier: Modifier) {
+    val title = when {
+        listening -> "Te escucho…"
+        message != null -> message
+        else -> "Asistente"
+    }
+    val subtitle = when {
+        listening -> heard.ifBlank { "Dime a dónde vamos o qué música poner" }
+        message != null -> if (heard.isNotBlank()) "“$heard”" else ""
+        else -> "“Llévame a…”, “pon música”, “siguiente”"
+    }
     Row(
         modifier
-            .width(340.dp)
-            .height(60.dp)
+            .width(400.dp)
+            .height(64.dp)
             .clip(Pill)
             .background(Color(0xF7202226))
-            .border(1.dp, Color(0x598AB4F8), Pill)
-            .clickable { Apps.openGemini(context) }
+            .border(1.dp, if (listening) Color(0xCC8AB4F8) else Color(0x598AB4F8), Pill)
+            .clickable(onClick = onMic)
             .padding(start = 18.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -788,18 +929,40 @@ private fun GeminiBar(modifier: Modifier) {
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text("Gemini", color = JoyColors.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-            Text("¿En qué te ayudo?", color = JoyColors.TextDim, fontSize = 13.sp)
+            Text(title, color = JoyColors.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (subtitle.isNotBlank()) Text(subtitle, color = JoyColors.TextDim, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Box(
             Modifier
-                .size(44.dp)
+                .size(48.dp)
                 .clip(CircleShape)
-                .background(Brush.linearGradient(listOf(Color(0xFF5B9BFF), Color(0xFF2F6FE0)))),
+                .background(
+                    if (listening) Brush.linearGradient(listOf(Color(0xFFE26B9A), Color(0xFF9B72F2)))
+                    else Brush.linearGradient(listOf(Color(0xFF5B9BFF), Color(0xFF2F6FE0)))
+                ),
             contentAlignment = Alignment.Center
         ) {
-            Icon(Icons.Rounded.Mic, "Hablar", tint = Color.White, modifier = Modifier.size(22.dp))
+            Icon(if (listening) Icons.Rounded.Stop else Icons.Rounded.Mic, if (listening) "Dejar de escuchar" else "Hablar", tint = Color.White, modifier = Modifier.size(24.dp))
         }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun RailAppTile(pkg: String, onRemove: () -> Unit) {
+    val context = LocalContext.current
+    val icon = remember(pkg) {
+        runCatching { context.packageManager.getApplicationIcon(pkg).toBitmap(128, 128) }.getOrNull()
+    } ?: return
+    Box(
+        Modifier
+            .size(54.dp)
+            .clip(RoundedCornerShape(17.dp))
+            .background(Color(0xFF1F2124))
+            .combinedClickable(onClick = { Apps.launch(context, pkg) }, onLongClick = onRemove),
+        contentAlignment = Alignment.Center
+    ) {
+        Image(icon.asImageBitmap(), null, modifier = Modifier.size(42.dp))
     }
 }
 
@@ -963,8 +1126,9 @@ private fun MediaButton(icon: ImageVector, label: String, onClick: () -> Unit) {
 
 // ============================== CAJÓN DE APPS ==============================
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun AppDrawer(onClose: () -> Unit) {
+private fun AppDrawer(pinned: List<String>, onTogglePin: (String) -> Unit, onClose: () -> Unit) {
     val context = LocalContext.current
     var apps by remember { mutableStateOf<List<AppInfo>>(emptyList()) }
     LaunchedEffect(Unit) {
@@ -977,7 +1141,10 @@ private fun AppDrawer(onClose: () -> Unit) {
             .padding(horizontal = 40.dp, vertical = 32.dp)
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Apps", color = JoyColors.Text, fontSize = 26.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            Column(Modifier.weight(1f)) {
+                Text("Apps", color = JoyColors.Text, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
+                Text("Mantén presionada una app para ponerla o quitarla de la barra", color = JoyColors.TextDim, fontSize = 13.sp)
+            }
             CircleButton(onClick = onClose) {
                 Icon(Icons.Rounded.Close, "Cerrar", tint = JoyColors.Text, modifier = Modifier.size(24.dp))
             }
@@ -989,19 +1156,25 @@ private fun AppDrawer(onClose: () -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             items(apps, key = { it.packageName }) { app ->
+                val isPinned = app.packageName in pinned
                 Column(
                     Modifier
                         .clip(RoundedCornerShape(16.dp))
-                        .clickable {
-                            onClose()
-                            Apps.launch(context, app.packageName)
-                        }
+                        .background(if (isPinned) Color(0x228AB4F8) else Color.Transparent)
+                        .combinedClickable(
+                            onClick = {
+                                onClose()
+                                Apps.launch(context, app.packageName)
+                            },
+                            onLongClick = { onTogglePin(app.packageName) }
+                        )
                         .padding(8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Image(app.icon.asImageBitmap(), null, modifier = Modifier.size(58.dp))
                     Spacer(Modifier.height(8.dp))
                     Text(app.label, color = JoyColors.TextSoft, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (isPinned) Text("En la barra", color = JoyColors.Accent, fontSize = 11.sp)
                 }
             }
         }
@@ -1117,6 +1290,7 @@ private fun SearchScreen(near: LatLng?, onClose: () -> Unit, onPicked: (Place) -
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun TripBar(
     place: Place,
@@ -1124,6 +1298,7 @@ private fun TripBar(
     progress: Progress?,
     voiceOn: Boolean,
     onVoice: () -> Unit,
+    onNextVoice: () -> Unit,
     onCancel: () -> Unit,
     modifier: Modifier,
 ) {
@@ -1173,7 +1348,7 @@ private fun TripBar(
                 .size(48.dp)
                 .clip(CircleShape)
                 .background(if (voiceOn) Brush.linearGradient(listOf(Color(0xFF5B9BFF), Color(0xFF2F6FE0))) else Brush.linearGradient(listOf(JoyColors.Control, JoyColors.Control)))
-                .clickable(onClick = onVoice),
+                .combinedClickable(onClick = onVoice, onLongClick = onNextVoice),
             contentAlignment = Alignment.Center
         ) {
             Icon(

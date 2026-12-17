@@ -114,27 +114,62 @@ class RouteGeometry(val points: List<LatLng>, steps: List<Step>) {
     }
 }
 
-/** Voz en español para la guía. */
-class Voice(context: Context) {
+/** Voz en español para la guía: escoge la mejor voz instalada y deja cambiarla. */
+class Voice(context: Context, private val prefs: Prefs) {
     private var ready = false
+    private var voices: List<android.speech.tts.Voice> = emptyList()
     private val tts: TextToSpeech = TextToSpeech(context.applicationContext) { status ->
-        if (status == TextToSpeech.SUCCESS) ready = true
-    }.also { t ->
-        runCatching {
-            val co = Locale("es", "CO")
-            if (t.setLanguage(co) < 0) t.setLanguage(Locale("es"))
+        if (status == TextToSpeech.SUCCESS) {
+            ready = true
+            setup()
         }
     }
 
     var enabled = true
 
+    private fun setup() = runCatching {
+        // Que baje el volumen de la música mientras habla, como los navegadores
+        tts.setAudioAttributes(
+            android.media.AudioAttributes.Builder()
+                .setUsage(android.media.AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH)
+                .build()
+        )
+        tts.setSpeechRate(1.0f)
+        voices = (tts.voices ?: emptySet())
+            .filter { it.locale.language == "es" && !it.features.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) }
+            .sortedWith(
+                compareByDescending<android.speech.tts.Voice> { it.quality }
+                    .thenBy { countryRank(it.locale.country) }
+                    .thenBy { if (it.isNetworkConnectionRequired) 0 else 1 }
+            )
+        val saved = prefs.voiceName
+        val v = voices.firstOrNull { it.name == saved } ?: voices.firstOrNull()
+        if (v != null) tts.voice = v else if (tts.setLanguage(Locale("es", "US")) < 0) tts.setLanguage(Locale("es"))
+    }
+
+    private fun countryRank(c: String) = when (c) { "CO" -> 0; "US" -> 1; "MX" -> 2; "419" -> 3; "ES" -> 5; else -> 4 }
+
+    /** Pasa a la siguiente voz en español y dice una frase de prueba. Devuelve el número de voz. */
+    fun nextVoice(): String {
+        if (!ready || voices.isEmpty()) return "No hay más voces en español instaladas"
+        val i = voices.indexOfFirst { it.name == tts.voice?.name }
+        val v = voices[(i + 1) % voices.size]
+        tts.voice = v
+        prefs.voiceName = v.name
+        val n = voices.indexOf(v) + 1
+        speakNow("Hola, esta es la voz $n de ${voices.size}. ¿Te gusta cómo sueno?")
+        return "Voz $n de ${voices.size}"
+    }
+
     fun say(text: String) {
-        if (!enabled || !ready) return
-        runCatching {
-            val co = Locale("es", "CO")
-            if (tts.voice?.locale?.language != "es") { if (tts.setLanguage(co) < 0) tts.setLanguage(Locale("es")) }
-            tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "joy-" + System.currentTimeMillis())
-        }
+        if (!enabled) return
+        speakNow(text)
+    }
+
+    private fun speakNow(text: String) {
+        if (!ready) return
+        runCatching { tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "joy-" + System.currentTimeMillis()) }
     }
 
     fun shutdown() = runCatching { tts.stop(); tts.shutdown() }
