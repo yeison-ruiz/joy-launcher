@@ -1,0 +1,79 @@
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
+}
+
+// La API key de Google Maps llega desde el secret MAPS_API_KEY de GitHub (o local.properties).
+val mapsKey: String = System.getenv("MAPS_API_KEY")
+    ?: run {
+        val f = rootProject.file("local.properties")
+        if (f.exists()) {
+            f.readLines().firstOrNull { it.startsWith("MAPS_API_KEY=") }?.substringAfter("=")
+        } else null
+    } ?: ""
+
+val runNumber: Int = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
+
+android {
+    namespace = "com.yeison.joylauncher"
+    compileSdk = 35
+
+    defaultConfig {
+        applicationId = "com.yeison.joylauncher"
+        minSdk = 26
+        targetSdk = 35
+        versionCode = runNumber
+        versionName = "1.$runNumber"
+        manifestPlaceholders["MAPS_API_KEY"] = mapsKey
+        buildConfigField("boolean", "HAS_MAPS_KEY", if (mapsKey.isNotBlank()) "true" else "false")
+    }
+
+    signingConfigs {
+        create("joy") {
+            storeFile = file("joy.keystore")
+            storePassword = "joylauncher"
+            keyAlias = "joy"
+            keyPassword = "joylauncher"
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("joy")
+        }
+        debug {
+            signingConfig = signingConfigs.getByName("joy")
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
+}
+
+dependencies {
+    val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
+    implementation(composeBom)
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.foundation:foundation")
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-extended")
+    implementation("androidx.activity:activity-compose:1.9.3")
+    implementation("androidx.core:core-ktx:1.15.0")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
+
+    implementation("com.google.android.gms:play-services-maps:19.0.0")
+    implementation("com.google.maps.android:maps-compose:6.4.0")
+
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+}
