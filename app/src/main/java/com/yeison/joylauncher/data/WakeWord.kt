@@ -24,6 +24,12 @@ class WakeWord(private val context: Context) {
     private val _state = MutableStateFlow(State.OFF)
     val state: StateFlow<State> = _state
 
+    /** Lo último que oyó el detector (para ver en pantalla si te está escuchando). */
+    private val _heard = MutableStateFlow("")
+    val heard: StateFlow<String> = _heard
+    var error: String? = null
+        private set
+
     private var model: Model? = null
     private var recognizer: Recognizer? = null
     private var service: SpeechService? = null
@@ -31,8 +37,18 @@ class WakeWord(private val context: Context) {
     private var wanted = false
     private var lastTrigger = 0L
 
-    // Vosk en español suele escuchar "joy" como "hoy", "yoi", "soy"...
-    private val wakeRx = Regex("\\boye\\s+(joy|joi|yoi|yoy|hoy|oi|soy|toy|jo)\\b")
+    private val firstWords = setOf("oye", "olle", "oie", "oyé", "oiga", "oi", "hoye", "joye", "oyes", "olla", "oyen")
+    private val secondWords = setOf("joy", "joi", "yoi", "yoy", "hoy", "oi", "soy", "toy", "jo", "yo", "jose", "joyce", "doy", "voy", "goy", "loi")
+
+    /** "Oye Joy" con todas las formas en que el modelo en español lo suele escuchar. */
+    private fun isWake(text: String): Boolean {
+        val w = text.lowercase().replace(Regex("[^a-záéíóúñ ]"), " ").split(Regex("\\s+")).filter { it.isNotBlank() }
+        for (i in 0 until w.size - 1) {
+            if (w[i] in firstWords && w[i + 1] in secondWords) return true
+        }
+        // A veces junta todo: "oyejoy", "olleyoi"
+        return w.any { it.startsWith("oye") && it.length in 5..7 && it.drop(3) in secondWords }
+    }
 
     init {
         runCatching { LibVosk.setLogLevel(LogLevel.WARNINGS) }
@@ -49,7 +65,7 @@ class WakeWord(private val context: Context) {
             StorageService.unpack(
                 context, "model-es", "model",
                 { loaded -> model = loaded; if (wanted) begin(loaded) else _state.value = State.OFF },
-                { _ -> _state.value = State.ERROR }
+                { e -> error = "No cargó el modelo: " + e.message; _state.value = State.ERROR }
             )
         } else begin(m)
     }
@@ -62,7 +78,7 @@ class WakeWord(private val context: Context) {
             service = s
             s.startListening(listener)
             _state.value = State.LISTENING
-        }.onFailure { _state.value = State.ERROR }
+        }.onFailure { e -> error = "No pude abrir el micrófono: " + e.message; _state.value = State.ERROR }
     }
 
     /** Suelta el micrófono (para que el asistente o una llamada lo use). */
@@ -82,8 +98,8 @@ class WakeWord(private val context: Context) {
     }
 
     private fun check(text: String) {
-        val t = text.lowercase()
-        if (!wakeRx.containsMatchIn(t)) return
+        if (text.isNotBlank()) _heard.value = text.takeLast(40)
+        if (!isWake(text)) return
         val now = System.currentTimeMillis()
         if (now - lastTrigger < 3000) return
         lastTrigger = now
@@ -101,7 +117,7 @@ class WakeWord(private val context: Context) {
             hypothesis?.let { check(JSONObject(it).optString("text")) }
         }
         override fun onFinalResult(hypothesis: String?) {}
-        override fun onError(exception: Exception?) { _state.value = State.ERROR }
+        override fun onError(exception: Exception?) { error = "Error del micrófono: " + exception?.message; _state.value = State.ERROR }
         override fun onTimeout() {}
     }
 }

@@ -25,6 +25,8 @@ android {
         targetSdk = 35
         versionCode = runNumber
         versionName = "1.$runNumber"
+        // Solo procesadores ARM (pantallas de carro y celulares): la APK pesa menos
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
         manifestPlaceholders["MAPS_API_KEY"] = mapsKey
         buildConfigField("boolean", "HAS_MAPS_KEY", if (mapsKey.isNotBlank()) "true" else "false")
         buildConfigField("String", "MAPS_KEY", "\"$mapsKey\"")

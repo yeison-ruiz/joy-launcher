@@ -388,6 +388,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
     DisposableEffect(Unit) { onDispose { wake.release() } }
     var wakeOn by remember { mutableStateOf(prefs.wakeOn) }
     val wakeState by wake.state.collectAsState()
+    val wakeHeard by wake.heard.collectAsState()
     var micGranted by remember {
         mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)
     }
@@ -545,6 +546,11 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                         message = assistantMsg,
                         wakeOn = wakeOn,
                         wakeReady = wakeState == WakeWord.State.LISTENING,
+                        wakeInfo = when (wakeState) {
+                            WakeWord.State.ERROR -> wake.error ?: "No se pudo activar “Oye Joy”"
+                            WakeWord.State.LISTENING -> if (wakeHeard.isNotBlank()) "Oigo: “$wakeHeard”" else null
+                            else -> null
+                        },
                         onToggleWake = {
                             wakeOn = !wakeOn
                             prefs.wakeOn = wakeOn
@@ -951,6 +957,7 @@ private fun AssistantBar(
     message: String?,
     wakeOn: Boolean,
     wakeReady: Boolean,
+    wakeInfo: String?,
     onToggleWake: () -> Unit,
     onMic: () -> Unit,
     modifier: Modifier,
@@ -963,6 +970,7 @@ private fun AssistantBar(
     val subtitle = when {
         listening -> heard.ifBlank { "Dime a dónde vamos o qué música poner" }
         message != null -> if (heard.isNotBlank()) "“$heard”" else ""
+        wakeOn && wakeInfo != null -> wakeInfo
         wakeOn && wakeReady -> "Di “Oye Joy” o toca aquí"
         wakeOn -> "Preparando “Oye Joy”…"
         else -> "“Llévame a…”, “pon música”, “siguiente”"
