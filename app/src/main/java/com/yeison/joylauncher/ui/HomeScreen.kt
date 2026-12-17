@@ -50,6 +50,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -1139,19 +1142,47 @@ private fun AssistantBar(
         wakeOn -> "Preparando “Oye Joy”…"
         else -> "“Llévame a…”, “pon música”, “siguiente”"
     }
-    Row(
+    val inf = androidx.compose.animation.core.rememberInfiniteTransition(label = "asistente")
+    val angle by inf.animateFloat(
+        0f, 360f,
+        androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(if (listening) 1600 else 9000, easing = androidx.compose.animation.core.LinearEasing)),
+        label = "giro"
+    )
+    val pulse by inf.animateFloat(
+        0f, 1f,
+        androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(650), androidx.compose.animation.core.RepeatMode.Reverse),
+        label = "pulso"
+    )
+    val glow = listOf(Color(0xFF4C8DF6), Color(0xFF9B72F2), Color(0xFFE26B9A), Color(0xFFF6B04C), Color(0xFF4C8DF6))
+    Box(
         modifier
             .widthIn(max = 400.dp)
             .fillMaxWidth()
             .height(64.dp)
             .clip(Pill)
-            .background(Color(0xF7202226))
-            .border(1.dp, if (listening) Color(0xCC8AB4F8) else Color(0x598AB4F8), Pill)
             .combinedClickable(onClick = onMic, onLongClick = onToggleWake)
-            .padding(start = 18.dp, end = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
     ) {
-        Canvas(Modifier.size(30.dp)) {
+        // Borde de colores que gira (rápido y brillante cuando te escucha)
+        Canvas(Modifier.matchParentSize()) {
+            val r = maxOf(size.width, size.height)
+            rotate(angle) {
+                drawCircle(
+                    Brush.sweepGradient(glow, center = center),
+                    radius = r, center = center,
+                    alpha = if (listening) 1f else 0.55f
+                )
+            }
+        }
+        Row(
+            Modifier
+                .matchParentSize()
+                .padding(if (listening) 2.dp else 1.5.dp)
+                .clip(Pill)
+                .background(Brush.horizontalGradient(listOf(Color(0xFA1B1D22), Color(0xFA24262C))))
+                .padding(start = 16.dp, end = 7.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+        Canvas(Modifier.size(30.dp).graphicsLayer { rotationZ = if (listening) angle else 0f; val k = if (listening) 0.85f + 0.2f * pulse else 1f; scaleX = k; scaleY = k }) {
             val s = size.width / 24f
             val p = Path().apply {
                 moveTo(12 * s, 1.5f * s)
@@ -1179,11 +1210,30 @@ private fun AssistantBar(
                     Box(Modifier.size(8.dp).clip(CircleShape).background(Color(0xFF81C995)))
                 }
             }
-            if (subtitle.isNotBlank()) Text(subtitle, color = JoyColors.TextDim, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (subtitle.isNotBlank()) Text(subtitle, color = if (listening) Color(0xFFC9D7FF) else JoyColors.TextDim, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (listening) {
+            // Ondas de voz
+            Canvas(Modifier.size(width = 34.dp, height = 28.dp)) {
+                val bars = 5
+                val w = size.width / (bars * 2 - 1)
+                for (i in 0 until bars) {
+                    val phase = (pulse + i * 0.37f) % 1f
+                    val h = size.height * (0.25f + 0.75f * kotlin.math.abs(kotlin.math.sin(phase * Math.PI.toFloat())))
+                    drawRoundRect(
+                        Brush.verticalGradient(listOf(Color(0xFF9B72F2), Color(0xFF4C8DF6))),
+                        topLeft = Offset(i * 2 * w, (size.height - h) / 2),
+                        size = androidx.compose.ui.geometry.Size(w, h),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(w / 2, w / 2)
+                    )
+                }
+            }
+            Spacer(Modifier.width(8.dp))
         }
         Box(
             Modifier
-                .size(48.dp)
+                .size(50.dp)
+                .graphicsLayer { if (listening) { val k = 1f + 0.06f * pulse; scaleX = k; scaleY = k } }
                 .clip(CircleShape)
                 .background(
                     if (listening) Brush.linearGradient(listOf(Color(0xFFE26B9A), Color(0xFF9B72F2)))
@@ -1192,6 +1242,7 @@ private fun AssistantBar(
             contentAlignment = Alignment.Center
         ) {
             Icon(if (listening) Icons.Rounded.Stop else Icons.Rounded.Mic, if (listening) "Dejar de escuchar" else "Hablar", tint = Color.White, modifier = Modifier.size(24.dp))
+        }
         }
     }
 }
