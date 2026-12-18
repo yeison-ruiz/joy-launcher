@@ -24,7 +24,8 @@ import java.security.SecureRandom
  */
 object Spotify {
     const val REDIRECT = "joylauncher://spotify-callback"
-    private const val SCOPES = "user-modify-playback-state user-read-playback-state user-read-currently-playing"
+    private const val SCOPES = "user-modify-playback-state user-read-playback-state user-read-currently-playing " +
+        "user-library-read user-library-modify user-read-recently-played user-top-read playlist-read-private playlist-read-collaborative"
     private val clientId get() = BuildConfig.SPOTIFY_CLIENT_ID
 
     val configured get() = clientId.isNotBlank()
@@ -77,9 +78,13 @@ object Spotify {
             )
         ) ?: return@withContext false
         save(c, res)
+        sp(c).edit().putString("scopes", SCOPES).apply()
         _connected.value = true
         true
     }
+
+    /** Conectado con permisos viejos: hay que volver a entrar para ver tu biblioteca. */
+    fun needsReconnect(c: Context) = _connected.value && sp(c).getString("scopes", "") != SCOPES
 
     private fun save(c: Context, j: JSONObject) {
         val e = sp(c).edit()
@@ -102,7 +107,7 @@ object Spotify {
         return res.getString("access_token")
     }
 
-    private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
+    internal fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 
     private fun postForm(url: String, form: Map<String, String>): JSONObject? = runCatching {
         val conn = URL(url).openConnection() as HttpURLConnection
@@ -115,9 +120,9 @@ object Spotify {
         if (!ok) { lastError = "Spotify ${conn.responseCode}: $body".take(160); null } else JSONObject(body)
     }.getOrElse { lastError = it.message; null }
 
-    private class Resp(val code: Int, val body: String)
+    internal class Resp(val code: Int, val body: String)
 
-    private fun api(c: Context, method: String, path: String, json: String? = null): Resp? {
+    internal fun api(c: Context, method: String, path: String, json: String? = null): Resp? {
         val t = token(c) ?: return null
         return runCatching {
             val conn = URL("https://api.spotify.com/v1$path").openConnection() as HttpURLConnection
@@ -234,7 +239,7 @@ object Spotify {
     }
 
     data class SpTrack(val name: String, val artist: String, val uri: String, val image: String?)
-    data class Panel(val artist: String, val image: String?, val tracks: List<SpTrack>)
+    data class Panel(val artist: String, val image: String?, val tracks: List<SpTrack>, val artistId: String? = null)
     data class Played(val label: String, val panel: Panel?)
 
     private fun toTrack(t: JSONObject): SpTrack {
@@ -258,7 +263,7 @@ object Spotify {
             .filter { norm(it.artist) == wanted || norm(it.artist).contains(wanted) }
             .distinctBy { norm(it.name) }
         if (tracks.isEmpty()) return null
-        return Panel(a?.optString("name")?.takeIf { it.isNotBlank() } ?: artist, aImg, tracks)
+        return Panel(a?.optString("name")?.takeIf { it.isNotBlank() } ?: artist, aImg, tracks, a?.optString("id")?.takeIf { it.isNotBlank() })
     }
 
     private const val SPOTIFY_PKG = "com.spotify.music"
@@ -279,7 +284,7 @@ object Spotify {
         runCatching { c.startActivity(i) }
     }
 
-    private suspend fun playBody(c: Context, body: JSONObject, wake: () -> Unit): Boolean {
+    internal suspend fun playBody(c: Context, body: JSONObject, wake: () -> Unit): Boolean {
         var device = deviceId(c, strict = true)
         if (device == null) {
             // 1) El Spotify de este equipo está dormido: lo despertamos por detrás

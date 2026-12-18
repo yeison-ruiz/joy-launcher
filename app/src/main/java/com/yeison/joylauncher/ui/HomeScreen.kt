@@ -155,7 +155,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
     var myPlaylists by remember { mutableStateOf<List<Spotify.SpPlaylist>?>(null) }
     var panelTouch by remember { mutableStateOf(0) }
     // Se esconde solo si no lo tocas en un rato
-    LaunchedEffect(musicPanelOpen, panelTouch) { if (musicPanelOpen) { delay(45_000); musicPanelOpen = false } }
+    LaunchedEffect(musicPanelOpen, panelTouch) { if (musicPanelOpen) { delay(120_000); musicPanelOpen = false } }
     var showSettings by remember { mutableStateOf(false) }
     var destination by remember { mutableStateOf<Place?>(null) }
     var route by remember { mutableStateOf<RouteInfo?>(null) }
@@ -511,7 +511,11 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                     val played = Spotify.play(context, q) { Actions.mediaKey(context, android.view.KeyEvent.KEYCODE_MEDIA_PLAY) }
                     if (played != null) {
                         showMusic = true
-                        if (played.panel != null) { artistPanel = played.panel; panelTab = 0; musicPanelOpen = true }
+                        if (played.panel != null) {
+                            artistPanel = played.panel
+                            played.panel.artistId?.let { id -> SpNav.open(SpScreen.ArtistPage(id, played.panel.artist, played.panel.image)) }
+                            musicPanelOpen = true
+                        }
                         reply("Poniendo ${played.label}")
                     }
                     else reply(Spotify.lastError ?: "No pude ponerla")
@@ -903,7 +907,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                     }
                     if (showMusic) {
                         MediaCard(
-                            onLibrary = { musicPanelOpen = !musicPanelOpen; if (artistPanel == null) panelTab = 1 },
+                            onLibrary = { musicPanelOpen = !musicPanelOpen },
                             np = nowPlaying,
                             hasAccess = hasMediaAccess,
                             media = media,
@@ -1106,49 +1110,19 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
             )
         }
 
-        // Panel de música: canciones del artista y tus playlists (se despliega desde la derecha)
-        LaunchedEffect(musicPanelOpen, panelTab) {
-            if (musicPanelOpen && panelTab == 1 && myPlaylists == null && Spotify.connected.value) myPlaylists = Spotify.playlists(context)
-        }
+        // Spotify completo: inicio, buscar, biblioteca, artistas con TODAS sus canciones (desde la derecha)
         AnimatedVisibility(
             visible = musicPanelOpen,
             enter = slideInHorizontally { it } + fadeIn(),
             exit = slideOutHorizontally { it } + fadeOut(),
             modifier = Modifier.align(Alignment.CenterEnd)
         ) {
-            val wakeSpotify = { Actions.mediaKey(context, android.view.KeyEvent.KEYCODE_MEDIA_PLAY) }
-            MusicPanel(
-                artist = artistPanel,
-                playlists = myPlaylists,
-                tab = panelTab,
+            SpotifyPanel(
                 connected = Spotify.connected.collectAsState().value,
-                nowTitle = nowPlaying.title,
-                onTab = { panelTab = it; panelTouch++ },
-                onPlayTrack = { idx ->
-                    panelTouch++
-                    val p = artistPanel
-                    if (p != null) scope.launch {
-                        if (Spotify.playFromPanel(context, p, idx, wakeSpotify)) showMusic = true
-                        else reply(Spotify.lastError ?: "No pude ponerla")
-                    }
-                },
-                onPlayAll = {
-                    panelTouch++
-                    val p = artistPanel
-                    if (p != null) scope.launch {
-                        if (Spotify.playFromPanel(context, p, 0, wakeSpotify)) showMusic = true
-                        else reply(Spotify.lastError ?: "No pude ponerla")
-                    }
-                },
-                onPlayPlaylist = { pl ->
-                    panelTouch++
-                    scope.launch {
-                        if (Spotify.playContext(context, pl.uri, wakeSpotify)) { showMusic = true; assistantMsg = "Poniendo ${pl.name}" }
-                        else reply(Spotify.lastError ?: "No pude ponerla")
-                    }
-                },
                 onConnect = { showSettings = true; musicPanelOpen = false },
-                onClose = { musicPanelOpen = false }
+                onClose = { musicPanelOpen = false },
+                onTouch = { panelTouch++ },
+                onMessage = { m -> showMusic = true; assistantMsg = m; scope.launch { delay(3500); if (assistantMsg == m) assistantMsg = null } },
             )
         }
 
