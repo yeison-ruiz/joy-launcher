@@ -44,6 +44,11 @@ class Prefs(context: Context) {
         get() = sp.getFloat("map_zoom", 18.6f)
         set(v) = sp.edit().putFloat("map_zoom", v).apply()
 
+    /** Capa de tráfico de Google en todas las calles (el verde). Por defecto solo se ve sobre tu ruta. */
+    var trafficAll: Boolean
+        get() = sp.getBoolean("traffic_all", false)
+        set(v) = sp.edit().putBoolean("traffic_all", v).apply()
+
     var voiceName: String?
         get() = sp.getString("voice_name", null)
         set(v) = sp.edit().putString("voice_name", v).apply()

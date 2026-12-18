@@ -133,6 +133,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
     var musicPanelOpen by remember { mutableStateOf(false) }
     var googleMisses by remember { mutableStateOf(0) }
     var buildings3D by remember { mutableStateOf(Prefs(context).buildings3D) }
+    var trafficAll by remember { mutableStateOf(Prefs(context).trafficAll) }
     var errorDetail by remember { mutableStateOf<String?>(null) }
     // IA: lugares cercanos encontrados y respuesta larga para mostrar
     var nearbyPlaces by remember { mutableStateOf<List<Place>?>(null) }
@@ -692,6 +693,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
             ) {
                 MapPanel(
                     buildings = buildings3D,
+                    trafficAll = trafficAll,
                     hasLocationPermission = hasLocation,
                     location = loc,
                     is3D = is3D,
@@ -994,6 +996,8 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                         else -> Spotify.login(context)
                     }
                 },
+                trafficLabel = if (trafficAll) "Tráfico en todas las calles: sí" else "Tráfico: solo en mi ruta",
+                onTraffic = { trafficAll = !trafficAll; Prefs(context).trafficAll = trafficAll },
                 buildingsLabel = if (buildings3D) "Edificios 3D: encendidos" else "Edificios 3D: apagados (más rápido)",
                 onBuildings = { buildings3D = !buildings3D; Prefs(context).buildings3D = buildings3D },
                 voiceChannelLabel = if (voiceNavCh) "Voz por: canal de navegación" else "Voz por: multimedia",
@@ -1066,6 +1070,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
 @Composable
 private fun MapPanel(
     buildings: Boolean,
+    trafficAll: Boolean,
     hasLocationPermission: Boolean,
     location: android.location.Location?,
     is3D: Boolean,
@@ -1149,9 +1154,9 @@ private fun MapPanel(
 
     val ctx = LocalContext.current
     val style = remember { MapStyleOptions(DARK_MAP_STYLE) }
-    val mapProps = remember(style, buildings) {
+    val mapProps = remember(style, buildings, trafficAll) {
         MapProperties(
-            isTrafficEnabled = true,
+            isTrafficEnabled = trafficAll,
             isMyLocationEnabled = false,
             mapStyleOptions = style,
             // Los edificios 3D son lo más pesado para la pantalla del carro; la vista sigue inclinada en 3D
@@ -1200,7 +1205,9 @@ private fun MapPanel(
                 }
             }
             spans.forEach { (pts, jam) ->
-                Polyline(points = pts, color = if (jam) Color(0xFFE53935) else Color(0xFFF9A825), width = 18f, zIndex = 3f)
+                val c = if (jam) Color(0xFFFF4D5E) else Color(0xFFFFB547)
+                Polyline(points = pts, color = c.copy(alpha = 0.28f), width = 46f, zIndex = 3f)   // brillo
+                Polyline(points = pts, color = c, width = 20f, zIndex = 4f)
             }
         }
         destination?.let { d ->
@@ -1209,22 +1216,44 @@ private fun MapPanel(
         }
         if (hasLocationPermission && location != null) {
             val car = remember { BitmapDescriptorFactory.fromBitmap(makeCar(ctx)) }
-            // El carro va "acostado" sobre el mapa (flat) y apunta hacia donde vas
+            val car3d = remember { BitmapDescriptorFactory.fromBitmap(makeCar3D(ctx)) }
             LaunchedEffect(progress?.snapped) { progress?.let { markerState.position = it.snapped } }
-            Marker(
-                state = markerState,
-                icon = car,
-                anchor = Offset(0.5f, 0.5f),
-                flat = true,
-                rotation = when {
-                    progress != null -> progress.bearing
-                    location.hasBearing() && location.hasSpeed() && location.speed > 2f -> location.bearing
-                    else -> cameraState.position.bearing
-                },
-                zIndex = 10f,
-            )
+            val heading = when {
+                progress != null -> progress.bearing
+                location.hasBearing() && location.hasSpeed() && location.speed > 2f -> location.bearing
+                else -> cameraState.position.bearing
+            }
+            if (is3D) {
+                // Carro 3D de pie sobre la vía, visto desde atrás (gira con la diferencia entre tu rumbo y la cámara)
+                Marker(
+                    state = markerState,
+                    icon = car3d,
+                    anchor = Offset(0.5f, 0.62f),
+                    flat = false,
+                    rotation = ((heading - cameraState.position.bearing + 540f) % 360f) - 180f,
+                    zIndex = 10f,
+                )
+            } else {
+                // En 2D (norte arriba): el carro visto desde el techo, acostado sobre el mapa
+                Marker(
+                    state = markerState,
+                    icon = car,
+                    anchor = Offset(0.5f, 0.5f),
+                    flat = true,
+                    rotation = heading,
+                    zIndex = 10f,
+                )
+            }
         }
     }
+}
+
+/** Carro 3D (renderizado) visto desde atrás y arriba, para la vista inclinada. */
+private fun makeCar3D(context: android.content.Context): Bitmap {
+    val src = android.graphics.BitmapFactory.decodeResource(context.resources, com.yeison.joylauncher.R.drawable.car_joy_3d)
+    val w = (62 * context.resources.displayMetrics.density).toInt().coerceAtLeast(32)
+    val h = (w * src.height.toFloat() / src.width).toInt()
+    return Bitmap.createScaledBitmap(src, w, h, true)
 }
 
 /** Tu carro: Joy blanco visto desde arriba (la imagen trae su sombra), ~32 dp de carro. */
@@ -2351,6 +2380,8 @@ private fun SettingsPanel(
     wakeHeard: String,
     micResult: String?,
     onMicTest: () -> Unit,
+    trafficLabel: String,
+    onTraffic: () -> Unit,
     buildingsLabel: String,
     onBuildings: () -> Unit,
     voiceChannelLabel: String,
@@ -2434,6 +2465,7 @@ private fun SettingsPanel(
                 }
             }
             SettingsButton(spotifyLabel, Icons.Rounded.MusicNote, primary = true, onClick = onSpotify)
+            SettingsButton(trafficLabel, Icons.Rounded.Traffic, primary = false, onClick = onTraffic)
             SettingsButton(buildingsLabel, Icons.Rounded.LocationCity, primary = false, onClick = onBuildings)
             Text("Si el mapa se pone lento, apaga los edificios 3D (la vista sigue inclinada)", color = JoyColors.TextDim, fontSize = 12.sp)
             SettingsButton(voiceChannelLabel, Icons.Rounded.VolumeUp, primary = false, onClick = onVoiceChannel)
@@ -2469,6 +2501,7 @@ private fun SettingsPanel(
                 SettingsButton("Sensibilidad: $sensLabel", Icons.Rounded.GraphicEq, primary = true, onClick = onSens)
                 SettingsButton("Probar y escoger micrófono", Icons.Rounded.Mic, primary = false, onClick = onMicTest)
                 Text("Si tienes que gritar, súbela a Máxima. Si se activa sola, bájala.", color = JoyColors.TextDim, fontSize = 12.sp)
+                Text("Carro 3D: modelo “Car Concept” de Khronos glTF Sample Assets (CC BY 4.0)", color = JoyColors.TextDim, fontSize = 11.sp)
             }
         }
     }
