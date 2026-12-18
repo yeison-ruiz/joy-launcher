@@ -136,8 +136,8 @@ class Voice(context: Context, private val prefs: Prefs) {
                     override fun onStart(id: String?) {}
                     override fun onDone(id: String?) {}
                     @Deprecated("Deprecated in Java")
-                    override fun onError(id: String?) { lastFailed?.let { restart(it) } }
-                    override fun onError(id: String?, code: Int) { lastFailed?.let { restart(it) } }
+                    override fun onError(id: String?) { voiceFailed() }
+                    override fun onError(id: String?, code: Int) { voiceFailed() }
                 })
             }
             // Si alguien habló antes de que la voz estuviera lista, lo dice ahora
@@ -146,6 +146,22 @@ class Voice(context: Context, private val prefs: Prefs) {
     }
 
     @Volatile private var lastFailed: String? = null
+    private val badVoices = HashSet<String>()
+
+    /** La voz escogida no sonó: la marcamos y repetimos con la siguiente que funcione. */
+    private fun voiceFailed() {
+        val text = lastFailed ?: return
+        val cur = runCatching { tts.voice?.name }.getOrNull()
+        if (cur != null && badVoices.add(cur)) {
+            val next = voices.firstOrNull { it.name !in badVoices }
+            if (next != null) {
+                runCatching { tts.voice = next }
+                runCatching { tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "joy-retry-" + System.currentTimeMillis()) }
+                return
+            }
+        }
+        restart(text)
+    }
 
     private fun restart(text: String?) {
         val now = System.currentTimeMillis()
@@ -197,12 +213,12 @@ class Voice(context: Context, private val prefs: Prefs) {
         voices = (tts.voices ?: emptySet())
             .filter { it.locale.language == "es" && !it.features.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) }
             .sortedWith(
-                compareByDescending<android.speech.tts.Voice> { it.quality }
+                compareBy<android.speech.tts.Voice> { if (it.isNetworkConnectionRequired) 1 else 0 }   // primero las que no necesitan internet
+                    .thenByDescending { it.quality }
                     .thenBy { countryRank(it.locale.country) }
-                    .thenBy { if (it.isNetworkConnectionRequired) 1 else 0 }   // primero las que no necesitan internet
             )
         val saved = prefs.voiceName
-        val v = voices.firstOrNull { it.name == saved } ?: voices.firstOrNull()
+        val v = voices.firstOrNull { it.name == saved && it.name !in badVoices } ?: voices.firstOrNull { it.name !in badVoices }
         if (v != null) tts.voice = v else if (tts.setLanguage(Locale("es", "US")) < 0) tts.setLanguage(Locale("es"))
     }
 
