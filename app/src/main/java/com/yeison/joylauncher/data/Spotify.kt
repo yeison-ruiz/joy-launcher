@@ -364,7 +364,9 @@ object Spotify {
 
     /** Tus playlists de Spotify. */
     suspend fun playlists(c: Context): List<SpPlaylist> = withContext(Dispatchers.IO) {
-        val r = api(c, "GET", "/me/playlists?limit=50") ?: return@withContext emptyList()
+        var r = api(c, "GET", "/me/playlists?limit=50") ?: return@withContext emptyList()
+        // Spotify bajó los máximos en apps personales: si no deja 50, pedimos 10
+        if (r.code == 400) r = api(c, "GET", "/me/playlists?limit=10") ?: return@withContext emptyList()
         if (r.code !in 200..299) { lastError = "Playlists ${r.code}"; return@withContext emptyList() }
         val items = JSONObject(r.body).optJSONArray("items") ?: return@withContext emptyList()
         (0 until items.length()).mapNotNull { items.optJSONObject(it) }.map { p ->
