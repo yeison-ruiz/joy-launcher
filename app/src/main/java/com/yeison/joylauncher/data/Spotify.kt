@@ -287,22 +287,17 @@ object Spotify {
     internal suspend fun playBody(c: Context, body: JSONObject, wake: () -> Unit): Boolean {
         var device = deviceId(c, strict = true)
         if (device == null) {
-            // 1) El Spotify de este equipo está dormido: lo despertamos por detrás
+            // Spotify está dormido: lo despertamos por detrás, SIN abrir su pantalla (no sales del mapa)
             withContext(Dispatchers.Main) { wake(); mediaButtonToSpotify(c) }
-            repeat(16) { if (device == null) { delay(500); device = deviceId(c, strict = true) } }
-        }
-        if (device == null) {
-            // 2) La pantalla del carro lo cerró (poca memoria): lo abrimos un momento y volvemos al mapa
-            val launched = withContext(Dispatchers.Main) {
-                val i = c.packageManager.getLaunchIntentForPackage(SPOTIFY_PKG)?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                i != null && runCatching { c.startActivity(i) }.isSuccess
+            for (i in 1..12) {
+                if (device != null) break
+                delay(1000)
+                if (i == 5) withContext(Dispatchers.Main) { mediaButtonToSpotify(c) } // segundo empujón
+                device = deviceId(c, strict = true)
             }
-            if (!launched) { lastError = "Spotify no está instalado en la pantalla del carro"; return false }
-            repeat(30) { if (device == null) { delay(500); device = deviceId(c, strict = true) } }
-            withContext(Dispatchers.Main) { backToJoy(c) }
         }
         if (device == null) device = deviceId(c, strict = false)
-        if (device == null) { lastError = "Spotify no aparece en la pantalla. Ábrelo una vez y revisa que tenga tu cuenta"; return false }
+        if (device == null) { lastError = "Spotify está cerrado en la pantalla. Ábrelo una vez y vuelve al mapa"; return false }
         var r = api(c, "PUT", "/me/player/play?device_id=${enc(device!!)}", body.toString())
         if (r != null && r.code == 404) {
             api(c, "PUT", "/me/player", JSONObject().put("device_ids", org.json.JSONArray().put(device)).put("play", false).toString())
