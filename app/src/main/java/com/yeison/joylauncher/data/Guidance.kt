@@ -116,16 +116,46 @@ class RouteGeometry(val points: List<LatLng>, steps: List<Step>) {
 
 /** Voz en español para la guía: escoge la mejor voz instalada y deja cambiarla. */
 class Voice(context: Context, private val prefs: Prefs) {
+    private val app = context.applicationContext
     private var ready = false
     private var voices: List<android.speech.tts.Voice> = emptyList()
     private var pending: String? = null
-    private val tts: TextToSpeech = TextToSpeech(context.applicationContext) { status ->
+    private var lastRestart = 0L
+    private var tts: TextToSpeech = create()
+
+    /**
+     * Con poca memoria (2 GB) Android a veces mata el motor de voz por detrás y la app quedaba muda
+     * para siempre. Ahora, si hablar falla, se vuelve a conectar sola y dice lo pendiente.
+     */
+    private fun create(): TextToSpeech = TextToSpeech(app) { status ->
         if (status == TextToSpeech.SUCCESS) {
             ready = true
             setup()
+            runCatching {
+                tts.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+                    override fun onStart(id: String?) {}
+                    override fun onDone(id: String?) {}
+                    @Deprecated("Deprecated in Java")
+                    override fun onError(id: String?) { lastFailed?.let { restart(it) } }
+                    override fun onError(id: String?, code: Int) { lastFailed?.let { restart(it) } }
+                })
+            }
             // Si alguien habló antes de que la voz estuviera lista, lo dice ahora
             pending?.let { p -> pending = null; runCatching { tts.speak(p, TextToSpeech.QUEUE_FLUSH, null, "joy-pend") } }
-        }
+        } else ready = false
+    }
+
+    @Volatile private var lastFailed: String? = null
+
+    private fun restart(text: String?) {
+        val now = System.currentTimeMillis()
+        if (now - lastRestart < 4000) return
+        lastRestart = now
+        lastFailed = null
+        pending = text
+        ready = false
+        runCatching { tts.shutdown() }
+        tts = create()
     }
 
     var enabled = true
@@ -205,13 +235,23 @@ class Voice(context: Context, private val prefs: Prefs) {
         if (!enabled && !always) return
         if (english && enReady) {
             runCatching { tts.stop() }
-            runCatching { enTts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "joy-en-" + System.currentTimeMillis()) }
+            val r = runCatching { enTts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "joy-en-" + System.currentTimeMillis()) }
+                .getOrDefault(TextToSpeech.ERROR)
+            if (r == TextToSpeech.ERROR) speakNow(text) // si la voz en inglés murió, lo dice la de español
         } else speakNow(text)
     }
 
     private fun speakNow(text: String) {
-        if (!ready) { pending = text; return }
-        runCatching { tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "joy-" + System.currentTimeMillis()) }
+        if (!ready) {
+            pending = text
+            // Lleva rato sin estar lista: reconectamos el motor de voz
+            if (System.currentTimeMillis() - lastRestart > 8000) restart(text)
+            return
+        }
+        lastFailed = text
+        val r = runCatching { tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "joy-" + System.currentTimeMillis()) }
+            .getOrDefault(TextToSpeech.ERROR)
+        if (r == TextToSpeech.ERROR) restart(text)
     }
 
     fun shutdown() = runCatching { tts.stop(); tts.shutdown(); enTts.stop(); enTts.shutdown() }
