@@ -1,6 +1,8 @@
 package com.yeison.joylauncher.ui
 
 import android.Manifest
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -127,6 +129,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
     var showSearch by remember { mutableStateOf(false) }
     var artistPanel by remember { mutableStateOf<Spotify.Panel?>(null) }
     var musicPanelOpen by remember { mutableStateOf(false) }
+    var googleMisses by remember { mutableStateOf(0) }
     var buildings3D by remember { mutableStateOf(Prefs(context).buildings3D) }
     var errorDetail by remember { mutableStateOf<String?>(null) }
     // IA: lugares cercanos encontrados y respuesta larga para mostrar
@@ -574,12 +577,42 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
         }
     }
 
+    val wake = remember { WakeWord(context).apply { sensitivity = Prefs(context).wakeSens } }
+
+    /** Qué hacer con lo que dijiste (venga de Google o del reconocedor propio). */
+    fun handleSpoken(text: String) {
+        val cmd = CommandParser.parse(text)
+        heard = text
+        val pick = nearbyPlaces?.let { list -> ordinalPick(text)?.let { i -> list.getOrNull(i) } }
+        if (pick != null) goTo(pick)
+        else if (cmd is Command.Unknown && Groq.configured) askAi(text) else execute(cmd)
+    }
+
+    /** Reconocedor propio (sin Google): usa la entrada de micrófono escogida para esta pantalla. */
+    fun listenOffline(retry: Boolean) {
+        heard = ""
+        listening = true
+        assistantMsg = if (retry) "No te oí bien, dímelo otra vez…" else null
+        runCatching { ToneGenerator(AudioManager.STREAM_MUSIC, 70).startTone(ToneGenerator.TONE_PROP_BEEP, 120) }
+        MusicDuck.duck(context, 10_000)
+        wake.dictate(
+            onPartial = { heard = it },
+            onResult = { text ->
+                listening = false
+                MusicDuck.release()
+                if (text.isNullOrBlank()) assistantMsg = "No te escuché. Prueba en Ajustes → Probar micrófono"
+                else handleSpoken(text)
+            }
+        )
+    }
+
     fun startListening() {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             micLauncher.launch(Manifest.permission.RECORD_AUDIO)
             return
         }
-        if (!listener.available()) { reply("Este equipo no tiene reconocimiento de voz de Google"); return }
+        // Sin Google, o si ya sabemos que Google no oye en esta pantalla: reconocedor propio
+        if (!listener.available() || prefs.offlineCommands) { listenOffline(retry = false); return }
         heard = ""
         assistantMsg = null
         listening = true
@@ -587,28 +620,14 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
             onPartial = { heard = it },
             onResult = { text ->
                 listening = false
-                if (text.isNullOrBlank()) assistantMsg = "No te escuché, intenta otra vez"
-                else {
-                    val cmd = CommandParser.parse(text)
-                    heard = text + "  →  " + when (cmd) {
-                        is Command.Navigate -> "ruta a " + cmd.query
-                        is Command.PlaySearch -> "poner " + cmd.query
-                        is Command.OpenApp -> "abrir " + cmd.name
-                        Command.Play -> "música"
-                        Command.Pause -> "pausa"
-                        Command.Next -> "siguiente"
-                        Command.Previous -> "anterior"
-                        Command.CancelRoute -> "cancelar ruta"
-                        Command.HowLong -> "cuánto falta"
-                        Command.Home -> "inicio"
-                        Command.NextVoice -> "cambiar voz"
-                        is Command.PlayPlaylist -> "playlist " + cmd.name
-                        is Command.Nearby -> "cerca: " + cmd.what
-                        is Command.Unknown -> "no entendido"
-                    }
-                    val pick = nearbyPlaces?.let { list -> ordinalPick(text)?.let { i -> list.getOrNull(i) } }
-                    if (pick != null) goTo(pick)
-                    else if (cmd is Command.Unknown && Groq.configured) askAi(text) else execute(cmd)
+                if (text.isNullOrBlank()) {
+                    // Google no oyó nada: probamos con el reconocedor propio, que usa la mejor entrada de micrófono
+                    googleMisses++
+                    if (googleMisses >= 2) prefs.offlineCommands = true
+                    listenOffline(retry = true)
+                } else {
+                    googleMisses = 0
+                    handleSpoken(text)
                 }
             }
         )
@@ -616,7 +635,6 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
 
 
     // ---- "Oye Joy" sin tocar la pantalla ----
-    val wake = remember { WakeWord(context).apply { sensitivity = Prefs(context).wakeSens } }
     var wakeSens by remember { mutableStateOf(prefs.wakeSens) }
     DisposableEffect(Unit) { onDispose { wake.release() } }
     var wakeOn by remember { mutableStateOf(prefs.wakeOn) }
@@ -987,19 +1005,19 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                     else scope.launch {
                         micTesting = true
                         wake.stop()
-                        delay(300)
-                        micResult = "Habla ahora… (3 segundos)"
-                        val r = MicTest.peakLevel(3)
-                        micResult = r.fold(
-                            onSuccess = { lvl ->
-                                when {
-                                    lvl < 200 -> "Nivel $lvl: casi no llega sonido. El micrófono está bloqueado o lo usa otra app."
-                                    lvl < 2000 -> "Nivel $lvl: llega sonido pero bajito. Habla más cerca."
-                                    else -> "Nivel $lvl: el micrófono funciona bien."
-                                }
-                            },
-                            onFailure = { e -> "No se pudo probar: " + e.message }
-                        )
+                        delay(600)
+                        micResult = "Habla SIN PARAR (cuenta del 1 al 20)… probando entradas"
+                        val res = MicTest.scan { name -> micResult = "Habla sin parar… probando: $name" }
+                        val best = res.firstOrNull()
+                        micResult = if (best == null || best.second < 60) {
+                            "Ninguna entrada recibe sonido. Revisa: Ajustes de la pantalla → Privacidad → Acceso al micrófono (activado), y que el micrófono del carro esté conectado."
+                        } else {
+                            prefs.micSource = best.first
+                            prefs.offlineCommands = false
+                            googleMisses = 0
+                            "Escogí: ${MicTest.nameOf(best.first)} (nivel ${best.second}).\n" +
+                                res.joinToString("  ·  ") { "${MicTest.nameOf(it.first)}: ${it.second}" }
+                        }
                         micTesting = false
                     }
                 },
@@ -2409,7 +2427,7 @@ private fun SettingsPanel(
                 micResult?.let { Text(it, color = Color(0xFF81C995), fontSize = 14.sp) }
                 Spacer(Modifier.height(4.dp))
                 SettingsButton("Sensibilidad: $sensLabel", Icons.Rounded.GraphicEq, primary = true, onClick = onSens)
-                SettingsButton("Probar micrófono", Icons.Rounded.Mic, primary = false, onClick = onMicTest)
+                SettingsButton("Probar y escoger micrófono", Icons.Rounded.Mic, primary = false, onClick = onMicTest)
                 Text("Si tienes que gritar, súbela a Máxima. Si se activa sola, bájala.", color = JoyColors.TextDim, fontSize = 12.sp)
             }
         }

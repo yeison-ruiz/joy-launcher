@@ -103,7 +103,10 @@ class WakeWord(private val context: Context) {
         val min = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         val size = maxOf(min, 8192) * 2
         // VOICE_COMMUNICATION activa la cancelación de eco del equipo (le resta la música de los parlantes)
-        for (src in listOf(MediaRecorder.AudioSource.VOICE_COMMUNICATION, MediaRecorder.AudioSource.VOICE_RECOGNITION, MediaRecorder.AudioSource.MIC)) {
+        val chosen = Prefs(context).micSource
+        val order = (if (chosen >= 0) listOf(chosen) else emptyList()) +
+            listOf(MediaRecorder.AudioSource.VOICE_COMMUNICATION, MediaRecorder.AudioSource.VOICE_RECOGNITION, MediaRecorder.AudioSource.MIC)
+        for (src in order.distinct()) {
             val a = runCatching { AudioRecord(src, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, size) }.getOrNull() ?: continue
             if (a.state == AudioRecord.STATE_INITIALIZED) {
                 if (android.media.audiofx.AcousticEchoCanceler.isAvailable()) runCatching { android.media.audiofx.AcousticEchoCanceler.create(a.audioSessionId)?.enabled = true }
@@ -189,6 +192,52 @@ class WakeWord(private val context: Context) {
     }
 
     /** Suelta el micrófono (para que el asistente o una llamada lo use). */
+    /**
+     * Reconoce una orden completa sin Google (para pantallas donde Google no oye bien).
+     * Escucha hasta que te quedas callado (máx. 8 s) y devuelve el texto, o null.
+     */
+    fun dictate(onPartial: (String) -> Unit, onResult: (String?) -> Unit) {
+        val m = model ?: run { onResult(null); return }
+        val prev = thread
+        running = false
+        Thread {
+            runCatching { prev?.join(4000) }
+            val rec = runCatching { Recognizer(m, 16000f) }.getOrNull()
+            var audio: AudioRecord? = null
+            var out: String? = null
+            try {
+                if (rec == null) return@Thread
+                audio = createAudio() ?: return@Thread
+                val buf = ShortArray(3200)
+                audio.startRecording()
+                val end = System.currentTimeMillis() + 8000
+                var heardSomething = false
+                val g = gain * 1.3f
+                while (System.currentTimeMillis() < end) {
+                    val n = audio.read(buf, 0, buf.size)
+                    if (n <= 0) continue
+                    for (i in 0 until n) buf[i] = (buf[i] * g).toInt().coerceIn(-32768, 32767).toShort()
+                    if (rec.acceptWaveForm(buf, n)) {
+                        val t = runCatching { JSONObject(rec.result).optString("text") }.getOrDefault("")
+                        if (t.isNotBlank()) { out = t; break }
+                        if (heardSomething) break
+                    } else {
+                        val p = runCatching { JSONObject(rec.partialResult).optString("partial") }.getOrDefault("")
+                        if (p.isNotBlank()) { heardSomething = true; main.post { onPartial(p) } }
+                    }
+                }
+                if (out == null) out = runCatching { JSONObject(rec.finalResult).optString("text") }.getOrNull()?.takeIf { it.isNotBlank() }
+            } catch (_: Throwable) {
+            } finally {
+                runCatching { audio?.stop() }
+                runCatching { audio?.release() }
+                runCatching { rec?.close() }
+                val r = out
+                main.post { onResult(r) }
+            }
+        }.apply { isDaemon = true; name = "JoyDictado"; start() }
+    }
+
     fun stop() {
         wanted = false
         running = false   // el hilo termina solo y cierra todo de forma segura

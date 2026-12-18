@@ -29,6 +29,16 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("buildings_3d", true)
         set(v) = sp.edit().putBoolean("buildings_3d", v).apply()
 
+    /** Entrada de micrófono escogida en la prueba (-1 = automático). */
+    var micSource: Int
+        get() = sp.getInt("mic_source", -1)
+        set(v) = sp.edit().putInt("mic_source", v).apply()
+
+    /** true si el reconocimiento de Google no oye bien en este equipo: se usa el reconocedor propio. */
+    var offlineCommands: Boolean
+        get() = sp.getBoolean("offline_commands", false)
+        set(v) = sp.edit().putBoolean("offline_commands", v).apply()
+
     var voiceName: String?
         get() = sp.getString("voice_name", null)
         set(v) = sp.edit().putString("voice_name", v).apply()
