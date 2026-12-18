@@ -41,6 +41,25 @@ object SpotifyLib {
         return runCatching { JSONObject(r.body) }.getOrNull()
     }
 
+    private val maxLimit = HashMap<String, Int>()
+
+    /**
+     * Pide una página. Spotify cambió los máximos (en apps personales a veces solo deja 10):
+     * si rechaza el tamaño, reintenta más pequeño y lo recuerda para la próxima.
+     * [build] arma la ruta con (limit, offset).
+     */
+    private fun page(c: Context, key: String, offset: Int, build: (Int, Int) -> String): Pair<JSONObject?, Int> {
+        var lim = maxLimit[key] ?: 50
+        while (true) {
+            val r = Spotify.api(c, "GET", build(lim, offset)) ?: run { lastError = "Sin conexión con Spotify"; return null to lim }
+            if (r.code == 400 && lim > 10) { lim = if (lim > 20) 20 else 10; maxLimit[key] = lim; continue }
+            if (r.code == 401 || r.code == 403) { lastError = "Reconecta Spotify en Ajustes para ver esto"; return null to lim }
+            if (r.code == 429) { lastError = "Spotify pide esperar un momento"; return null to lim }
+            if (r.code !in 200..299) { lastError = "Spotify respondió ${r.code}"; return null to lim }
+            return runCatching { JSONObject(r.body) }.getOrNull() to lim
+        }
+    }
+
     private fun img(arr: JSONArray?, big: Boolean): String? {
         if (arr == null || arr.length() == 0) return null
         // Spotify las manda de grande a pequeña: para listas la pequeña, para portadas la grande
@@ -78,7 +97,8 @@ object SpotifyLib {
     // ---------------- Buscar ----------------
 
     suspend fun search(c: Context, q: String): SearchResult? = withContext(Dispatchers.IO) {
-        val j = get(c, "/search?q=${Spotify.enc(q)}&type=track,artist,album,playlist&limit=20") ?: return@withContext null
+        val (j, _) = page(c, "search", 0) { l, o -> "/search?q=${Spotify.enc(q)}&type=track,artist,album,playlist&limit=${minOf(l, 10)}&offset=$o" }
+        j ?: return@withContext null
         SearchResult(
             tracks = j.optJSONObject("tracks")?.optJSONArray("items").objs().mapNotNull { track(it) },
             artists = j.optJSONObject("artists")?.optJSONArray("items").objs().map { artist(it) }.take(10),
@@ -93,21 +113,41 @@ object SpotifyLib {
         get(c, "/artists/$id")?.let { Artist(it.optString("id"), it.optString("name"), img(it.optJSONArray("images"), true)) }
     }
 
-    suspend fun artistTop(c: Context, id: String): List<Track> = withContext(Dispatchers.IO) {
-        get(c, "/artists/$id/top-tracks?market=from_token")?.optJSONArray("tracks").objs().mapNotNull { track(it) }
+    suspend fun artistTop(c: Context, id: String, name: String): List<Track> = withContext(Dispatchers.IO) {
+        // Primero lo oficial (si Spotify lo vuelve a abrir), si no, búsqueda por artista
+        val r = Spotify.api(c, "GET", "/artists/$id/top-tracks?market=from_token")
+        if (r != null && r.code == 200) {
+            val t = runCatching { JSONObject(r.body).optJSONArray("tracks").objs().mapNotNull { track(it) } }.getOrDefault(emptyList())
+            if (t.isNotEmpty()) return@withContext t
+        }
+        val out = ArrayList<Track>()
+        val seen = HashSet<String>()
+        for (offset in listOf(0, 10)) {
+            val (j, _) = page(c, "search", offset) { l, o -> "/search?q=${Spotify.enc("artist:\"$name\"")}&type=track&limit=${minOf(l, 10)}&offset=$o" }
+            val items = j?.optJSONObject("tracks")?.optJSONArray("items").objs()
+            for (t in items) {
+                val ids = t.optJSONArray("artists").objs().map { it.optString("id") }
+                if (id !in ids) continue
+                val tr = track(t) ?: continue
+                if (seen.add(Actions.norm(tr.name.substringBefore(" - ").substringBefore(" (")))) out += tr
+            }
+            if (items.size < 10) break
+        }
+        out.take(10)
     }
 
     suspend fun artistAlbums(c: Context, id: String): List<Album> = withContext(Dispatchers.IO) {
         val out = ArrayList<Album>()
         var offset = 0
-        while (offset < 300) {
-            val j = get(c, "/artists/$id/albums?include_groups=album,single,compilation&market=from_token&limit=50&offset=$offset") ?: break
+        while (offset < 400) {
+            val (j, lim) = page(c, "artistAlbums", offset) { l, o -> "/artists/$id/albums?include_groups=album,single,compilation&market=from_token&limit=$l&offset=$o" }
+            j ?: break
             val items = j.optJSONArray("items").objs()
             out += items.map { album(it) }
-            if (items.size < 50 || j.optString("next").isBlank() || j.isNull("next")) break
-            offset += 50
+            if (items.size < lim || j.isNull("next")) break
+            offset += items.size
         }
-        out.sortedByDescending { it.year }
+        out.distinctBy { it.id }.sortedByDescending { it.year }
     }
 
     /**
@@ -120,6 +160,32 @@ object SpotifyLib {
         val all = ArrayList<Track>()
         val lock = Any()
         val gate = Semaphore(4) // pocas a la vez: la pantalla y la conexión del carro son modestas
+        fun addAll(tracks: List<Track>) = synchronized(lock) {
+            for (t in tracks) {
+                val key = Actions.norm(t.name.substringBefore(" - ").substringBefore(" (")).trim()
+                if (seen.add(key)) all += t
+            }
+        }
+        // Camino rápido: hasta 20 álbumes con sus canciones en una sola consulta
+        var batchOk = true
+        for (batch in albums.chunked(20)) {
+            if (!batchOk) break
+            val r = Spotify.api(c, "GET", "/albums?ids=${batch.joinToString(",") { it.id }}&market=from_token")
+            if (r == null || r.code != 200) { batchOk = false; break }
+            val arr = runCatching { JSONObject(r.body).optJSONArray("albums").objs() }.getOrDefault(emptyList())
+            val got = ArrayList<Track>()
+            for (a in arr) {
+                val small = img(a.optJSONArray("images"), false)
+                val name = a.optString("name")
+                for (t in a.optJSONObject("tracks")?.optJSONArray("items").objs()) {
+                    if (id !in t.optJSONArray("artists").objs().map { it.optString("id") }) continue
+                    track(t, small, name)?.let { got += it }
+                }
+            }
+            addAll(got)
+            onProgress(all.toList())
+        }
+        if (batchOk) return@withContext all
         coroutineScope {
             albums.chunked(8).forEach { batch ->
                 batch.map { alb ->
@@ -128,7 +194,8 @@ object SpotifyLib {
                             val tracks = ArrayList<Track>()
                             var offset = 0
                             while (offset < 200) {
-                                val j = get(c, "/albums/${alb.id}/tracks?limit=50&offset=$offset&market=from_token") ?: break
+                                val (j, lim) = page(c, "albumTracks", offset) { l, o -> "/albums/${alb.id}/tracks?limit=$l&offset=$o&market=from_token" }
+                                j ?: break
                                 val items = j.optJSONArray("items").objs()
                                 for (t in items) {
                                     // Solo canciones donde el artista aparece
@@ -136,21 +203,13 @@ object SpotifyLib {
                                     if (id !in ids) continue
                                     track(t, alb.image, alb.name)?.let { tracks += it }
                                 }
-                                if (items.size < 50) break
-                                offset += 50
+                                if (items.size < lim) break
+                                offset += items.size
                             }
                             alb to tracks
                         }
                     }
-                }.awaitAll().forEach { (_, tracks) ->
-                    synchronized(lock) {
-                        for (t in tracks) {
-                            // La misma canción sale en sencillo y en álbum: la dejamos una vez
-                            val key = Actions.norm(t.name.substringBefore(" - ").substringBefore(" (")).trim()
-                            if (seen.add(key)) all += t
-                        }
-                    }
-                }
+                }.awaitAll().forEach { (_, tracks) -> addAll(tracks) }
                 onProgress(all.toList())
             }
         }
@@ -165,23 +224,35 @@ object SpotifyLib {
             j.optString("release_date").take(4), j.optString("album_type"), j.optString("uri"),
             j.optJSONArray("artists")?.optJSONObject(0)?.optString("name").orEmpty())
         val small = img(j.optJSONArray("images"), false)
-        val tracks = j.optJSONObject("tracks")?.optJSONArray("items").objs().mapNotNull { track(it, small, a.name) }
+        val tracks = ArrayList(j.optJSONObject("tracks")?.optJSONArray("items").objs().mapNotNull { track(it, small, a.name) })
+        val total = j.optJSONObject("tracks")?.optInt("total") ?: tracks.size
+        var offset = tracks.size
+        while (offset in 1 until total && offset < 300) {
+            val (p, _) = page(c, "albumTracks", offset) { l, o -> "/albums/$id/tracks?limit=$l&offset=$o&market=from_token" }
+            val items = p?.optJSONArray("items").objs()
+            if (items.isEmpty()) break
+            tracks += items.mapNotNull { track(it, small, a.name) }
+            offset += items.size
+        }
         a to tracks
     }
 
     suspend fun playlistTracks(c: Context, id: String, onProgress: (List<Track>) -> Unit = {}): List<Track> = withContext(Dispatchers.IO) {
         val out = ArrayList<Track>()
-        var offset = 0
-        var path = "tracks"
-        while (offset < 1500) {
-            var j = get(c, "/playlists/$id/$path?limit=100&offset=$offset&market=from_token")
-            if (j == null && offset == 0 && path == "tracks") { path = "items"; j = get(c, "/playlists/$id/$path?limit=100&offset=0&market=from_token") }
-            j ?: break
-            val items = j.optJSONArray("items").objs()
-            out += items.mapNotNull { (it.optJSONObject("track") ?: it.optJSONObject("item"))?.let { t -> track(t) } }
-            onProgress(out.toList())
-            if (items.size < 100) break
-            offset += 100
+        for (path in listOf("items", "tracks")) {
+            var offset = 0
+            var ok = false
+            while (offset < 2000) {
+                val (j, lim) = page(c, "playlist_$path", offset) { l, o -> "/playlists/$id/$path?limit=$l&offset=$o&market=from_token" }
+                j ?: break
+                ok = true
+                val items = j.optJSONArray("items").objs()
+                out += items.mapNotNull { (it.optJSONObject("item") ?: it.optJSONObject("track"))?.let { t -> track(t) } }
+                onProgress(out.toList())
+                if (items.size < lim) break
+                offset += items.size
+            }
+            if (ok) break
         }
         out
     }
@@ -191,12 +262,13 @@ object SpotifyLib {
     suspend fun myPlaylists(c: Context): List<Playlist> = withContext(Dispatchers.IO) {
         val out = ArrayList<Playlist>()
         var offset = 0
-        while (offset < 300) {
-            val j = get(c, "/me/playlists?limit=50&offset=$offset") ?: break
+        while (offset < 400) {
+            val (j, lim) = page(c, "myPlaylists", offset) { l, o -> "/me/playlists?limit=$l&offset=$o" }
+            j ?: break
             val items = j.optJSONArray("items").objs()
             out += items.map { playlist(it) }
-            if (items.size < 50) break
-            offset += 50
+            if (items.size < lim) break
+            offset += items.size
         }
         out
     }
@@ -204,29 +276,30 @@ object SpotifyLib {
     suspend fun liked(c: Context, onProgress: (List<Track>) -> Unit = {}): List<Track> = withContext(Dispatchers.IO) {
         val out = ArrayList<Track>()
         var offset = 0
-        while (offset < 2000) {
-            val j = get(c, "/me/tracks?limit=50&offset=$offset&market=from_token") ?: break
+        while (offset < 3000) {
+            val (j, lim) = page(c, "liked", offset) { l, o -> "/me/tracks?limit=$l&offset=$o&market=from_token" }
+            j ?: break
             val items = j.optJSONArray("items").objs()
-            out += items.mapNotNull { it.optJSONObject("track")?.let { t -> track(t) } }
+            out += items.mapNotNull { (it.optJSONObject("track") ?: it.optJSONObject("item"))?.let { t -> track(t) } }
             onProgress(out.toList())
-            if (items.size < 50) break
-            offset += 50
+            if (items.size < lim) break
+            offset += items.size
         }
         out
     }
 
     suspend fun recent(c: Context): List<Track> = withContext(Dispatchers.IO) {
-        get(c, "/me/player/recently-played?limit=40")?.optJSONArray("items").objs()
+        page(c, "recent", 0) { l, _ -> "/me/player/recently-played?limit=$l" }.first?.optJSONArray("items").objs()
             .mapNotNull { it.optJSONObject("track")?.let { t -> track(t) } }
             .distinctBy { it.id }
     }
 
     suspend fun topArtists(c: Context): List<Artist> = withContext(Dispatchers.IO) {
-        get(c, "/me/top/artists?limit=15&time_range=medium_term")?.optJSONArray("items").objs().map { artist(it) }
+        page(c, "topArtists", 0) { l, _ -> "/me/top/artists?limit=${minOf(l, 20)}&time_range=medium_term" }.first?.optJSONArray("items").objs().map { artist(it) }
     }
 
     suspend fun savedAlbums(c: Context): List<Album> = withContext(Dispatchers.IO) {
-        get(c, "/me/albums?limit=50&market=from_token")?.optJSONArray("items").objs().mapNotNull { it.optJSONObject("album")?.let { a -> album(a) } }
+        page(c, "savedAlbums", 0) { l, _ -> "/me/albums?limit=$l&market=from_token" }.first?.optJSONArray("items").objs().mapNotNull { (it.optJSONObject("album") ?: it.optJSONObject("item"))?.let { a -> album(a) } }
     }
 
     // ---------------- Reproducir y controles ----------------
@@ -281,12 +354,19 @@ object SpotifyLib {
     }
 
     suspend fun isLiked(c: Context, id: String): Boolean = withContext(Dispatchers.IO) {
-        val r = Spotify.api(c, "GET", "/me/tracks/contains?ids=$id") ?: return@withContext false
-        r.code == 200 && r.body.trim().startsWith("[true")
+        val uri = Spotify.enc("spotify:track:$id")
+        val r = Spotify.api(c, "GET", "/me/library/contains?uris=$uri")?.takeIf { it.code == 200 }
+            ?: Spotify.api(c, "GET", "/me/tracks/contains?ids=$id")
+        r != null && r.code == 200 && r.body.trim().startsWith("[true")
     }
 
     suspend fun setLiked(c: Context, id: String, like: Boolean): Boolean = withContext(Dispatchers.IO) {
-        val r = Spotify.api(c, if (like) "PUT" else "DELETE", "/me/tracks?ids=$id", if (like) "" else null)
-        r != null && r.code in 200..299
+        val uri = Spotify.enc("spotify:track:$id")
+        val method = if (like) "PUT" else "DELETE"
+        val body = if (like) "" else null
+        val r = Spotify.api(c, method, "/me/library?uris=$uri", body)
+        if (r != null && r.code in 200..299) return@withContext true
+        val old = Spotify.api(c, method, "/me/tracks?ids=$id", body)
+        old != null && old.code in 200..299
     }
 }

@@ -391,15 +391,20 @@ private fun ArtistSp(s: SpScreen.ArtistPage, a: SpActions, nowUri: String?) {
     var albums by remember(s.id) { mutableStateOf(SpCache.artistAlbums[s.id]) }
     var all by remember(s.id) { mutableStateOf(SpCache.artistAll[s.id]) }
     var loadingAll by remember(s.id) { mutableStateOf(SpCache.artistAll[s.id] == null) }
+    var errorMsg by remember(s.id) { mutableStateOf<String?>(null) }
     LaunchedEffect(s.id) {
         SpotifyLib.artistInfo(ctx, s.id)?.image?.let { image = it }
-        if (top == null) { top = SpotifyLib.artistTop(ctx, s.id); SpCache.artistTop[s.id] = top!! }
-        if (albums == null) { albums = SpotifyLib.artistAlbums(ctx, s.id); SpCache.artistAlbums[s.id] = albums!! }
-        if (all == null) {
+        // Solo se guarda en memoria lo que sí cargó (si falló, la próxima vez lo vuelve a intentar)
+        if (top.isNullOrEmpty()) { val t = SpotifyLib.artistTop(ctx, s.id, s.name); top = t; if (t.isNotEmpty()) SpCache.artistTop[s.id] = t }
+        if (albums.isNullOrEmpty()) { val a = SpotifyLib.artistAlbums(ctx, s.id); albums = a; if (a.isNotEmpty()) SpCache.artistAlbums[s.id] = a }
+        if (all.isNullOrEmpty()) {
             val res = SpotifyLib.artistAllTracks(ctx, s.id) { partial -> all = partial }
-            all = res; SpCache.artistAll[s.id] = res
+            // Si la discografía no cargó, al menos quedan las populares
+            all = res.ifEmpty { top.orEmpty() }
+            if (res.isNotEmpty()) SpCache.artistAll[s.id] = res
         }
         loadingAll = false
+        if (all.isNullOrEmpty()) errorMsg = SpotifyLib.lastError ?: "Spotify no devolvió canciones de este artista"
     }
     // "Reproducir": primero las populares y luego el resto de su música
     fun everything(): List<Track> {
@@ -450,6 +455,7 @@ private fun ArtistSp(s: SpScreen.ArtistPage, a: SpActions, nowUri: String?) {
             }
         }
         if (list == null) item { LoadingRow() }
+        else if (list.isEmpty() && !loadingAll) item { EmptyText(errorMsg ?: "No encontré canciones") }
         else itemsIndexed(list, key = { _, tr -> tr.uri }) { i, tr -> SpRow(null, tr, tr.uri == nowUri, showAlbum = true) { a.playTracks(list, i) } }
     }
 }
