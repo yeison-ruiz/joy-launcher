@@ -4,7 +4,7 @@ import androidx.compose.ui.graphics.Color
 
 object JoyColors {
     val Background = Color(0xFF000000)
-    val MapBg = Color(0xFF1B1F26)
+    val MapBg = Color(0xFF1C2634)
     val Card = Color(0xF7292B2F)
     val CardSolid = Color(0xFF292B2F)
     val Control = Color(0xFF3C4043)
@@ -20,22 +20,33 @@ object JoyColors {
 /** Mapa oscuro (igual al diseño v3). */
 const val DARK_MAP_STYLE = """
 [
-  {"elementType":"geometry","stylers":[{"color":"#1b1f26"}]},
-  {"elementType":"labels.text.fill","stylers":[{"color":"#9aa0a6"}]},
-  {"elementType":"labels.text.stroke","stylers":[{"color":"#1b1f26"}]},
-  {"featureType":"administrative","elementType":"geometry","stylers":[{"color":"#2a2f38"}]},
-  {"featureType":"poi","elementType":"geometry","stylers":[{"color":"#20252d"}]},
-  {"featureType":"poi","elementType":"labels.icon","stylers":[{"saturation":-70},{"lightness":-35}]},
+  {"elementType":"geometry","stylers":[{"color":"#1c2634"}]},
+  {"elementType":"labels.text.fill","stylers":[{"color":"#a9b6c6"}]},
+  {"elementType":"labels.text.stroke","stylers":[{"color":"#16202c"},{"weight":3}]},
+  {"elementType":"labels.icon","stylers":[{"saturation":-60},{"lightness":-25}]},
+  {"featureType":"administrative","elementType":"geometry","stylers":[{"color":"#33435a"}]},
+  {"featureType":"administrative.locality","elementType":"labels.text.fill","stylers":[{"color":"#dde4ee"}]},
+  {"featureType":"administrative.neighborhood","elementType":"labels.text.fill","stylers":[{"color":"#8ea0b5"}]},
+  {"featureType":"landscape.man_made","elementType":"geometry","stylers":[{"color":"#212d3d"}]},
+  {"featureType":"landscape.natural","elementType":"geometry","stylers":[{"color":"#1d2937"}]},
+  {"featureType":"poi","elementType":"geometry","stylers":[{"color":"#22303f"}]},
+  {"featureType":"poi","elementType":"labels.text.fill","stylers":[{"color":"#7f90a4"}]},
   {"featureType":"poi.business","stylers":[{"visibility":"off"}]},
-  {"featureType":"poi.park","elementType":"geometry","stylers":[{"color":"#1a2a22"}]},
-  {"featureType":"road","elementType":"geometry","stylers":[{"color":"#343a45"}]},
-  {"featureType":"road","elementType":"geometry.stroke","stylers":[{"color":"#1b1f26"}]},
-  {"featureType":"road.local","elementType":"geometry","stylers":[{"color":"#2a2f38"}]},
-  {"featureType":"road.arterial","elementType":"geometry","stylers":[{"color":"#3a404b"}]},
-  {"featureType":"road.highway","elementType":"geometry","stylers":[{"color":"#5a6272"}]},
-  {"featureType":"road","elementType":"labels.text.fill","stylers":[{"color":"#9aa0a6"}]},
-  {"featureType":"transit","elementType":"geometry","stylers":[{"color":"#252b34"}]},
-  {"featureType":"water","elementType":"geometry","stylers":[{"color":"#15202b"}]},
-  {"featureType":"water","elementType":"labels.text.fill","stylers":[{"color":"#4a5160"}]}
+  {"featureType":"poi.park","elementType":"geometry","stylers":[{"color":"#1c3536"}]},
+  {"featureType":"poi.park","elementType":"labels.text.fill","stylers":[{"color":"#5f8c80"}]},
+  {"featureType":"road","elementType":"geometry.fill","stylers":[{"color":"#38475b"}]},
+  {"featureType":"road","elementType":"geometry.stroke","stylers":[{"color":"#1a2431"}]},
+  {"featureType":"road","elementType":"labels.text.fill","stylers":[{"color":"#c3cdda"}]},
+  {"featureType":"road.local","elementType":"geometry.fill","stylers":[{"color":"#2f3c4e"}]},
+  {"featureType":"road.arterial","elementType":"geometry.fill","stylers":[{"color":"#45566d"}]},
+  {"featureType":"road.highway","elementType":"geometry.fill","stylers":[{"color":"#5d7290"}]},
+  {"featureType":"road.highway","elementType":"geometry.stroke","stylers":[{"color":"#2a3749"}]},
+  {"featureType":"road.highway","elementType":"labels.text.fill","stylers":[{"color":"#e6ecf3"}]},
+  {"featureType":"road.highway.controlled_access","elementType":"geometry.fill","stylers":[{"color":"#6b82a2"}]},
+  {"featureType":"transit","stylers":[{"visibility":"simplified"}]},
+  {"featureType":"transit","elementType":"geometry","stylers":[{"color":"#27344a"}]},
+  {"featureType":"transit.station","elementType":"labels.text.fill","stylers":[{"color":"#8197b3"}]},
+  {"featureType":"water","elementType":"geometry","stylers":[{"color":"#0e1a2a"}]},
+  {"featureType":"water","elementType":"labels.text.fill","stylers":[{"color":"#4f6f92"}]}
 ]
 """

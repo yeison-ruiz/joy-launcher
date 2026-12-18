@@ -1126,8 +1126,8 @@ private fun MapPanel(
             val rest = remember(r, from) {
                 r.points.subList(from.coerceAtMost(r.points.size - 1).coerceAtLeast(0), r.points.size).ifEmpty { r.points }
             }
-            Polyline(points = rest, color = Color(0xFF0B3D7A), width = 30f, zIndex = 1f)
-            Polyline(points = rest, color = Color(0xFF4C8DF6), width = 18f, zIndex = 2f)
+            Polyline(points = rest, color = Color(0xFF1A4FA3), width = 32f, zIndex = 1f)
+            Polyline(points = rest, color = Color(0xFF6AA7FF), width = 20f, zIndex = 2f)
             // Tramos lentos (naranja) y con trancón (rojo) encima
             val spans = remember(r, from) {
                 r.traffic.filter { it.speed != "NORMAL" && it.endIdx > from }.mapNotNull { span ->
