@@ -141,6 +141,16 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
     var showSettings by remember { mutableStateOf(false) }
     var destination by remember { mutableStateOf<Place?>(null) }
     var route by remember { mutableStateOf<RouteInfo?>(null) }
+    var lastCrash by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) { lastCrash = CrashLog.takeLast(context) }
+    // Si algo falla en una orden, se muestra el error en vez de cerrarse la app
+    var scopeError by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope {
+        kotlinx.coroutines.CoroutineExceptionHandler { _, e ->
+            android.util.Log.e("JoyLauncher", "Error en una orden", e)
+            scopeError = CrashLog.describe(e)
+        }
+    }
 
     var permsTick by remember { mutableStateOf(0) }
     // ---- Permiso de ubicación ----
@@ -236,16 +246,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
     // ---- Guía giro a giro ----
     val prefs = remember { Prefs(context) }
     val voice = remember { Voice(context, prefs) }
-    var lastCrash by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(Unit) { lastCrash = CrashLog.takeLast(context) }
-    // Si algo falla en una orden, se muestra el error en vez de cerrarse la app
-    var scopeError by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope {
-        kotlinx.coroutines.CoroutineExceptionHandler { _, e ->
-            android.util.Log.e("JoyLauncher", "Error en una orden", e)
-            scopeError = CrashLog.describe(e)
-        }
-    }
+
     var railApps by remember { mutableStateOf(prefs.railApps) }
     fun saveRail(list: List<String>) { railApps = list; prefs.railApps = list }
     DisposableEffect(Unit) { onDispose { voice.shutdown() } }
