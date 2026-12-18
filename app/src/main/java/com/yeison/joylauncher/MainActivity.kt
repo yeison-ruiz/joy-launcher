@@ -24,6 +24,7 @@ class MainActivity : ComponentActivity() {
         hideBars()
         media = MediaHub(applicationContext)
         location = LocationHub(applicationContext)
+        com.yeison.joylauncher.data.CrashLog.install(applicationContext)
         com.yeison.joylauncher.data.Spotify.init(applicationContext)
         handleSpotify(intent)
         setContent {

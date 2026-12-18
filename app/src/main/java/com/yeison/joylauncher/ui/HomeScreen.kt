@@ -91,6 +91,7 @@ import com.yeison.joylauncher.data.RouteGeometry
 import com.yeison.joylauncher.data.Voice
 import com.yeison.joylauncher.data.Spotify
 import com.yeison.joylauncher.data.Groq
+import com.yeison.joylauncher.data.CrashLog
 import com.yeison.joylauncher.data.MicTest
 import com.yeison.joylauncher.data.WakeWord
 import com.yeison.joylauncher.data.Actions
@@ -125,6 +126,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
     var showSearch by remember { mutableStateOf(false) }
     var artistPanel by remember { mutableStateOf<Spotify.Panel?>(null) }
     var musicPanelOpen by remember { mutableStateOf(false) }
+    var errorDetail by remember { mutableStateOf<String?>(null) }
     // IA: lugares cercanos encontrados y respuesta larga para mostrar
     var nearbyPlaces by remember { mutableStateOf<List<Place>?>(null) }
     var nearbyTitle by remember { mutableStateOf("") }
@@ -223,7 +225,9 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
         val dest = destination ?: run { route = null; return@LaunchedEffect }
         while (true) {
             val l = location.location.value
-            if (l != null) Nav.route(LatLng(l.latitude, l.longitude), dest.latLng)?.let { route = it }
+            if (l != null) runCatching { Nav.route(LatLng(l.latitude, l.longitude), dest.latLng) }
+                .onFailure { scopeError = CrashLog.describe(it) }
+                .getOrNull()?.let { route = it }
             // En carretera (más de 60 km/h) cada 5 min; en ciudad cada 2 min. Si te sales, se recalcula al instante.
             delay(if (location.speedKmh.value > 60) 300_000 else 120_000)
         }
@@ -232,7 +236,16 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
     // ---- Guía giro a giro ----
     val prefs = remember { Prefs(context) }
     val voice = remember { Voice(context, prefs) }
-    val scope = rememberCoroutineScope()
+    var lastCrash by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) { lastCrash = CrashLog.takeLast(context) }
+    // Si algo falla en una orden, se muestra el error en vez de cerrarse la app
+    var scopeError by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope {
+        kotlinx.coroutines.CoroutineExceptionHandler { _, e ->
+            android.util.Log.e("JoyLauncher", "Error en una orden", e)
+            scopeError = CrashLog.describe(e)
+        }
+    }
     var railApps by remember { mutableStateOf(prefs.railApps) }
     fun saveRail(list: List<String>) { railApps = list; prefs.railApps = list }
     DisposableEffect(Unit) { onDispose { voice.shutdown() } }
@@ -364,6 +377,16 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
         val dist = distanceTo(first)?.let { RouteGeometry.formatDistance(it.toDouble()) } ?: ""
         reply("Encontré ${list.size}. El más cerca es ${first.name}" + (if (dist.isNotBlank()) ", a $dist" else "") + ". ¿A cuál vamos?")
     }
+
+    LaunchedEffect(scopeError) {
+        scopeError?.let {
+            assistantMsg = "Algo falló con esa orden. Toca aquí para ver el detalle"
+            errorDetail = it
+            listening = false
+            scopeError = null
+        }
+    }
+    LaunchedEffect(lastCrash) { lastCrash?.let { errorDetail = "La app se cerró la vez pasada:\n$it" } }
 
     fun execute(cmd: Command) {
         when (cmd) {
@@ -789,6 +812,39 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
             }
         }
 
+        // Detalle de un error (para mandármelo y arreglarlo)
+        errorDetail?.let { det ->
+            Column(
+                Modifier
+                    .align(Alignment.Center)
+                    .widthIn(max = 520.dp)
+                    .padding(24.dp)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(Color(0xFA1B1D22))
+                    .border(1.dp, Color(0x55F28B82), RoundedCornerShape(22.dp))
+                    .padding(18.dp)
+            ) {
+                Text("Ups, algo falló", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(4.dp))
+                Text("Tómale foto a esto y mándamelo para arreglarlo:", color = JoyColors.TextDim, fontSize = 13.sp)
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    det, color = Color(0xFFF6AEA9), fontSize = 11.sp, lineHeight = 14.sp,
+                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                    modifier = Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState())
+                )
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SettingsButton("Copiar", Icons.Rounded.ContentCopy, primary = false) {
+                        val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                        cm.setPrimaryClip(android.content.ClipData.newPlainText("Error Joy Launcher", det))
+                        android.widget.Toast.makeText(context, "Copiado", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                    SettingsButton("Cerrar", Icons.Rounded.Close, primary = true) { errorDetail = null }
+                }
+            }
+        }
+
         // Lugares cercanos que encontró la IA
         AnimatedVisibility(
             visible = nearbyPlaces != null,
@@ -986,17 +1042,44 @@ private fun MapPanel(
             moving && l.hasBearing() -> l.bearing
             else -> cameraState.position.bearing
         }
+        // No mover la cámara por cambios mínimos (ahorra trabajo a la pantalla)
+        val cur = cameraState.position
+        val dLat = kotlin.math.abs(cur.target.latitude - l.latitude)
+        val dLng = kotlin.math.abs(cur.target.longitude - l.longitude)
+        val dBear = kotlin.math.abs(((cur.bearing - bearing + 540f) % 360f) - 180f)
+        if (dLat < 0.000015 && dLng < 0.000015 && dBear < 4f && cur.tilt == (if (is3D) 60f else 0f)) return@LaunchedEffect
         val target = CameraPosition.Builder()
             .target(LatLng(l.latitude, l.longitude))
             .zoom(if (is3D) 17.5f else 16f)
             .tilt(if (is3D) 60f else 0f)
             .bearing(bearing)
             .build()
-        runCatching { cameraState.animate(CameraUpdateFactory.newCameraPosition(target), 900) }
+        runCatching { cameraState.animate(CameraUpdateFactory.newCameraPosition(target), 800) }
     }
 
     val ctx = LocalContext.current
     val style = remember { MapStyleOptions(DARK_MAP_STYLE) }
+    val mapProps = remember(style) {
+        MapProperties(
+            isTrafficEnabled = true,
+            isMyLocationEnabled = false,
+            mapStyleOptions = style,
+            // Los edificios 3D son lo más pesado para la pantalla del carro; la vista sigue inclinada en 3D
+            isBuildingEnabled = false,
+            minZoomPreference = 3f,
+            maxZoomPreference = 19f,
+        )
+    }
+    val mapUi = remember {
+        MapUiSettings(
+            zoomControlsEnabled = false,
+            myLocationButtonEnabled = false,
+            mapToolbarEnabled = false,
+            compassEnabled = false,
+            tiltGesturesEnabled = true,
+            indoorLevelPickerEnabled = false,
+        )
+    }
     val markerState = remember { MarkerState(bogota) }
     LaunchedEffect(location) {
         location?.let { markerState.position = LatLng(it.latitude, it.longitude) }
@@ -1005,19 +1088,9 @@ private fun MapPanel(
     GoogleMap(
         modifier = Modifier.fillMaxSize(),
         cameraPositionState = cameraState,
-        properties = MapProperties(
-            isTrafficEnabled = true,
-            isMyLocationEnabled = false,
-            mapStyleOptions = style,
-            isBuildingEnabled = true,
-        ),
-        uiSettings = MapUiSettings(
-            zoomControlsEnabled = false,
-            myLocationButtonEnabled = false,
-            mapToolbarEnabled = false,
-            compassEnabled = false,
-            tiltGesturesEnabled = true,
-        ),
+        // Se crean una sola vez (antes se rehacían cada segundo y ponían lento el mapa)
+        properties = mapProps,
+        uiSettings = mapUi,
     ) {
         route?.let { r ->
             val from = progress?.segIndex ?: 0
