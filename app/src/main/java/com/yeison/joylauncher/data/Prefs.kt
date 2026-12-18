@@ -39,6 +39,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("offline_commands", false)
         set(v) = sp.edit().putBoolean("offline_commands", v).apply()
 
+    /** Zoom del mapa en 3D que escogiste con los dedos. */
+    var mapZoom: Float
+        get() = sp.getFloat("map_zoom", 18.6f)
+        set(v) = sp.edit().putFloat("map_zoom", v).apply()
+
     var voiceName: String?
         get() = sp.getString("voice_name", null)
         set(v) = sp.edit().putString("voice_name", v).apply()

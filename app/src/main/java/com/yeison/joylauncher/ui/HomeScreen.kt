@@ -1092,9 +1092,21 @@ private fun MapPanel(
         position = CameraPosition.Builder().target(bogota).zoom(16f).tilt(60f).build()
     }
 
+    val ctxForZoom = LocalContext.current
+    val zoomPrefs = remember { Prefs(ctxForZoom) }
+    var baseZoom by remember { mutableStateOf(zoomPrefs.mapZoom) }
+    var gestureActive by remember { mutableStateOf(false) }
     LaunchedEffect(cameraState.isMoving) {
         if (cameraState.isMoving && cameraState.cameraMoveStartedReason == CameraMoveStartedReason.GESTURE) {
+            gestureActive = true
             onUserMoved()
+        } else if (!cameraState.isMoving && gestureActive) {
+            gestureActive = false
+            // Si acercaste o alejaste con los dedos, se recuerda ese zoom
+            if (is3D) {
+                val z = cameraState.position.zoom.coerceIn(15.5f, 20f)
+                if (kotlin.math.abs(z - baseZoom) > 0.2f) { baseZoom = z; zoomPrefs.mapZoom = z }
+            }
         }
     }
 
@@ -1111,14 +1123,22 @@ private fun MapPanel(
         }
         // El carro: en la ruta (pegado a la vía) o donde dice el GPS
         val car = progress?.snapped ?: LatLng(l.latitude, l.longitude)
+        // Zoom automático: cerca en ciudad, un poco más lejos en carretera para ver lo que viene
+        val kmh = if (l.hasSpeed()) l.speed * 3.6f else 0f
+        val zoom = if (!is3D) 16f else baseZoom - when {
+            kmh > 90 -> 1.1f
+            kmh > 60 -> 0.6f
+            kmh > 40 -> 0.25f
+            else -> 0f
+        }
         // La cámara mira un poco ADELANTE del carro: así el carro queda abajo y ves el camino
-        val ahead = if (is3D) 70.0 else 0.0
+        val ahead = if (is3D) 70.0 * Math.pow(2.0, (17.6 - zoom).toDouble()) else 0.0
         val rad = Math.toRadians(bearing.toDouble())
         val dLat = ahead * kotlin.math.cos(rad) / 111_320.0
         val dLng = ahead * kotlin.math.sin(rad) / (111_320.0 * kotlin.math.cos(Math.toRadians(car.latitude)))
         val target = CameraPosition.Builder()
             .target(LatLng(car.latitude + dLat, car.longitude + dLng))
-            .zoom(if (is3D) 17.6f else 16f)
+            .zoom(zoom)
             .tilt(if (is3D) 67.5f else 0f)
             .bearing(bearing)
             .build()
