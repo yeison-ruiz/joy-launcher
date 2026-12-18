@@ -103,6 +103,11 @@ import com.yeison.joylauncher.data.MicTest
 import com.yeison.joylauncher.data.WakeWord
 import com.yeison.joylauncher.data.Actions
 import com.yeison.joylauncher.data.Prefs
+import com.yeison.joylauncher.data.Messages
+import com.yeison.joylauncher.data.Favorites
+import com.yeison.joylauncher.data.SpeedLimit
+import com.yeison.joylauncher.data.OfflineMaps
+import com.yeison.joylauncher.data.Updater
 import com.yeison.joylauncher.data.Listener
 import com.yeison.joylauncher.data.Command
 import com.yeison.joylauncher.data.CommandParser
@@ -330,6 +335,12 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
     var listening by remember { mutableStateOf(false) }
     var heard by remember { mutableStateOf("") }
     var assistantMsg by remember { mutableStateOf<String?>(null) }
+    // Mensajes (WhatsApp/Telegram): tarjeta en pantalla y respuesta por voz
+    var msgCard by remember { mutableStateOf<Messages.Msg?>(null) }
+    var pendingReply by remember { mutableStateOf<Messages.Msg?>(null) }
+    var askReplyTick by remember { mutableStateOf(0) }
+    // Límite de velocidad de la calle actual
+    var speedLimit by remember { mutableStateOf<Int?>(null) }
 
     fun reply(es: String) {
         val en = CommandParser.english
@@ -423,6 +434,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
         when (cmd) {
             is Command.Nearby -> scope.launch { findNearby(cmd.what) }
             is Command.Navigate -> scope.launch {
+                Favorites.kindOf(cmd.query)?.let { k -> execute(Command.GoFavorite(k)); return@launch }
                 // "llévame a un hotel" es un tipo de lugar: se busca cerca de ti
                 CommandParser.genericPlace(cmd.query)?.let { findNearby(it); return@launch }
                 assistantMsg = "Buscando “${cmd.query}”…"
@@ -548,6 +560,67 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                 else reply("No encontré la app ${cmd.name}")
             }
             Command.Home -> { follow = true; reply("Listo") }
+            is Command.GoFavorite -> {
+                val p = Favorites.get(context, cmd.kind)
+                val nombre = if (cmd.kind == Favorites.Kind.HOME) "tu casa" else "tu trabajo"
+                if (p == null) reply("Todavía no tengo guardado $nombre. Cuando estés allá di: Oye Joy, guarda aquí como ${cmd.kind.label.lowercase()}")
+                else { goTo(p, say = false); reply(if (cmd.kind == Favorites.Kind.HOME) "Vamos para la casa" else "Vamos para el trabajo") }
+            }
+            is Command.SaveFavorite -> {
+                val d = destination
+                val l = loc
+                val nombre = if (cmd.kind == Favorites.Kind.HOME) "tu casa" else "tu trabajo"
+                when {
+                    cmd.useDestination && d != null -> {
+                        Favorites.save(context, cmd.kind, d.latLng, d.address.ifBlank { d.name })
+                        reply("Listo, guardé ${d.name} como $nombre")
+                    }
+                    l != null -> {
+                        Favorites.save(context, cmd.kind, LatLng(l.latitude, l.longitude), street ?: "")
+                        reply("Listo, guardé este lugar como $nombre" + (street?.let { ", en $it" } ?: ""))
+                    }
+                    else -> reply("Todavía no tengo tu ubicación, espera que el GPS la encuentre")
+                }
+            }
+            Command.ReadMessage -> {
+                val m = Messages.last
+                if (m == null) reply("No tienes mensajes nuevos")
+                else { msgCard = m; reply("${m.sender} dice: ${m.text}") }
+            }
+            is Command.ReplyMessage -> {
+                val m = pendingReply ?: Messages.last
+                when {
+                    m == null -> reply("No tengo ningún mensaje para responder")
+                    m.reply == null -> reply("Ese mensaje no se puede responder desde aquí")
+                    cmd.text.isNullOrBlank() -> {
+                        pendingReply = m
+                        reply("¿Qué le respondo a ${m.sender}?")
+                        askReplyTick++
+                    }
+                    else -> {
+                        pendingReply = null
+                        if (Messages.reply(context, m, cmd.text)) { msgCard = null; reply("Listo, le respondí a ${m.sender}") }
+                        else reply("No pude enviar la respuesta")
+                    }
+                }
+            }
+            is Command.DownloadMap -> {
+                val r = route
+                val l = loc
+                when {
+                    !useMapbox -> reply("Los mapas sin internet funcionan con el mapa de Mapbox")
+                    cmd.route && r != null -> { OfflineMaps.downloadRoute(context, r.points); reply("Descargando el mapa de tu ruta. Te aviso cuando termine") }
+                    cmd.route -> reply("Primero pon una ruta y luego dime: descarga el mapa de la ruta")
+                    l != null -> { OfflineMaps.downloadArea(context, LatLng(l.latitude, l.longitude)); reply("Descargando el mapa de tu zona. Te aviso cuando termine") }
+                    else -> reply("Todavía no tengo tu ubicación")
+                }
+            }
+            Command.CheckUpdate -> scope.launch {
+                assistantMsg = "Buscando actualización…"
+                Updater.check(context, force = true)
+                val st = Updater.state.value
+                reply(if (st.available != null) "Hay una versión nueva, la ${st.available.tag}. Toca Actualizar" else st.error ?: "Ya tienes la última versión")
+            }
             Command.NextVoice -> { assistantMsg = voice.nextVoice() }
             // Sin voz: si se activó por error (un video, otra persona) no se pone a hablar
             is Command.Unknown -> { assistantMsg = "No te entendí"; scope.launch { delay(3000); if (assistantMsg == "No te entendí") assistantMsg = null } }
@@ -596,6 +669,14 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
 
     /** Qué hacer con lo que dijiste (venga de Google o del reconocedor propio). */
     fun handleSpoken(text: String) {
+        pendingReply?.let { m ->
+            pendingReply = null
+            val t = text.trim()
+            if (Regex("(?i)^(nada|cancela|cancelar|olvidalo|olvídalo|no)$").matches(t)) { reply("Listo, no respondo"); return }
+            heard = t
+            if (Messages.reply(context, m, t)) { msgCard = null; reply("Listo, le respondí a ${m.sender}") } else reply("No pude enviar la respuesta")
+            return
+        }
         val cmd = CommandParser.parse(text)
         heard = text
         val pick = nearbyPlaces?.let { list -> ordinalPick(text)?.let { i -> list.getOrNull(i) } }
@@ -647,6 +728,62 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
             }
         )
     }
+
+    // "¿Qué le respondo?": después de la pregunta, escucha la respuesta
+    LaunchedEffect(askReplyTick) {
+        if (askReplyTick > 0) { delay(2200); if (pendingReply != null && !listening) startListening() }
+    }
+    // Mensajes que llegan: tarjeta + lectura en voz alta
+    LaunchedEffect(Unit) {
+        Messages.incoming.collect { m ->
+            if (!prefs.readMessages) return@collect
+            msgCard = m
+            if (!listening) {
+                MusicDuck.duck(context, 7000)
+                voice.say("Mensaje de ${m.sender}. ${m.text}", always = true)
+            }
+        }
+    }
+    LaunchedEffect(msgCard) { val m = msgCard ?: return@LaunchedEffect; delay(20_000); if (msgCard == m) msgCard = null }
+    // Límite de velocidad de la calle (OpenStreetMap)
+    LaunchedEffect(Unit) {
+        while (true) {
+            val l = location.location.value
+            speedLimit = if (l != null) runCatching {
+                SpeedLimit.at(l.latitude, l.longitude, if (l.hasBearing() && location.speedKmh.value > 8) l.bearing else null)
+            }.getOrNull() else null
+            delay(3000)
+        }
+    }
+    // Aviso cuando vas pasado del límite más de 3 segundos (una vez por vez que te pases)
+    LaunchedEffect(Unit) {
+        var overSecs = 0
+        var warned = false
+        while (true) {
+            delay(1000)
+            val lim = speedLimit
+            val sp = location.speedKmh.value
+            if (lim == null || sp <= lim) { overSecs = 0; warned = false; continue }
+            if (sp > lim + 5) overSecs++ else overSecs = 0
+            if (overSecs >= 3 && !warned && prefs.speedAlert && !listening) {
+                warned = true
+                runCatching { ToneGenerator(AudioManager.STREAM_MUSIC, 80).startTone(ToneGenerator.TONE_PROP_BEEP2, 250) }
+                delay(300)
+                voice.say("Ojo, el límite es $lim", always = true)
+            }
+        }
+    }
+    // Actualizaciones: revisa al abrir y cada 3 horas
+    LaunchedEffect(Unit) {
+        delay(10_000)
+        while (true) { runCatching { Updater.check(context) }; delay(3 * 3600_000L) }
+    }
+    // Avisa cuando termina la descarga de mapas sin internet
+    val offlineState by OfflineMaps.state.collectAsState()
+    LaunchedEffect(offlineState.busy) {
+        if (!offlineState.busy && offlineState.text.startsWith("Listo")) reply(offlineState.text.substringBefore(" ("))
+    }
+    val updateState by Updater.state.collectAsState()
 
 
     // ---- "Oye Joy" sin tocar la pantalla ----
@@ -820,8 +957,38 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                     }
                 }
 
+                // Mensajes que llegan y aviso de versión nueva
+                Column(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 190.dp, end = 14.dp)
+                        .width(340.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    AnimatedVisibility(visible = msgCard != null, enter = fadeIn(), exit = fadeOut()) {
+                        msgCard?.let { m ->
+                            MessageCard(
+                                m = m,
+                                onReply = { msgCard = null; execute(Command.ReplyMessage(null)) },
+                                onClose = { msgCard = null }
+                            )
+                        }
+                    }
+                    val up = updateState
+                    if (up.available != null || up.downloading) {
+                        UpdateCard(
+                            tag = up.available?.tag ?: "",
+                            downloading = up.downloading,
+                            percent = up.percent,
+                            error = up.error,
+                            onUpdate = { scope.launch { Updater.install(context) } }
+                        )
+                    }
+                }
+
                 SpeedWeather(
                     speed = speed,
+                    limit = speedLimit,
                     weather = weather,
                     modifier = Modifier
                         .align(Alignment.BottomStart)
@@ -1080,6 +1247,14 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                 wakeOn = wakeOn,
                 onToggleWake = { wakeOn = !wakeOn; prefs.wakeOn = wakeOn },
                 onClose = { showSettings = false },
+                extras = {
+                    ExtrasSettings(
+                        here = loc?.let { LatLng(it.latitude, it.longitude) },
+                        streetName = street,
+                        routePoints = route?.points,
+                        useMapbox = useMapbox,
+                    )
+                },
             )
         }
         AnimatedVisibility(visible = showSearch, enter = fadeIn(), exit = fadeOut()) {
@@ -1736,9 +1911,86 @@ private fun SongRow(n: Int?, title: String, subtitle: String, image: String?, pl
 // ============================== VELOCIDAD / CLIMA / GEMINI ==============================
 
 @Composable
-private fun SpeedWeather(speed: Int, weather: Weather?, modifier: Modifier) {
+private fun MessageCard(m: Messages.Msg, onReply: () -> Unit, onClose: () -> Unit) {
+    val shape = RoundedCornerShape(22.dp)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(Brush.verticalGradient(listOf(Color(0xF51B2232), Color(0xF50B0F17))))
+            .border(1.dp, Brush.verticalGradient(listOf(Color(0x40FFFFFF), Color(0x0AFFFFFF))), shape)
+            .padding(16.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(36.dp).clip(CircleShape).background(Color(0xFF25D366)),
+                contentAlignment = Alignment.Center
+            ) { Icon(Icons.Rounded.Chat, null, tint = Color.White, modifier = Modifier.size(20.dp)) }
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(m.sender, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(m.app, color = Color(0xFF8C96A6), fontSize = 12.sp)
+            }
+            Icon(
+                Icons.Rounded.Close, "Cerrar", tint = Color(0xFF8C96A6),
+                modifier = Modifier.size(32.dp).clip(CircleShape).clickable(onClick = onClose).padding(6.dp)
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(m.text, color = Color(0xFFE4E9F0), fontSize = 15.sp, maxLines = 3, overflow = TextOverflow.Ellipsis, lineHeight = 20.sp)
+        if (m.reply != null) {
+            Spacer(Modifier.height(12.dp))
+            Row(
+                Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(Color(0x2625D366))
+                    .clickable(onClick = onReply)
+                    .padding(horizontal = 16.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Rounded.Mic, null, tint = Color(0xFF5BE394), modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Responder por voz", color = Color(0xFF5BE394), fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun UpdateCard(tag: String, downloading: Boolean, percent: Int, error: String?, onUpdate: () -> Unit) {
+    val shape = RoundedCornerShape(22.dp)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(Color(0xF5141820))
+            .border(1.dp, Color(0x1FFFFFFF), shape)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(Icons.Rounded.SystemUpdate, null, tint = Color(0xFF7CB7FF), modifier = Modifier.size(24.dp))
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(if (downloading) "Descargando $percent%" else "Versión nueva $tag", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Text(error ?: "Se instala encima, sin perder nada", color = Color(0xFF8C96A6), fontSize = 12.sp, maxLines = 2)
+        }
+        if (!downloading) {
+            Spacer(Modifier.width(8.dp))
+            Text(
+                "Actualizar", color = Color(0xFF0B0F17), fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0xFF7CB7FF)).clickable(onClick = onUpdate)
+                    .padding(horizontal = 14.dp, vertical = 8.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun SpeedWeather(speed: Int, limit: Int?, weather: Weather?, modifier: Modifier) {
+    val over = limit != null && speed > limit + 5
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom) {
         // Velocímetro con anillo
+        Box {
         Box(
             Modifier
                 .size(80.dp)
@@ -1752,14 +2004,31 @@ private fun SpeedWeather(speed: Int, weather: Weather?, modifier: Modifier) {
                 val stroke = androidx.compose.ui.graphics.drawscope.Stroke(width = 5.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
                 drawArc(Color(0x26FFFFFF), startAngle = 135f, sweepAngle = 270f, useCenter = false, style = stroke)
                 if (frac > 0f) drawArc(
-                    Brush.sweepGradient(listOf(Color(0xFF5B9BFF), Color(0xFF81C995), Color(0xFF5B9BFF))),
+                    if (over) Brush.sweepGradient(listOf(Color(0xFFFF5A5F), Color(0xFFFF8A65), Color(0xFFFF5A5F)))
+                    else Brush.sweepGradient(listOf(Color(0xFF5B9BFF), Color(0xFF81C995), Color(0xFF5B9BFF))),
                     startAngle = 135f, sweepAngle = 270f * frac, useCenter = false, style = stroke
                 )
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("$speed", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold, lineHeight = 24.sp)
+                Text("$speed", color = if (over) Color(0xFFFF6B6B) else Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold, lineHeight = 24.sp)
                 Text("km/h", color = JoyColors.TextDim, fontSize = 10.sp, lineHeight = 11.sp)
             }
+        }
+        // Señal de límite de velocidad (como las de la calle)
+        if (limit != null) {
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .offset(x = 10.dp, y = (-10).dp)
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(Color.White)
+                    .border(4.dp, Color(0xFFE53935), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("$limit", color = Color(0xFF111111), fontSize = if (limit >= 100) 12.sp else 14.sp, fontWeight = FontWeight.Black)
+            }
+        }
         }
         // Clima
         if (weather != null) {
@@ -2517,6 +2786,7 @@ private fun SettingsPanel(
     wakeOn: Boolean,
     onToggleWake: () -> Unit,
     onClose: () -> Unit,
+    extras: @Composable () -> Unit = {},
 ) {
     Box(
         Modifier
@@ -2618,6 +2888,7 @@ private fun SettingsPanel(
                 if (gpsStatus.contains("APROXIMADA") || gpsStatus.startsWith("No"))
                     SettingsButton("Arreglar permiso de ubicación", Icons.Rounded.MyLocation, primary = true, onClick = onGpsFix)
             }
+            extras()
             // Diagnóstico
             Column(
                 Modifier
@@ -2638,6 +2909,95 @@ private fun SettingsPanel(
                 Text("Carro 3D: modelo “Car Concept” de Khronos glTF Sample Assets (CC BY 4.0). Mapa © Mapbox © OpenStreetMap", color = JoyColors.TextDim, fontSize = 11.sp)
             }
         }
+    }
+}
+
+/** Casa/Trabajo, mensajes, velocidad, mapas sin internet, actualizaciones y arranque. */
+@Composable
+private fun ExtrasSettings(here: LatLng?, streetName: String?, routePoints: List<LatLng>?, useMapbox: Boolean) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val prefs = remember { Prefs(ctx) }
+    var tick by remember { mutableStateOf(0) }
+    val home = remember(tick) { Favorites.get(ctx, Favorites.Kind.HOME) }
+    val work = remember(tick) { Favorites.get(ctx, Favorites.Kind.WORK) }
+    var readMsgs by remember { mutableStateOf(prefs.readMessages) }
+    var speedAlert by remember { mutableStateOf(prefs.speedAlert) }
+    val offline by OfflineMaps.state.collectAsState()
+    val upd by Updater.state.collectAsState()
+    fun toast(t: String) = android.widget.Toast.makeText(ctx, t, android.widget.Toast.LENGTH_SHORT).show()
+    @Composable
+    fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color(0xFF202226)).padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp), content = {
+                Text(title, color = JoyColors.TextDim, fontSize = 13.sp)
+                content()
+            }
+        )
+    }
+
+    Section("Lugares favoritos") {
+        Text("Casa: " + (home?.address?.ifBlank { "guardada" } ?: "sin guardar"), color = JoyColors.Text, fontSize = 14.sp)
+        Text("Trabajo: " + (work?.address?.ifBlank { "guardado" } ?: "sin guardar"), color = JoyColors.Text, fontSize = 14.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SettingsButton("Aquí es mi casa", Icons.Rounded.Home, primary = true) {
+                if (here == null) toast("Todavía no tengo tu ubicación")
+                else { Favorites.save(ctx, Favorites.Kind.HOME, here, streetName ?: ""); tick++; toast("Casa guardada") }
+            }
+            SettingsButton("Aquí es mi trabajo", Icons.Rounded.Work, primary = false) {
+                if (here == null) toast("Todavía no tengo tu ubicación")
+                else { Favorites.save(ctx, Favorites.Kind.WORK, here, streetName ?: ""); tick++; toast("Trabajo guardado") }
+            }
+        }
+        Text("Después solo di: “Oye Joy, llévame a la casa”. También: “guarda el destino como trabajo”.", color = JoyColors.TextDim, fontSize = 12.sp)
+    }
+
+    Section("Mensajes y avisos") {
+        SettingsButton(if (readMsgs) "Leer mensajes de WhatsApp: sí" else "Leer mensajes de WhatsApp: no", Icons.Rounded.Chat, primary = readMsgs) {
+            readMsgs = !readMsgs; prefs.readMessages = readMsgs
+        }
+        Text("Lee en voz alta lo que te llega por WhatsApp y Telegram. Para responder di: “Oye Joy, respóndele que voy en camino”. Usa el mismo “Acceso a notificaciones” de la música.", color = JoyColors.TextDim, fontSize = 12.sp)
+        SettingsButton(if (speedAlert) "Aviso de límite de velocidad: sí" else "Aviso de límite de velocidad: no", Icons.Rounded.Speed, primary = speedAlert) {
+            speedAlert = !speedAlert; prefs.speedAlert = speedAlert
+        }
+        Text("El límite sale junto al velocímetro cuando la calle lo tiene registrado (OpenStreetMap).", color = JoyColors.TextDim, fontSize = 12.sp)
+    }
+
+    if (useMapbox) Section("Mapa sin internet") {
+        if (offline.text.isNotBlank()) Text(offline.text, color = Color(0xFF81C995), fontSize = 14.sp)
+        if (offline.busy) {
+            androidx.compose.material3.LinearProgressIndicator(
+                progress = { offline.percent / 100f }, modifier = Modifier.fillMaxWidth(), color = Color(0xFF2EE08A), trackColor = Color(0x22FFFFFF)
+            )
+            SettingsButton("Detener descarga", Icons.Rounded.Close, primary = false) { OfflineMaps.stop() }
+        } else {
+            SettingsButton("Descargar mi zona (12 km)", Icons.Rounded.Download, primary = true) {
+                if (here == null) toast("Todavía no tengo tu ubicación") else OfflineMaps.downloadArea(ctx, here)
+            }
+            if (routePoints != null) SettingsButton("Descargar la ruta actual", Icons.Rounded.Route, primary = false) {
+                OfflineMaps.downloadRoute(ctx, routePoints)
+            }
+            SettingsButton("Borrar mapas descargados", Icons.Rounded.Delete, primary = false) { OfflineMaps.clearAll() }
+        }
+        Text("Descárgalo en WiFi antes de un viaje. Sin señal verás el mapa y tu carro; buscar y calcular rutas sí necesita internet.", color = JoyColors.TextDim, fontSize = 12.sp)
+    }
+
+    Section("App") {
+        Text("Versión ${BuildConfig.VERSION_NAME}", color = JoyColors.Text, fontSize = 14.sp)
+        upd.error?.let { Text(it, color = Color(0xFF81C995), fontSize = 13.sp) }
+        if (upd.available != null) {
+            SettingsButton(if (upd.downloading) "Descargando ${upd.percent}%" else "Actualizar a ${upd.available!!.tag}", Icons.Rounded.SystemUpdate, primary = true) {
+                if (!upd.downloading) scope.launch { Updater.install(ctx) }
+            }
+        } else SettingsButton("Buscar actualización", Icons.Rounded.SystemUpdate, primary = false) {
+            scope.launch { Updater.check(ctx, force = true) }
+        }
+        SettingsButton("Abrir siempre al prender el carro", Icons.Rounded.PowerSettingsNew, primary = false) {
+            runCatching { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_HOME_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                .onFailure { toast("Busca en Ajustes → Apps → Apps predeterminadas → App de inicio") }
+        }
+        Text("Escoge “Joy Launcher” como app de inicio: así abre sola al prender la pantalla y con el botón de inicio.", color = JoyColors.TextDim, fontSize = 12.sp)
     }
 }
 

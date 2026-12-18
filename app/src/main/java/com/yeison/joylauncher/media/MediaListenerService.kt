@@ -1,9 +1,16 @@
 package com.yeison.joylauncher.media
 
 import android.service.notification.NotificationListenerService
+import android.service.notification.StatusBarNotification
+import com.yeison.joylauncher.data.Messages
 
 /**
- * Servicio vacío: Android solo deja leer las sesiones de música de otras apps
- * (Spotify, YouTube Music...) si la app tiene "Acceso a notificaciones".
+ * Con "Acceso a notificaciones" Android deja leer la música de otras apps (Spotify, YouTube Music…)
+ * y los mensajes que llegan (WhatsApp, Telegram) para leerlos en voz alta.
  */
-class MediaListenerService : NotificationListenerService()
+class MediaListenerService : NotificationListenerService() {
+    override fun onNotificationPosted(sbn: StatusBarNotification?) {
+        sbn ?: return
+        runCatching { Messages.onPosted(sbn) }
+    }
+}

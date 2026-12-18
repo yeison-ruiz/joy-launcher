@@ -24,6 +24,15 @@ sealed class Command {
     data class OpenApp(val name: String) : Command()
     object Home : Command()
     object NextVoice : Command()
+    /** "Llévame a casa" / "al trabajo". */
+    data class GoFavorite(val kind: Favorites.Kind) : Command()
+    /** "Guarda aquí como casa" (o el destino, si lo dices). */
+    data class SaveFavorite(val kind: Favorites.Kind, val useDestination: Boolean) : Command()
+    /** "Respóndele que voy en camino" (sin texto: te pregunta qué responder). */
+    data class ReplyMessage(val text: String?) : Command()
+    object ReadMessage : Command()
+    data class DownloadMap(val route: Boolean) : Command()
+    object CheckUpdate : Command()
     data class Unknown(val text: String) : Command()
 }
 
@@ -50,7 +59,13 @@ object CommandParser {
     private val enPlayRx = Regex("^(?:please )?(?:play|put on|i want to listen to|listen to) (?:some |the song |music by |songs by |music from |something by |a song by )?(.+?)(?: on spotify)?$")
     private val enOpenRx = Regex("^(?:please )?(?:open|launch|start) (?:the )?(?:app )?(.+)$")
 
+    private val enFavRx = Regex("^(?:please )?(?:take me|go|drive|navigate|get me|lets go|let's go)(?: to)? (?:my )?(home|work|the office|office)$")
+    private val enReplyRx = Regex("^(?:reply|answer|respond|tell (?:him|her|them))(?: to (?:him|her|them|that))?(?: that)?(?: (.+))?$")
+
     private fun parseEnglish(t: String): Command? = when {
+        enFavRx.matches(t) -> Favorites.kindOf(enFavRx.find(t)!!.groupValues[1].removePrefix("the "))?.let { Command.GoFavorite(it) }
+        enReplyRx.matches(t) -> Command.ReplyMessage(enReplyRx.find(t)!!.groupValues[1].ifBlank { null })
+        Regex("^(read|read me|repeat) (the |that |my last )?(message|text|whatsapp)").containsMatchIn(t) -> Command.ReadMessage
         Regex("(cancel|stop|end|exit) (the )?(route|navigation|trip|directions)").containsMatchIn(t) -> Command.CancelRoute
         Regex("(how long|how much longer|how far|when (will|do) i (arrive|get there)|what time (will|do) i (arrive|get there)|eta)").containsMatchIn(t) -> Command.HowLong
         Regex("^(next|next song|next track|skip|skip song|skip this|skip it)$").containsMatchIn(t) -> Command.Next
@@ -106,7 +121,21 @@ object CommandParser {
         return what.takeIf { it.length >= 3 }
     }
 
+    private val favGoRx = Regex("^(?:por favor )?(?:llevame|lleveme|me llevas|vamos|vamonos|ir|quiero ir|necesito ir|navega|ruta|como llego|guiame|volvamos|regresemos|devuelveme|arranquemos|pongame ruta|ponme ruta)(?: (?:a|al|a la|para|para la|pa|pa la|hacia|hasta|hasta la|hasta el))? (?:la |mi |el )?(casa|trabajo|oficina|chamba)$")
+    private val favSaveRx = Regex("^(?:guarda|guardar|guardame|graba|grabar|marca|marcar|registra|pon|ponle|deja)\\b.*\\bcomo (?:mi |la |el )?(casa|trabajo|oficina)$")
+    private val favHereRx = Regex("^(?:aqui|aca|esta|este lugar|esta direccion) es (?:mi |la |el )?(casa|trabajo|oficina)$")
+    private val replyRx = Regex("^(?:respondele|responde|responder|respondale|contestale|contesta|contestar|contestele|dile|digale|escribele|mandale)(?: a (?:mi |la |el )?[a-z]+)?(?: que| esto)?(?: (.+))?$")
+    private val readMsgRx = Regex("^(?:lee|leeme|leer|repite|repiteme|que dice|que dijo)(?: me)? (?:el |ese |mi |el ultimo |ultimo )?(?:mensaje|whatsapp|chat)")
+
     private fun parseSpanish(t: String, raw: String): Command {
+        favGoRx.find(t)?.let { m -> Favorites.kindOf(m.groupValues[1])?.let { return Command.GoFavorite(it) } }
+        favSaveRx.find(t)?.let { m -> Favorites.kindOf(m.groupValues[1])?.let { return Command.SaveFavorite(it, t.contains("destino")) } }
+        favHereRx.find(t)?.let { m -> Favorites.kindOf(m.groupValues[1])?.let { return Command.SaveFavorite(it, false) } }
+        if (readMsgRx.containsMatchIn(t)) return Command.ReadMessage
+        replyRx.find(t)?.let { m -> return Command.ReplyMessage(m.groupValues[1].ifBlank { null }) }
+        if (Regex("^(?:descarga|descargar|descargame|baja|bajar|guarda|guardar) (?:el |los )?mapas? (?:de |para )?(?:la |mi |esta )?ruta").containsMatchIn(t)) return Command.DownloadMap(true)
+        if (Regex("^(?:descarga|descargar|descargame|baja|bajar|guarda|guardar) (?:el |los )?mapas?( |$)").containsMatchIn(t)) return Command.DownloadMap(false)
+        if (Regex("^(?:actualiza|actualizar|busca|buscar|hay) (?:la )?(?:app|aplicacion|actualizacion|actualizaciones|version nueva)").containsMatchIn(t)) return Command.CheckUpdate
         nearbyWhat(t)?.let { if (!t.startsWith("pon") && !t.startsWith("reproduce")) return Command.Nearby(it) }
         return when {
             t.isBlank() -> Command.Unknown(raw)

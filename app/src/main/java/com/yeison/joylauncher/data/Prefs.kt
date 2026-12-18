@@ -69,6 +69,30 @@ class Prefs(context: Context) {
         get() = sp.getFloat("car_scale", 18f)
         set(v) = sp.edit().putFloat("car_scale", v).apply()
 
+    /** Lugares favoritos: "lat,lng|dirección" o null. */
+    var favHome: String?
+        get() = sp.getString("fav_home", null)
+        set(v) = sp.edit().putString("fav_home", v).apply()
+
+    var favWork: String?
+        get() = sp.getString("fav_work", null)
+        set(v) = sp.edit().putString("fav_work", v).apply()
+
+    /** Aviso cuando vas por encima del límite de velocidad. */
+    var speedAlert: Boolean
+        get() = sp.getBoolean("speed_alert", true)
+        set(v) = sp.edit().putBoolean("speed_alert", v).apply()
+
+    /** Leer en voz alta los mensajes de WhatsApp/Telegram que lleguen. */
+    var readMessages: Boolean
+        get() = sp.getBoolean("read_messages", true)
+        set(v) = sp.edit().putBoolean("read_messages", v).apply()
+
+    /** Última vez que se buscó actualización (ms). */
+    var lastUpdateCheck: Long
+        get() = sp.getLong("last_update_check", 0L)
+        set(v) = sp.edit().putLong("last_update_check", v).apply()
+
     var voiceName: String?
         get() = sp.getString("voice_name", null)
         set(v) = sp.edit().putString("voice_name", v).apply()
