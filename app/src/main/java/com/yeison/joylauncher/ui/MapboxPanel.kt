@@ -34,7 +34,6 @@ import com.mapbox.maps.extension.style.sources.generated.GeoJsonSource
 import com.mapbox.maps.extension.style.sources.generated.geoJsonSource
 import com.mapbox.maps.extension.style.sources.generated.vectorSource
 import com.mapbox.maps.extension.style.sources.getSourceAs
-import com.mapbox.maps.plugin.LocationPuck3D
 import com.mapbox.maps.plugin.PuckBearing
 import com.mapbox.maps.plugin.animation.MapAnimationOptions
 import com.mapbox.maps.plugin.animation.camera
@@ -101,7 +100,6 @@ fun MapboxPanel(
     var mapView by remember { mutableStateOf<MapView?>(null) }
     var styleReady by remember { mutableStateOf(false) }
     var baseZoom by remember { mutableStateOf(prefs.mapZoom) }
-    val carRot = remember { mutableStateOf(prefs.carRotation) }
     val carScale = remember { mutableStateOf(prefs.carScale) }
 
     AndroidView(
@@ -190,19 +188,19 @@ fun MapboxPanel(
         }
     )
 
-    // Carro 3D como tu ubicación
-    LaunchedEffect(mapView, carRot.value, carScale.value) {
+    // Carro como tu ubicación: imagen renderizada del carro blanco (nítida y liviana en pantallas débiles)
+    LaunchedEffect(mapView, carScale.value) {
         val mv = mapView ?: return@LaunchedEffect
-        val s = carScale.value
+        // carScale 18 = tamaño normal (~84 dp de caja, el carro mide ~72 dp de largo)
+        val density = ctx.resources.displayMetrics.density
+        val scale = (84.0 * density / 384.0) * (carScale.value / 18.0)
         mv.location.updateSettings {
             enabled = true
-            locationPuck = LocationPuck3D(
-                modelUri = "asset://joy_car.glb",
-                modelScale = listOf(s, s, s),
-                modelRotation = listOf(0f, 0f, carRot.value),
-                modelCastShadows = true,
-                modelReceiveShadows = false,
-                modelEmissiveStrength = 0.6f,
+            locationPuck = com.mapbox.maps.plugin.LocationPuck2D(
+                topImage = com.mapbox.maps.ImageHolder.from(com.yeison.joylauncher.R.drawable.car_top),
+                bearingImage = null,
+                shadowImage = null,
+                scaleExpression = Expression.literal(scale).toJson(),
             )
             puckBearingEnabled = true
             puckBearing = PuckBearing.HEADING
@@ -210,7 +208,7 @@ fun MapboxPanel(
     }
     // Ajustes del carro desde la pantalla de Ajustes
     DisposableEffect(Unit) {
-        val l = Prefs.listen(ctx) { carRot.value = prefs.carRotation; carScale.value = prefs.carScale }
+        val l = Prefs.listen(ctx) { carScale.value = prefs.carScale }
         onDispose { Prefs.unlisten(ctx, l) }
     }
 
