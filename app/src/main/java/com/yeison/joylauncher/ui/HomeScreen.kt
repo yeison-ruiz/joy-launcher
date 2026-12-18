@@ -2299,56 +2299,96 @@ private fun TripBar(
     val eta = remainingS?.let {
         SimpleDateFormat("h:mm a", Locale("es", "CO")).format(Date(System.currentTimeMillis() + it * 1000L))
     }
+    val etaTime = remainingS?.let { SimpleDateFormat("h:mm", Locale("es", "CO")).format(Date(System.currentTimeMillis() + it * 1000L)) }
+    val etaAmPm = remainingS?.let { SimpleDateFormat("a", Locale("es", "CO")).format(Date(System.currentTimeMillis() + it * 1000L)) }
+    val done = if (route != null && route.meters > 0 && remainingM != null) (1f - (remainingM / route.meters).toFloat()).coerceIn(0f, 1f) else 0f
+    val shape = RoundedCornerShape(28.dp)
     Column(
         modifier
-            .width(230.dp)
-            .clip(RoundedCornerShape(24.dp))
-            .background(Color(0xF2202226))
-            .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(24.dp))
-            .padding(horizontal = 16.dp, vertical = 14.dp)
+            .width(260.dp)
+            .clip(shape)
+            .background(Brush.verticalGradient(listOf(Color(0xF51D2636), Color(0xF5131820))))
+            .border(1.dp, Brush.verticalGradient(listOf(Color(0x40FFFFFF), Color(0x10FFFFFF))), shape)
+            .padding(horizontal = 18.dp, vertical = 16.dp)
     ) {
+        // Hora de llegada, grande
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(1f), verticalAlignment = Alignment.Bottom) {
-                Text(minutes?.toString() ?: "…", color = Color(0xFF81C995), fontSize = 34.sp, fontWeight = FontWeight.Bold, lineHeight = 36.sp)
-                Spacer(Modifier.width(4.dp))
-                Text("min", color = Color(0xFF81C995), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 5.dp))
+            Column(Modifier.weight(1f)) {
+                Text("LLEGADA", color = Color(0xFF8FA3BF), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.5.sp)
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(etaTime ?: "--:--", color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold, lineHeight = 36.sp)
+                    Spacer(Modifier.width(5.dp))
+                    Text(etaAmPm ?: "", color = Color(0xFF8FA3BF), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 6.dp))
+                }
             }
             Box(
                 Modifier
-                    .size(42.dp)
+                    .size(40.dp)
                     .clip(CircleShape)
-                    .background(if (voiceOn) Brush.linearGradient(listOf(Color(0xFF5B9BFF), Color(0xFF2F6FE0))) else Brush.linearGradient(listOf(JoyColors.Control, JoyColors.Control)))
+                    .background(if (voiceOn) Color(0x334C8DF6) else Color(0x1FFFFFFF))
+                    .border(1.dp, if (voiceOn) Color(0x664C8DF6) else Color(0x22FFFFFF), CircleShape)
                     .combinedClickable(onClick = onVoice, onLongClick = onNextVoice),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     if (voiceOn) Icons.Rounded.VolumeUp else Icons.Rounded.VolumeOff,
-                    if (voiceOn) "Silenciar voz" else "Activar voz", tint = Color.White, modifier = Modifier.size(22.dp)
+                    if (voiceOn) "Silenciar voz" else "Activar voz",
+                    tint = if (voiceOn) Color(0xFF8AB4F8) else Color(0xFF9AA0A6), modifier = Modifier.size(20.dp)
                 )
             }
         }
-        if (remainingM != null && eta != null) {
-            Text(RouteGeometry.formatDistance(remainingM) + "  ·  llegas " + eta, color = JoyColors.TextSoft, fontSize = 13.sp, maxLines = 1)
+        Spacer(Modifier.height(10.dp))
+        // Tiempo y distancia que faltan, en "chips"
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TripChip(Icons.Rounded.Schedule, (minutes?.let { "$it min" } ?: "…"), Color(0xFF6EE7A8))
+            TripChip(Icons.Rounded.Route, (remainingM?.let { RouteGeometry.formatDistance(it) } ?: "…"), Color(0xFF8AB4F8))
         }
-        Spacer(Modifier.height(10.dp))
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0x1FFFFFFF)))
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(12.dp))
+        // Avance del viaje
+        Box(Modifier.fillMaxWidth().height(6.dp).clip(Pill).background(Color(0x1FFFFFFF))) {
+            Box(
+                Modifier
+                    .fillMaxWidth(done.coerceAtLeast(0.03f))
+                    .fillMaxHeight()
+                    .clip(Pill)
+                    .background(Brush.horizontalGradient(listOf(Color(0xFF4C8DF6), Color(0xFF6EE7A8))))
+            )
+        }
+        Spacer(Modifier.height(12.dp))
+        // Destino
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Rounded.Place, null, tint = Color(0xFFF28B82), modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(6.dp))
-            Text(place.name, color = JoyColors.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Box(Modifier.size(32.dp).clip(CircleShape).background(Color(0x33FF4D5E)), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Place, null, tint = Color(0xFFFF6B78), modifier = Modifier.size(18.dp))
+            }
+            Spacer(Modifier.width(10.dp))
+            Text(place.name, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             Spacer(Modifier.width(8.dp))
             Box(
                 Modifier
-                    .size(34.dp)
-                    .clip(CircleShape)
-                    .background(Color(0x33F28B82))
-                    .clickable(onClick = onCancel),
+                    .clip(Pill)
+                    .background(Color(0x2EFF4D5E))
+                    .border(1.dp, Color(0x55FF4D5E), Pill)
+                    .clickable(onClick = onCancel)
+                    .padding(horizontal = 12.dp, vertical = 7.dp),
                 contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Rounded.Close, "Terminar ruta", tint = Color(0xFFF28B82), modifier = Modifier.size(18.dp))
-            }
+            ) { Text("Terminar", color = Color(0xFFFF8A94), fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
         }
+    }
+}
+
+@Composable
+private fun TripChip(icon: ImageVector, text: String, tint: Color) {
+    Row(
+        Modifier
+            .clip(Pill)
+            .background(tint.copy(alpha = 0.14f))
+            .border(1.dp, tint.copy(alpha = 0.28f), Pill)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, null, tint = tint, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(text, color = tint, fontSize = 15.sp, fontWeight = FontWeight.Bold)
     }
 }
 
