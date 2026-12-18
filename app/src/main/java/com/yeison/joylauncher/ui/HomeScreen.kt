@@ -127,6 +127,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
     var showSearch by remember { mutableStateOf(false) }
     var artistPanel by remember { mutableStateOf<Spotify.Panel?>(null) }
     var musicPanelOpen by remember { mutableStateOf(false) }
+    var buildings3D by remember { mutableStateOf(Prefs(context).buildings3D) }
     var errorDetail by remember { mutableStateOf<String?>(null) }
     // IA: lugares cercanos encontrados y respuesta larga para mostrar
     var nearbyPlaces by remember { mutableStateOf<List<Place>?>(null) }
@@ -670,6 +671,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                     .background(JoyColors.MapBg)
             ) {
                 MapPanel(
+                    buildings = buildings3D,
                     hasLocationPermission = hasLocation,
                     location = loc,
                     is3D = is3D,
@@ -958,6 +960,8 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                         else -> Spotify.login(context)
                     }
                 },
+                buildingsLabel = if (buildings3D) "Edificios 3D: encendidos" else "Edificios 3D: apagados (más rápido)",
+                onBuildings = { buildings3D = !buildings3D; Prefs(context).buildings3D = buildings3D },
                 voiceChannelLabel = if (voiceNavCh) "Voz por: canal de navegación" else "Voz por: multimedia",
                 onVoiceChannel = {
                     voiceNavCh = !voiceNavCh
@@ -1027,6 +1031,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
 
 @Composable
 private fun MapPanel(
+    buildings: Boolean,
     hasLocationPermission: Boolean,
     location: android.location.Location?,
     is3D: Boolean,
@@ -1087,13 +1092,13 @@ private fun MapPanel(
 
     val ctx = LocalContext.current
     val style = remember { MapStyleOptions(DARK_MAP_STYLE) }
-    val mapProps = remember(style) {
+    val mapProps = remember(style, buildings) {
         MapProperties(
             isTrafficEnabled = true,
             isMyLocationEnabled = false,
             mapStyleOptions = style,
             // Los edificios 3D son lo más pesado para la pantalla del carro; la vista sigue inclinada en 3D
-            isBuildingEnabled = false,
+            isBuildingEnabled = buildings,
             minZoomPreference = 3f,
             maxZoomPreference = 19f,
         )
@@ -2288,6 +2293,8 @@ private fun SettingsPanel(
     wakeHeard: String,
     micResult: String?,
     onMicTest: () -> Unit,
+    buildingsLabel: String,
+    onBuildings: () -> Unit,
     voiceChannelLabel: String,
     onVoiceChannel: () -> Unit,
     gpsStatus: String,
@@ -2369,6 +2376,8 @@ private fun SettingsPanel(
                 }
             }
             SettingsButton(spotifyLabel, Icons.Rounded.MusicNote, primary = true, onClick = onSpotify)
+            SettingsButton(buildingsLabel, Icons.Rounded.LocationCity, primary = false, onClick = onBuildings)
+            Text("Si el mapa se pone lento, apaga los edificios 3D (la vista sigue inclinada)", color = JoyColors.TextDim, fontSize = 12.sp)
             SettingsButton(voiceChannelLabel, Icons.Rounded.VolumeUp, primary = false, onClick = onVoiceChannel)
             Text("Si no oyes la voz, toca este botón para cambiar el canal (y prueba)", color = JoyColors.TextDim, fontSize = 12.sp)
             // GPS

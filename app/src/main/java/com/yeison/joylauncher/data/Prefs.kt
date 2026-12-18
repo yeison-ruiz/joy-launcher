@@ -24,6 +24,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("voice_nav_channel", false)
         set(v) = sp.edit().putBoolean("voice_nav_channel", v).apply()
 
+    /** Edificios en 3D sobre el mapa (lo más bonito, pero lo más pesado para la pantalla). */
+    var buildings3D: Boolean
+        get() = sp.getBoolean("buildings_3d", true)
+        set(v) = sp.edit().putBoolean("buildings_3d", v).apply()
+
     var voiceName: String?
         get() = sp.getString("voice_name", null)
         set(v) = sp.edit().putString("voice_name", v).apply()
