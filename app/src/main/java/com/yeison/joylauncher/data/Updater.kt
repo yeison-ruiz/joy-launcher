@@ -26,32 +26,60 @@ object Updater {
 
     private const val REPO = "https://github.com/yeison-ruiz/joy-launcher"
 
-    /** Número de la última versión publicada, sin usar la API (que en datos móviles se bloquea por límite). */
-    private fun latestFromWeb(): Release? {
-        val conn = URL("$REPO/releases/latest").openConnection() as HttpURLConnection
-        conn.instanceFollowRedirects = false
-        conn.requestMethod = "HEAD"
-        conn.connectTimeout = 8000; conn.readTimeout = 10000
-        conn.setRequestProperty("User-Agent", "JoyLauncher")
-        val loc = conn.getHeaderField("Location") ?: return null   // …/releases/tag/v1.63
-        val tag = loc.substringAfterLast("/tag/", "").takeIf { it.isNotBlank() } ?: return null
+    private fun releaseFromTag(tag: String): Release? {
         val num = tag.substringAfterLast('.').toIntOrNull() ?: return null
         return Release(num, tag, "$REPO/releases/download/$tag/JoyLauncher-$tag.apk")
     }
 
-    private fun latestFromApi(): Release? {
-        val conn = URL(API).openConnection() as HttpURLConnection
-        conn.connectTimeout = 8000; conn.readTimeout = 10000
+    private fun open(url: String, follow: Boolean): HttpURLConnection {
+        val conn = URL(url).openConnection() as HttpURLConnection
+        conn.instanceFollowRedirects = follow
+        conn.connectTimeout = 12000; conn.readTimeout = 15000
+        conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) JoyLauncher")
+        return conn
+    }
+
+    /** 1) La página "última versión" redirige a …/tag/v1.N (sin límite de consultas). */
+    private fun viaRedirect(): Release? {
+        val conn = open("$REPO/releases/latest", follow = false)
+        val code = conn.responseCode
+        val loc = conn.getHeaderField("Location")
+        conn.disconnect()
+        val tag = loc?.substringAfterLast("/tag/", "")?.takeIf { it.isNotBlank() }
+            ?: error("web $code")
+        return releaseFromTag(tag)
+    }
+
+    /** 2) Igual, pero dejando que Android siga la redirección y mirando a dónde llegó. */
+    private fun viaFollow(): Release? {
+        val conn = open("$REPO/releases/latest", follow = true)
+        val code = conn.responseCode
+        val finalUrl = conn.url.toString()
+        conn.disconnect()
+        val tag = finalUrl.substringAfterLast("/tag/", "").takeIf { it.isNotBlank() } ?: error("web2 $code")
+        return releaseFromTag(tag)
+    }
+
+    /** 3) La API de GitHub (tiene límite de 60 por hora en datos móviles). */
+    private fun viaApi(): Release? {
+        val conn = open(API, follow = true)
         conn.setRequestProperty("Accept", "application/vnd.github+json")
-        conn.setRequestProperty("User-Agent", "JoyLauncher")
-        if (conn.responseCode != 200) return null
+        val code = conn.responseCode
+        if (code != 200) error("api $code")
         val j = JSONObject(conn.inputStream.bufferedReader().readText())
         val tag = j.optString("tag_name")
-        val num = tag.substringAfterLast('.').toIntOrNull() ?: return null
-        val assets = j.optJSONArray("assets") ?: return null
-        val apk = (0 until assets.length()).map { assets.getJSONObject(it) }
-            .firstOrNull { it.optString("name").endsWith(".apk") }?.optString("browser_download_url") ?: return null
-        return Release(num, tag, apk)
+        val num = tag.substringAfterLast('.').toIntOrNull() ?: error("api sin versión")
+        val assets = j.optJSONArray("assets")
+        val apk = (0 until (assets?.length() ?: 0)).map { assets!!.getJSONObject(it) }
+            .firstOrNull { it.optString("name").endsWith(".apk") }?.optString("browser_download_url")
+        return Release(num, tag, apk ?: "$REPO/releases/download/$tag/JoyLauncher-$tag.apk")
+    }
+
+    private fun why(e: Throwable): String = when (e) {
+        is java.net.UnknownHostException -> "no encuentra github.com (DNS)"
+        is javax.net.ssl.SSLException -> "conexión segura falló (revisa la fecha y hora de la pantalla)"
+        is java.net.SocketTimeoutException -> "GitHub tardó demasiado"
+        else -> e.message ?: e.javaClass.simpleName
     }
 
     /** Revisa si hay versión nueva (como mucho cada 3 horas salvo que se fuerce). */
@@ -60,10 +88,15 @@ object Updater {
         val now = System.currentTimeMillis()
         if (!force && now - prefs.lastUpdateCheck < 3 * 3600_000L) return@withContext
         if (force) _state.value = State(error = "Buscando actualización…")
-        val rel = runCatching { latestFromWeb() }.getOrNull() ?: runCatching { latestFromApi() }.getOrNull()
+        val errors = ArrayList<String>()
+        var rel: Release? = null
+        for (way in listOf(::viaRedirect, ::viaFollow, ::viaApi)) {
+            rel = runCatching { way() }.onFailure { errors += why(it) }.getOrNull()
+            if (rel != null) break
+        }
         if (rel == null) {
-            // Sin respuesta: no marcamos la hora, así vuelve a intentar pronto
-            if (force) _state.value = State(error = "No pude revisar: revisa el internet e intenta otra vez")
+            // Sin respuesta: no marcamos la hora, así vuelve a intentar pronto. Mostramos el motivo real.
+            if (force) _state.value = State(error = "No pude revisar: " + errors.distinct().joinToString(" · "))
             return@withContext
         }
         prefs.lastUpdateCheck = now
