@@ -58,6 +58,8 @@ class LocationHub(context: Context) {
                 current.provider != LocationManager.NETWORK_PROVIDER && ageSec(current) < 10
             ) return
 
+            // Llegan datos de 2 fuentes (GPS y combinado): no más de una posición cada ~0,8 s
+            if (current != null && now - lastAcceptAt < 800 && loc.provider != current.provider) return
             val prev = current
             val moving = speedMs >= 1.4f   // más de ~5 km/h
             if (prev != null && !moving) {

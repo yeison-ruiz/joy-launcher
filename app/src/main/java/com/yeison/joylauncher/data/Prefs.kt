@@ -26,8 +26,8 @@ class Prefs(context: Context) {
 
     /** Edificios en 3D sobre el mapa (lo más bonito, pero lo más pesado para la pantalla). */
     var buildings3D: Boolean
-        get() = sp.getBoolean("buildings_3d", true)
-        set(v) = sp.edit().putBoolean("buildings_3d", v).apply()
+        get() = sp.getBoolean("buildings_3d_v2", false)
+        set(v) = sp.edit().putBoolean("buildings_3d_v2", v).apply()
 
     /** Entrada de micrófono escogida en la prueba (-1 = automático). */
     var micSource: Int

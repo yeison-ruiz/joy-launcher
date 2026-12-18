@@ -125,6 +125,8 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
     var showDrawer by remember { mutableStateOf(false) }
     var is3D by remember { mutableStateOf(true) }
     var follow by remember { mutableStateOf(true) }
+    // Si moviste el mapa con el dedo, a los 10 s vuelve a seguirte (como los navegadores)
+    LaunchedEffect(follow) { if (!follow) { delay(10_000); follow = true } }
     var showMusic by remember { mutableStateOf(true) }
     var showSearch by remember { mutableStateOf(false) }
     var artistPanel by remember { mutableStateOf<Spotify.Panel?>(null) }
@@ -699,6 +701,20 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                     destination = destination,
                     progress = progress,
                 )
+                // Horizonte tipo cielo/neblina y bordes suaves: le da profundidad 3D al mapa
+                if (is3D) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .fillMaxHeight(0.30f)
+                            .background(Brush.verticalGradient(listOf(Color(0xF00B1220), Color(0xB0111B2C), Color(0x40152233), Color.Transparent)))
+                    )
+                }
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(Brush.horizontalGradient(0f to Color(0x55080C14), 0.12f to Color.Transparent, 0.88f to Color.Transparent, 1f to Color(0x55080C14)))
+                )
 
                 // Niebla arriba para que el horizonte 3D se pierda
                 Box(
@@ -1082,8 +1098,8 @@ private fun MapPanel(
         }
     }
 
-    // Vista 3D: cámara inclinada detrás de ti y girando hacia donde vas
-    LaunchedEffect(location, follow, is3D, progress?.segIndex) {
+    // Vista 3D: cámara inclinada detrás de ti, con el carro fijo en la parte de abajo de la pantalla
+    LaunchedEffect(location, follow, is3D, progress?.snapped) {
         val l = location ?: return@LaunchedEffect
         if (!follow) return@LaunchedEffect
         val moving = l.hasSpeed() && l.speed > 2.5f
@@ -1093,19 +1109,22 @@ private fun MapPanel(
             moving && l.hasBearing() -> l.bearing
             else -> cameraState.position.bearing
         }
-        // No mover la cámara por cambios mínimos (ahorra trabajo a la pantalla)
-        val cur = cameraState.position
-        val dLat = kotlin.math.abs(cur.target.latitude - l.latitude)
-        val dLng = kotlin.math.abs(cur.target.longitude - l.longitude)
-        val dBear = kotlin.math.abs(((cur.bearing - bearing + 540f) % 360f) - 180f)
-        if (dLat < 0.000015 && dLng < 0.000015 && dBear < 4f && cur.tilt == (if (is3D) 60f else 0f)) return@LaunchedEffect
+        // El carro: en la ruta (pegado a la vía) o donde dice el GPS
+        val car = progress?.snapped ?: LatLng(l.latitude, l.longitude)
+        // La cámara mira un poco ADELANTE del carro: así el carro queda abajo y ves el camino
+        val ahead = if (is3D) 70.0 else 0.0
+        val rad = Math.toRadians(bearing.toDouble())
+        val dLat = ahead * kotlin.math.cos(rad) / 111_320.0
+        val dLng = ahead * kotlin.math.sin(rad) / (111_320.0 * kotlin.math.cos(Math.toRadians(car.latitude)))
         val target = CameraPosition.Builder()
-            .target(LatLng(l.latitude, l.longitude))
-            .zoom(if (is3D) 17.5f else 16f)
-            .tilt(if (is3D) 60f else 0f)
+            .target(LatLng(car.latitude + dLat, car.longitude + dLng))
+            .zoom(if (is3D) 17.6f else 16f)
+            .tilt(if (is3D) 67.5f else 0f)
             .bearing(bearing)
             .build()
-        runCatching { cameraState.animate(CameraUpdateFactory.newCameraPosition(target), 800) }
+        // Animación corta: llega antes de la siguiente posición del GPS (antes se quedaba atrás y el carro se salía)
+        runCatching { cameraState.animate(CameraUpdateFactory.newCameraPosition(target), 450) }
+            .onFailure { runCatching { cameraState.move(CameraUpdateFactory.newCameraPosition(target)) } }
     }
 
     val ctx = LocalContext.current
@@ -1149,8 +1168,9 @@ private fun MapPanel(
             val rest = remember(r, from) {
                 r.points.subList(from.coerceAtMost(r.points.size - 1).coerceAtLeast(0), r.points.size).ifEmpty { r.points }
             }
-            Polyline(points = rest, color = Color(0xFF1A4FA3), width = 32f, zIndex = 1f)
-            Polyline(points = rest, color = Color(0xFF6AA7FF), width = 20f, zIndex = 2f)
+            Polyline(points = rest, color = Color(0x334C8DF6), width = 54f, zIndex = 0f)   // brillo
+            Polyline(points = rest, color = Color(0xFF1A4FA3), width = 32f, zIndex = 1f)   // borde
+            Polyline(points = rest, color = Color(0xFF6AA7FF), width = 20f, zIndex = 2f)   // ruta
             // Tramos lentos (naranja) y con trancón (rojo) encima
             val spans = remember(r, from) {
                 r.traffic.filter { it.speed != "NORMAL" && it.endIdx > from }.mapNotNull { span ->
