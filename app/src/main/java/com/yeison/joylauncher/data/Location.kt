@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.StateFlow
 
 /** GPS directo del sistema (no depende de Google Play Services). */
 class LocationHub(context: Context) {
+    private val appContext = context.applicationContext
     private val lm = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
 
     private val _location = MutableStateFlow<Location?>(null)
@@ -23,28 +24,58 @@ class LocationHub(context: Context) {
 
     private var running = false
 
+    // ---- Diagnóstico (se muestra en Ajustes) ----
+    private val _status = MutableStateFlow("Sin datos del GPS todavía")
+    val status: StateFlow<String> = _status
+    @Volatile var preciseDenied = false
+        private set
+
+    private var lastRaw: Location? = null
+    private var lastAcceptAt = 0L
+
+    private fun ageSec(l: Location) = (android.os.SystemClock.elapsedRealtimeNanos() - l.elapsedRealtimeNanos) / 1_000_000_000L
+
     private val listener = object : LocationListener {
         override fun onLocationChanged(loc: Location) {
+            val now = android.os.SystemClock.elapsedRealtime()
+            val raw = lastRaw
+            lastRaw = loc
+            // Velocidad: la del GPS, o calculada nosotros si la pantalla no la reporta
+            val speedMs = when {
+                loc.hasSpeed() && loc.speed > 0f -> loc.speed
+                raw != null -> {
+                    val dt = (loc.elapsedRealtimeNanos - raw.elapsedRealtimeNanos) / 1e9f
+                    if (dt in 0.5f..30f) raw.distanceTo(loc) / dt else 0f
+                }
+                else -> 0f
+            }
+            _status.value = "Proveedor: ${loc.provider} · precisión: ${if (loc.hasAccuracy()) loc.accuracy.toInt().toString() + " m" else "?"} · " +
+                "velocidad: ${(speedMs * 3.6f).toInt()} km/h" + if (preciseDenied) " · ⚠ ubicación APROXIMADA" else ""
+
             val current = _location.value
-            // Preferimos GPS; la red solo si no hay nada reciente
+            // Preferimos GPS; la red solo si el GPS lleva rato sin dar datos
             if (loc.provider == LocationManager.NETWORK_PROVIDER && current != null &&
-                current.provider == LocationManager.GPS_PROVIDER &&
-                loc.time - current.time < 10_000
+                current.provider != LocationManager.NETWORK_PROVIDER && ageSec(current) < 10
             ) return
-            // Filtro anti-temblor: quieto (< 5 km/h) y el GPS se mueve poquito -> no movemos el carro
-            val prev = _location.value
-            val slow = !loc.hasSpeed() || loc.speed < 1.4f
-            if (prev != null && slow) {
-                val jitter = maxOf(15f, if (loc.hasAccuracy()) loc.accuracy else 15f)
-                if (prev.distanceTo(loc) < jitter) {
+
+            val prev = current
+            val moving = speedMs >= 1.4f   // más de ~5 km/h
+            if (prev != null && !moving) {
+                // Anti-temblor estando quieto, pero con tope: nunca ignora más de 25 m
+                val acc = if (loc.hasAccuracy()) loc.accuracy else 15f
+                val jitter = acc.coerceIn(10f, 25f)
+                val d = prev.distanceTo(loc)
+                val stale = now - lastAcceptAt > 5000 && d > 8f
+                if (d < jitter && !stale) {
                     _speedKmh.value = 0
                     return
                 }
             }
-            // Si está quieto, conservamos la última dirección conocida para que no gire solo
-            if (slow && prev != null && prev.hasBearing()) loc.bearing = prev.bearing
+            if (!moving && prev != null && prev.hasBearing()) loc.bearing = prev.bearing
+            else if (moving && !loc.hasBearing() && prev != null && prev.distanceTo(loc) > 3f) loc.bearing = prev.bearingTo(loc)
+            lastAcceptAt = now
             _location.value = loc
-            _speedKmh.value = if (loc.hasSpeed() && !slow) (loc.speed * 3.6f).toInt() else 0
+            _speedKmh.value = if (moving) (speedMs * 3.6f).toInt() else 0
         }
         @Deprecated("Deprecated in Java")
         override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
@@ -56,26 +87,37 @@ class LocationHub(context: Context) {
     fun start() {
         if (running) return
         running = true
-        try {
+        val ctx = appContext
+        val fine = androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.ACCESS_FINE_LOCATION) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        preciseDenied = !fine
+        runCatching {
             val last = listOfNotNull(
                 runCatching { lm.getLastKnownLocation(LocationManager.GPS_PROVIDER) }.getOrNull(),
                 runCatching { lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER) }.getOrNull(),
-            ).maxByOrNull { it.time }
-            if (last != null) _location.value = last
-
-            if (lm.allProviders.contains(LocationManager.GPS_PROVIDER)) {
-                lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, listener, Looper.getMainLooper())
-            }
-            if (lm.allProviders.contains(LocationManager.NETWORK_PROVIDER)) {
-                lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 5000L, 0f, listener, Looper.getMainLooper())
-            }
-        } catch (_: SecurityException) {
-            running = false
+            ).maxByOrNull { it.elapsedRealtimeNanos }
+            if (last != null && _location.value == null) _location.value = last
         }
+        // Cada proveedor por separado: si uno falla, los otros siguen funcionando
+        var any = false
+        if (fine && lm.allProviders.contains(LocationManager.GPS_PROVIDER)) {
+            any = any or runCatching { lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, listener, Looper.getMainLooper()) }.isSuccess
+        }
+        if (fine && android.os.Build.VERSION.SDK_INT >= 31 && lm.allProviders.contains(LocationManager.FUSED_PROVIDER)) {
+            any = any or runCatching { lm.requestLocationUpdates(LocationManager.FUSED_PROVIDER, 1000L, 0f, listener, Looper.getMainLooper()) }.isSuccess
+        }
+        if (lm.allProviders.contains(LocationManager.NETWORK_PROVIDER)) {
+            any = any or runCatching { lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 3000L, 0f, listener, Looper.getMainLooper()) }.isSuccess
+        }
+        if (!any) { running = false; _status.value = "No hay permiso de ubicación" }
+        else if (!fine) _status.value = "⚠ La ubicación está en APROXIMADA: cámbiala a PRECISA"
     }
 
     fun stop() {
         running = false
-        lm.removeUpdates(listener)
+        runCatching { lm.removeUpdates(listener) }
     }
+
+    /** Vuelve a arrancar (por ejemplo después de dar el permiso). */
+    fun restart() { stop(); start() }
 }

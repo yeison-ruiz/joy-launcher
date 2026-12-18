@@ -165,7 +165,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
     ) { result ->
         hasLocation = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
             ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
-        if (hasLocation) location.start()
+        if (hasLocation) location.restart()
         permsTick++
     }
     LaunchedEffect(Unit) {
@@ -385,6 +385,14 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
             errorDetail = it
             listening = false
             scopeError = null
+        }
+    }
+    // Si la ubicación quedó en "aproximada", el carro no se mueve bien: avisamos
+    LaunchedEffect(permsTick, hasLocation) {
+        val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val coarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        if (coarse && !fine) {
+            assistantMsg = "Tu ubicación está en APROXIMADA: ve a Ajustes ⚙ → GPS → Arreglar permiso"
         }
     }
     LaunchedEffect(lastCrash) { lastCrash?.let { errorDetail = "La app se cerró la vez pasada:\n$it" } }
@@ -924,6 +932,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
             var voiceLabel by remember { mutableStateOf(voice.current()) }
             var micResult by remember { mutableStateOf<String?>(null) }
             val spotifyOn by Spotify.connected.collectAsState()
+            val gpsStatus by location.status.collectAsState()
             SettingsPanel(
                 wakeStatus = when (wakeState) {
                     WakeWord.State.OFF -> if (!micGranted) "Sin permiso de micrófono" else if (wakeOn) "Apagado (se activa en el mapa)" else "Apagado"
@@ -943,6 +952,14 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                         !Spotify.configured -> android.widget.Toast.makeText(context, "Falta el Client ID de Spotify en GitHub", android.widget.Toast.LENGTH_LONG).show()
                         spotifyOn -> Spotify.disconnect(context)
                         else -> Spotify.login(context)
+                    }
+                },
+                gpsStatus = gpsStatus,
+                onGpsFix = {
+                    // Abre los permisos de la app para cambiar la ubicación a "precisa"
+                    runCatching {
+                        context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            android.net.Uri.parse("package:" + context.packageName)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
                     }
                 },
                 sensLabel = listOf("Normal", "Alta", "Máxima")[wakeSens.coerceIn(0, 2)],
@@ -2262,6 +2279,8 @@ private fun SettingsPanel(
     wakeHeard: String,
     micResult: String?,
     onMicTest: () -> Unit,
+    gpsStatus: String,
+    onGpsFix: () -> Unit,
     sensLabel: String,
     onSens: () -> Unit,
     spotifyLabel: String,
@@ -2339,6 +2358,20 @@ private fun SettingsPanel(
                 }
             }
             SettingsButton(spotifyLabel, Icons.Rounded.MusicNote, primary = true, onClick = onSpotify)
+            // GPS
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Color(0xFF202226))
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text("GPS", color = JoyColors.TextDim, fontSize = 13.sp)
+                Text(gpsStatus, color = if (gpsStatus.contains("⚠") || gpsStatus.startsWith("No")) Color(0xFFF6AEA9) else JoyColors.Text, fontSize = 14.sp)
+                if (gpsStatus.contains("APROXIMADA") || gpsStatus.startsWith("No"))
+                    SettingsButton("Arreglar permiso de ubicación", Icons.Rounded.MyLocation, primary = true, onClick = onGpsFix)
+            }
             // Diagnóstico
             Column(
                 Modifier
