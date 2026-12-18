@@ -24,26 +24,54 @@ object Updater {
     private val _state = MutableStateFlow(State())
     val state: StateFlow<State> = _state
 
+    private const val REPO = "https://github.com/yeison-ruiz/joy-launcher"
+
+    /** Número de la última versión publicada, sin usar la API (que en datos móviles se bloquea por límite). */
+    private fun latestFromWeb(): Release? {
+        val conn = URL("$REPO/releases/latest").openConnection() as HttpURLConnection
+        conn.instanceFollowRedirects = false
+        conn.requestMethod = "HEAD"
+        conn.connectTimeout = 8000; conn.readTimeout = 10000
+        conn.setRequestProperty("User-Agent", "JoyLauncher")
+        val loc = conn.getHeaderField("Location") ?: return null   // …/releases/tag/v1.63
+        val tag = loc.substringAfterLast("/tag/", "").takeIf { it.isNotBlank() } ?: return null
+        val num = tag.substringAfterLast('.').toIntOrNull() ?: return null
+        return Release(num, tag, "$REPO/releases/download/$tag/JoyLauncher-$tag.apk")
+    }
+
+    private fun latestFromApi(): Release? {
+        val conn = URL(API).openConnection() as HttpURLConnection
+        conn.connectTimeout = 8000; conn.readTimeout = 10000
+        conn.setRequestProperty("Accept", "application/vnd.github+json")
+        conn.setRequestProperty("User-Agent", "JoyLauncher")
+        if (conn.responseCode != 200) return null
+        val j = JSONObject(conn.inputStream.bufferedReader().readText())
+        val tag = j.optString("tag_name")
+        val num = tag.substringAfterLast('.').toIntOrNull() ?: return null
+        val assets = j.optJSONArray("assets") ?: return null
+        val apk = (0 until assets.length()).map { assets.getJSONObject(it) }
+            .firstOrNull { it.optString("name").endsWith(".apk") }?.optString("browser_download_url") ?: return null
+        return Release(num, tag, apk)
+    }
+
     /** Revisa si hay versión nueva (como mucho cada 3 horas salvo que se fuerce). */
     suspend fun check(c: Context, force: Boolean = false) = withContext(Dispatchers.IO) {
         val prefs = Prefs(c)
         val now = System.currentTimeMillis()
         if (!force && now - prefs.lastUpdateCheck < 3 * 3600_000L) return@withContext
+        if (force) _state.value = State(error = "Buscando actualización…")
+        val rel = runCatching { latestFromWeb() }.getOrNull() ?: runCatching { latestFromApi() }.getOrNull()
+        if (rel == null) {
+            // Sin respuesta: no marcamos la hora, así vuelve a intentar pronto
+            if (force) _state.value = State(error = "No pude revisar: revisa el internet e intenta otra vez")
+            return@withContext
+        }
         prefs.lastUpdateCheck = now
-        runCatching {
-            val conn = URL(API).openConnection() as HttpURLConnection
-            conn.connectTimeout = 8000; conn.readTimeout = 10000
-            conn.setRequestProperty("Accept", "application/vnd.github+json")
-            if (conn.responseCode != 200) return@runCatching
-            val j = JSONObject(conn.inputStream.bufferedReader().readText())
-            val tag = j.optString("tag_name")
-            val num = tag.substringAfterLast('.').toIntOrNull() ?: return@runCatching
-            val assets = j.optJSONArray("assets") ?: return@runCatching
-            val apk = (0 until assets.length()).map { assets.getJSONObject(it) }
-                .firstOrNull { it.optString("name").endsWith(".apk") }?.optString("browser_download_url") ?: return@runCatching
-            if (num > BuildConfig.VERSION_CODE) _state.value = State(available = Release(num, tag, apk))
-            else if (force) _state.value = State(error = "Ya tienes la última versión (${BuildConfig.VERSION_NAME})")
-        }.onFailure { if (force) _state.value = State(error = "No pude revisar actualizaciones: sin conexión") }
+        _state.value = when {
+            rel.number > BuildConfig.VERSION_CODE -> State(available = rel)
+            force -> State(error = "Ya tienes la última versión (${BuildConfig.VERSION_NAME})")
+            else -> _state.value
+        }
     }
 
     fun dismissMessage() { if (_state.value.available == null) _state.value = State() }
