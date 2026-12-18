@@ -78,8 +78,9 @@ private const val TRAFFIC_COLOR = """["match",["get","congestion"],
   "heavy","#ff7a3d",
   "severe","#e0233c",
   "#2bd4a8"]"""
-private const val TRAFFIC_OPACITY = """["match",["get","congestion"],"low",0.38,"moderate",0.85,"heavy",0.9,"severe",0.95,0.4]"""
-private const val TRAFFIC_WIDTH = """["interpolate",["exponential",1.5],["zoom"],12,1.2,16,3.0,19,7.0]"""
+// Fluido casi invisible (para que el mapa no se vea pintado de verde); lento/trancón bien visibles
+private const val TRAFFIC_OPACITY = """["match",["get","congestion"],"low",0.0,"moderate",0.9,"heavy",0.95,"severe",1.0,0.0]"""
+private const val TRAFFIC_WIDTH = """["interpolate",["exponential",1.5],["zoom"],12,2.0,16,4.5,19,9.0]"""
 private const val SPAN_COLOR = """["match",["get","c"],"jam","#ff4d5e","#ffb547"]"""
 
 @Composable
@@ -135,7 +136,12 @@ fun MapboxPanel(
                 mv.location.setLocationProvider(provider)
                 mv.mapboxMap.loadStyle(Style.STANDARD) { style ->
                     val m = mv.mapboxMap
-                    runCatching { m.setStyleImportConfigProperty("basemap", "lightPreset", Value.valueOf("night")) }
+                    // Modo noche (se revisa que de verdad se aplique)
+                    val night = runCatching { m.setStyleImportConfigProperty("basemap", "lightPreset", Value.valueOf("night")) }
+                    night.getOrNull()?.error?.let { err ->
+                        android.widget.Toast.makeText(c, "Mapa: no se pudo poner modo noche ($err)", android.widget.Toast.LENGTH_LONG).show()
+                    }
+                    runCatching { m.setStyleImportConfigProperty("basemap", "theme", Value.valueOf("default")) }
                     runCatching { m.setStyleImportConfigProperty("basemap", "showPointOfInterestLabels", Value.valueOf(false)) }
                     runCatching { m.setStyleImportConfigProperty("basemap", "showTransitLabels", Value.valueOf(false)) }
                     // Tráfico de todas las calles, con colores elegantes (fluido = verde agua suave)
@@ -157,19 +163,19 @@ fun MapboxPanel(
                     style.addSource(geoJsonSource("joy-dest") { featureCollection(FeatureCollection.fromFeatures(emptyList())) })
                     style.addLayer(lineLayer("joy-route-glow", "joy-route") {
                         slot("middle"); lineCap(LineCap.ROUND); lineJoin(LineJoin.ROUND)
-                        lineColor("#4c8df6"); lineOpacity(0.28); lineWidth(26.0); lineBlur(8.0); lineEmissiveStrength(1.0)
+                        lineColor("#4c8df6"); lineOpacity(0.35); lineWidth(44.0); lineBlur(12.0); lineEmissiveStrength(1.0)
                     })
                     style.addLayer(lineLayer("joy-route-casing", "joy-route") {
                         slot("middle"); lineCap(LineCap.ROUND); lineJoin(LineJoin.ROUND)
-                        lineColor("#1a4fa3"); lineWidth(15.0); lineEmissiveStrength(1.0)
+                        lineColor("#1a4fa3"); lineWidth(26.0); lineEmissiveStrength(1.0)
                     })
                     style.addLayer(lineLayer("joy-route-line", "joy-route") {
                         slot("middle"); lineCap(LineCap.ROUND); lineJoin(LineJoin.ROUND)
-                        lineColor("#6aa7ff"); lineWidth(9.0); lineEmissiveStrength(1.0)
+                        lineColor("#6aa7ff"); lineWidth(17.0); lineEmissiveStrength(1.0)
                     })
                     style.addLayer(lineLayer("joy-spans-line", "joy-spans") {
                         slot("middle"); lineCap(LineCap.ROUND); lineJoin(LineJoin.ROUND)
-                        lineColor(Expression.fromRaw(SPAN_COLOR)); lineWidth(9.0); lineEmissiveStrength(1.0)
+                        lineColor(Expression.fromRaw(SPAN_COLOR)); lineWidth(17.0); lineEmissiveStrength(1.0)
                     })
                     style.addLayer(circleLayer("joy-dest-halo", "joy-dest") {
                         slot("top"); circleRadius(16.0); circleColor("#ff4d5e"); circleOpacity(0.25); circleEmissiveStrength(1.0)
@@ -178,6 +184,7 @@ fun MapboxPanel(
                         slot("top"); circleRadius(8.0); circleColor("#ff4d5e"); circleStrokeColor("#ffffff"); circleStrokeWidth(3.0); circleEmissiveStrength(1.0)
                     })
                     styleReady = true
+                    mv.postDelayed({ runCatching { m.setStyleImportConfigProperty("basemap", "lightPreset", Value.valueOf("night")) } }, 1500)
                 }
             }
         }

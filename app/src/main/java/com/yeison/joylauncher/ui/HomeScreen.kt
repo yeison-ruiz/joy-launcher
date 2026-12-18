@@ -132,7 +132,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
     var artistPanel by remember { mutableStateOf<Spotify.Panel?>(null) }
     var musicPanelOpen by remember { mutableStateOf(false) }
     var googleMisses by remember { mutableStateOf(0) }
-    var buildings3D by remember { mutableStateOf(Prefs(context).buildings3D) }
+    var buildings3D by remember { mutableStateOf(if (BuildConfig.MAPBOX_TOKEN.isNotBlank()) Prefs(context).buildingsMb else Prefs(context).buildings3D) }
     val useMapbox = BuildConfig.MAPBOX_TOKEN.isNotBlank()
     var trafficAll by remember { mutableStateOf(if (useMapbox) Prefs(context).trafficMb else Prefs(context).trafficAll) }
     var errorDetail by remember { mutableStateOf<String?>(null) }
@@ -1017,7 +1017,10 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                     if (useMapbox) Prefs(context).trafficMb = trafficAll else Prefs(context).trafficAll = trafficAll
                 },
                 buildingsLabel = if (buildings3D) "Edificios 3D: encendidos" else "Edificios 3D: apagados (más rápido)",
-                onBuildings = { buildings3D = !buildings3D; Prefs(context).buildings3D = buildings3D },
+                onBuildings = {
+                    buildings3D = !buildings3D
+                    if (useMapbox) Prefs(context).buildingsMb = buildings3D else Prefs(context).buildings3D = buildings3D
+                },
                 voiceChannelLabel = if (voiceNavCh) "Voz por: canal de navegación" else "Voz por: multimedia",
                 onVoiceChannel = {
                     voiceNavCh = !voiceNavCh

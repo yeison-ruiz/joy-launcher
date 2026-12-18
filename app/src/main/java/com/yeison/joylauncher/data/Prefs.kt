@@ -50,6 +50,11 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putBoolean("traffic_all", v).apply()
 
     /** Tráfico en todas las calles con el mapa de Mapbox (colores propios, por defecto encendido). */
+    /** Edificios 3D con el mapa de Mapbox (se ven bien iluminados, por defecto encendidos). */
+    var buildingsMb: Boolean
+        get() = sp.getBoolean("buildings_mb", true)
+        set(v) = sp.edit().putBoolean("buildings_mb", v).apply()
+
     var trafficMb: Boolean
         get() = sp.getBoolean("traffic_mb", true)
         set(v) = sp.edit().putBoolean("traffic_mb", v).apply()
