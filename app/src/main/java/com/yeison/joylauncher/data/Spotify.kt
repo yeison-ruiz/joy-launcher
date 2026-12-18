@@ -261,15 +261,43 @@ object Spotify {
         return Panel(a?.optString("name")?.takeIf { it.isNotBlank() } ?: artist, aImg, tracks)
     }
 
+    private const val SPOTIFY_PKG = "com.spotify.music"
+
+    /** Tecla "play" directo a Spotify: lo arranca en segundo plano aunque esté cerrado. */
+    private fun mediaButtonToSpotify(c: Context) {
+        for (action in listOf(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.ACTION_UP)) {
+            val i = Intent(Intent.ACTION_MEDIA_BUTTON).setPackage(SPOTIFY_PKG)
+                .putExtra(Intent.EXTRA_KEY_EVENT, android.view.KeyEvent(action, android.view.KeyEvent.KEYCODE_MEDIA_PLAY))
+            runCatching { c.sendBroadcast(i) }
+        }
+    }
+
+    /** Vuelve a Joy Launcher (al mapa) después de abrir Spotify un momento. */
+    private fun backToJoy(c: Context) {
+        val i = Intent(c, com.yeison.joylauncher.MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+        runCatching { c.startActivity(i) }
+    }
+
     private suspend fun playBody(c: Context, body: JSONObject, wake: () -> Unit): Boolean {
         var device = deviceId(c, strict = true)
         if (device == null) {
-            // El Spotify de este equipo está dormido: lo despertamos por detrás
-            withContext(Dispatchers.Main) { wake() }
-            repeat(12) { if (device == null) { delay(500); device = deviceId(c, strict = true) } }
-            if (device == null) device = deviceId(c, strict = false)
+            // 1) El Spotify de este equipo está dormido: lo despertamos por detrás
+            withContext(Dispatchers.Main) { wake(); mediaButtonToSpotify(c) }
+            repeat(16) { if (device == null) { delay(500); device = deviceId(c, strict = true) } }
         }
-        if (device == null) { lastError = "Spotify no está abierto en el carro"; return false }
+        if (device == null) {
+            // 2) La pantalla del carro lo cerró (poca memoria): lo abrimos un momento y volvemos al mapa
+            val launched = withContext(Dispatchers.Main) {
+                val i = c.packageManager.getLaunchIntentForPackage(SPOTIFY_PKG)?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                i != null && runCatching { c.startActivity(i) }.isSuccess
+            }
+            if (!launched) { lastError = "Spotify no está instalado en la pantalla del carro"; return false }
+            repeat(30) { if (device == null) { delay(500); device = deviceId(c, strict = true) } }
+            withContext(Dispatchers.Main) { backToJoy(c) }
+        }
+        if (device == null) device = deviceId(c, strict = false)
+        if (device == null) { lastError = "Spotify no aparece en la pantalla. Ábrelo una vez y revisa que tenga tu cuenta"; return false }
         var r = api(c, "PUT", "/me/player/play?device_id=${enc(device!!)}", body.toString())
         if (r != null && r.code == 404) {
             api(c, "PUT", "/me/player", JSONObject().put("device_ids", org.json.JSONArray().put(device)).put("play", false).toString())
