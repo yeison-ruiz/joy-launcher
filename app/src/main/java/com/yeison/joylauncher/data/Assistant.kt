@@ -149,7 +149,7 @@ class Listener(private val context: Context) {
     }
 
     private fun restoreMusic() {
-        MusicDuck.releaseIn(1200)
+        MusicDuck.release()
         focus?.let { f -> runCatching { am.abandonAudioFocusRequest(f) } }
         focus = null
     }

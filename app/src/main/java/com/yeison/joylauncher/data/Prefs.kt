@@ -19,6 +19,11 @@ class Prefs(context: Context) {
         get() = sp.getInt("wake_sens", 1)
         set(v) = sp.edit().putInt("wake_sens", v).apply()
 
+    /** false = multimedia (suena en todas las pantallas), true = canal de navegación. */
+    var voiceNavChannel: Boolean
+        get() = sp.getBoolean("voice_nav_channel", false)
+        set(v) = sp.edit().putBoolean("voice_nav_channel", v).apply()
+
     var voiceName: String?
         get() = sp.getString("voice_name", null)
         set(v) = sp.edit().putString("voice_name", v).apply()

@@ -92,6 +92,7 @@ import com.yeison.joylauncher.data.Voice
 import com.yeison.joylauncher.data.Spotify
 import com.yeison.joylauncher.data.Groq
 import com.yeison.joylauncher.data.CrashLog
+import com.yeison.joylauncher.data.MusicDuck
 import com.yeison.joylauncher.data.MicTest
 import com.yeison.joylauncher.data.WakeWord
 import com.yeison.joylauncher.data.Actions
@@ -315,7 +316,9 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
         val en = CommandParser.english
         val text = if (en) toEnglish(es) else es
         assistantMsg = text
-        voice.say(text, en)
+        // Antes de hablar, el volumen vuelve a la normalidad (si no, la respuesta salía casi muda)
+        MusicDuck.release()
+        voice.say(text, en, always = true)
         scope.launch { delay(5000); if (assistantMsg == text) assistantMsg = null }
     }
 
@@ -933,6 +936,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
             var micResult by remember { mutableStateOf<String?>(null) }
             val spotifyOn by Spotify.connected.collectAsState()
             val gpsStatus by location.status.collectAsState()
+            var voiceNavCh by remember { mutableStateOf(voice.navChannel) }
             SettingsPanel(
                 wakeStatus = when (wakeState) {
                     WakeWord.State.OFF -> if (!micGranted) "Sin permiso de micrófono" else if (wakeOn) "Apagado (se activa en el mapa)" else "Apagado"
@@ -953,6 +957,12 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                         spotifyOn -> Spotify.disconnect(context)
                         else -> Spotify.login(context)
                     }
+                },
+                voiceChannelLabel = if (voiceNavCh) "Voz por: canal de navegación" else "Voz por: multimedia",
+                onVoiceChannel = {
+                    voiceNavCh = !voiceNavCh
+                    voice.navChannel = voiceNavCh
+                    voice.test()
                 },
                 gpsStatus = gpsStatus,
                 onGpsFix = {
@@ -1111,24 +1121,23 @@ private fun MapPanel(
         uiSettings = mapUi,
     ) {
         route?.let { r ->
-            val from = progress?.segIndex ?: 0
-            val rest = buildList {
-                progress?.let { add(it.snapped) }
-                addAll(r.points.subList((from + 1).coerceAtMost(r.points.size), r.points.size))
-            }.ifEmpty { r.points }
+            // La línea de la ruta solo se recorta cada ~30 tramos (antes se redibujaba completa cada segundo)
+            val from = ((progress?.segIndex ?: 0) / 30) * 30
+            val rest = remember(r, from) {
+                r.points.subList(from.coerceAtMost(r.points.size - 1).coerceAtLeast(0), r.points.size).ifEmpty { r.points }
+            }
             Polyline(points = rest, color = Color(0xFF0B3D7A), width = 30f, zIndex = 1f)
             Polyline(points = rest, color = Color(0xFF4C8DF6), width = 18f, zIndex = 2f)
             // Tramos lentos (naranja) y con trancón (rojo) encima
-            r.traffic.filter { it.speed != "NORMAL" && it.endIdx > from }.forEach { span ->
-                val a = maxOf(span.startIdx, from + 1).coerceAtMost(r.points.size - 1)
-                val b = span.endIdx.coerceAtMost(r.points.size - 1)
-                if (b > a) {
-                    Polyline(
-                        points = r.points.subList(a, b + 1),
-                        color = if (span.speed == "TRAFFIC_JAM") Color(0xFFE53935) else Color(0xFFF9A825),
-                        width = 18f, zIndex = 3f
-                    )
+            val spans = remember(r, from) {
+                r.traffic.filter { it.speed != "NORMAL" && it.endIdx > from }.mapNotNull { span ->
+                    val a = maxOf(span.startIdx, from).coerceAtMost(r.points.size - 1)
+                    val b = span.endIdx.coerceAtMost(r.points.size - 1)
+                    if (b > a) r.points.subList(a, b + 1) to (span.speed == "TRAFFIC_JAM") else null
                 }
+            }
+            spans.forEach { (pts, jam) ->
+                Polyline(points = pts, color = if (jam) Color(0xFFE53935) else Color(0xFFF9A825), width = 18f, zIndex = 3f)
             }
         }
         destination?.let { d ->
@@ -2279,6 +2288,8 @@ private fun SettingsPanel(
     wakeHeard: String,
     micResult: String?,
     onMicTest: () -> Unit,
+    voiceChannelLabel: String,
+    onVoiceChannel: () -> Unit,
     gpsStatus: String,
     onGpsFix: () -> Unit,
     sensLabel: String,
@@ -2358,6 +2369,8 @@ private fun SettingsPanel(
                 }
             }
             SettingsButton(spotifyLabel, Icons.Rounded.MusicNote, primary = true, onClick = onSpotify)
+            SettingsButton(voiceChannelLabel, Icons.Rounded.VolumeUp, primary = false, onClick = onVoiceChannel)
+            Text("Si no oyes la voz, toca este botón para cambiar el canal (y prueba)", color = JoyColors.TextDim, fontSize = 12.sp)
             // GPS
             Column(
                 Modifier

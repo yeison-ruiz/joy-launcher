@@ -84,6 +84,7 @@ class WakeWord(private val context: Context) {
         this.onWake = onWake
         wanted = true
         if (running) return
+        error = null
         val m = model
         if (m == null) {
             if (_state.value == State.LOADING) return
@@ -97,93 +98,106 @@ class WakeWord(private val context: Context) {
     }
 
     @SuppressLint("MissingPermission")
-    private fun begin(m: Model) {
-        runCatching {
-            val rec = runCatching { Recognizer(m, 16000f, grammar) }.getOrElse { Recognizer(m, 16000f) }
-            runCatching { rec.setWords(true) }
-            recognizer = rec
-            val rate = 16000
-            val min = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-            // VOICE_COMMUNICATION activa la cancelación de eco del equipo (como en llamadas manos libres):
-            // le resta al micrófono la música que suena por los parlantes.
-            var audio = AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, 8192) * 2)
-            if (audio.state != AudioRecord.STATE_INITIALIZED) {
-                audio.release()
-                audio = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, 8192) * 2)
+    private fun createAudio(): AudioRecord? {
+        val rate = 16000
+        val min = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        val size = maxOf(min, 8192) * 2
+        // VOICE_COMMUNICATION activa la cancelación de eco del equipo (le resta la música de los parlantes)
+        for (src in listOf(MediaRecorder.AudioSource.VOICE_COMMUNICATION, MediaRecorder.AudioSource.VOICE_RECOGNITION, MediaRecorder.AudioSource.MIC)) {
+            val a = runCatching { AudioRecord(src, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, size) }.getOrNull() ?: continue
+            if (a.state == AudioRecord.STATE_INITIALIZED) {
+                if (android.media.audiofx.AcousticEchoCanceler.isAvailable()) runCatching { android.media.audiofx.AcousticEchoCanceler.create(a.audioSessionId)?.enabled = true }
+                if (AutomaticGainControl.isAvailable()) runCatching { AutomaticGainControl.create(a.audioSessionId)?.enabled = true }
+                if (NoiseSuppressor.isAvailable()) runCatching { NoiseSuppressor.create(a.audioSessionId)?.enabled = true }
+                return a
             }
-            check(audio.state == AudioRecord.STATE_INITIALIZED) { "el micrófono está ocupado" }
-            if (android.media.audiofx.AcousticEchoCanceler.isAvailable()) runCatching { android.media.audiofx.AcousticEchoCanceler.create(audio.audioSessionId)?.enabled = true }
-            if (AutomaticGainControl.isAvailable()) runCatching { AutomaticGainControl.create(audio.audioSessionId)?.enabled = true }
-            if (NoiseSuppressor.isAvailable()) runCatching { NoiseSuppressor.create(audio.audioSessionId)?.enabled = true }
-            running = true
-            _state.value = State.LISTENING
-            thread = Thread {
+            runCatching { a.release() }
+        }
+        return null
+    }
+
+    /** Se llama cuando el micrófono ya quedó libre después de oír "Oye Joy". */
+    @Volatile private var pendingWake: (() -> Unit)? = null
+
+    private fun begin(m: Model) {
+        val prev = thread
+        running = true
+        _state.value = State.LISTENING
+        // Todo el trabajo con el micrófono y el modelo ocurre en este hilo, y solo aquí se cierra:
+        // así nunca se cierra el reconocedor mientras está trabajando (eso tumbaba la app).
+        thread = Thread {
+            runCatching { prev?.join(4000) }
+            val rec = runCatching { Recognizer(m, 16000f, grammar) }.getOrNull()
+                ?: runCatching { Recognizer(m, 16000f) }.getOrNull()
+            if (rec == null) {
+                main.post { error = "No pude preparar el detector de voz"; _state.value = State.ERROR }
+                return@Thread
+            }
+            runCatching { rec.setWords(true) }
+            var audio: AudioRecord? = null
+            try {
+                audio = createAudio() ?: throw IllegalStateException("el micrófono está ocupado")
                 val buf = ShortArray(3200) // 0,2 s
                 var ambient = 300.0   // ruido de fondo (se va ajustando solo)
                 var segPeak = 0.0     // lo más fuerte de la frase actual
                 audio.startRecording()
-                try {
-                    while (running) {
-                        val n = audio.read(buf, 0, buf.size)
-                        if (n <= 0) continue
-                        // Volumen de este pedacito (antes de amplificar)
-                        var sum = 0.0
-                        for (i in 0 until n) { val v = buf[i].toDouble(); sum += v * v }
-                        val rms = kotlin.math.sqrt(sum / n)
-                        // Con música sonando se sube un poco más tu voz (la música ya se restó con el eco)
-                        val g = gain * (if (am.isMusicActive) 1.8f else 1f)
-                        for (i in 0 until n) {
-                            val v = (buf[i] * g).toInt()
-                            buf[i] = v.coerceIn(-32768, 32767).toShort()
+                while (running) {
+                    val n = audio.read(buf, 0, buf.size)
+                    if (n <= 0) { if (n < 0) Thread.sleep(50); continue }
+                    var sum = 0.0
+                    for (i in 0 until n) { val v = buf[i].toDouble(); sum += v * v }
+                    val rms = kotlin.math.sqrt(sum / n)
+                    val g = gain * (if (am.isMusicActive) 1.8f else 1f)
+                    for (i in 0 until n) {
+                        val v = (buf[i] * g).toInt()
+                        buf[i] = v.coerceIn(-32768, 32767).toShort()
+                    }
+                    val done = rec.acceptWaveForm(buf, n)
+                    val partialNow = if (done) "" else runCatching { JSONObject(rec.partialResult).optString("partial") }.getOrDefault("")
+                    if (done || partialNow.isNotBlank()) segPeak = maxOf(segPeak, rms)
+                    else ambient = ambient * 0.95 + rms * 0.05
+                    if (done) {
+                        val loudRatio = segPeak / maxOf(ambient, 80.0)
+                        segPeak = 0.0
+                        val res = runCatching { JSONObject(rec.result) }.getOrNull() ?: continue
+                        val text = res.optString("text")
+                        if (text.isNotBlank()) {
+                            val words = res.optJSONArray("result")
+                            val confs = if (words == null) emptyList() else (0 until words.length()).map { words.optJSONObject(it)?.optDouble("conf", 1.0) ?: 1.0 }
+                            main.post { if (running) check(text, confs, loudRatio) }
                         }
-                        val done = rec.acceptWaveForm(buf, n)
-                        val partialNow = if (done) "" else JSONObject(rec.partialResult).optString("partial")
-                        if (done || partialNow.isNotBlank()) segPeak = maxOf(segPeak, rms)
-                        else ambient = ambient * 0.95 + rms * 0.05
-                        if (done) {
-                            val loudRatio = segPeak / maxOf(ambient, 80.0)
-                            segPeak = 0.0
-                            val res = JSONObject(rec.result)
-                            val text = res.optString("text")
-                            if (text.isNotBlank()) {
-                                val words = res.optJSONArray("result")
-                                val confs = if (words == null) emptyList() else (0 until words.length()).map { words.getJSONObject(it).optDouble("conf", 1.0) }
-                                main.post { if (running) check(text, confs, loudRatio) }
-                            }
-                        } else {
-                            val p = partialNow
-                            if (p.isNotBlank()) main.post {
-                                _heard.value = p.takeLast(40)
-                                // Apenas oye "Oye…" con música sonando, baja la música para escuchar el "Joy" y tu orden
-                                if (running && am.isMusicActive && p.split(" ").any { it in firstWords }) MusicDuck.duck(context, 3500)
-                            }
+                    } else if (partialNow.isNotBlank()) {
+                        val p = partialNow
+                        main.post {
+                            _heard.value = p.takeLast(40)
+                            if (running && am.isMusicActive && p.split(" ").any { it in firstWords }) MusicDuck.duck(context, 3500)
                         }
                     }
-                } catch (e: Exception) {
-                    main.post { error = "Error del micrófono: " + e.message; _state.value = State.ERROR }
-                } finally {
-                    runCatching { audio.stop() }
-                    audio.release()
                 }
-            }.apply { isDaemon = true; start() }
-        }.onFailure { e -> error = "No pude abrir el micrófono: " + e.message; _state.value = State.ERROR }
+            } catch (e: Throwable) {
+                main.post { if (wanted) { error = "Error del micrófono: " + e.message; _state.value = State.ERROR } }
+            } finally {
+                runCatching { audio?.stop() }
+                runCatching { audio?.release() }
+                runCatching { rec.close() }
+                // Micrófono libre: ahora sí arranca el asistente
+                val cb = pendingWake
+                pendingWake = null
+                if (cb != null) main.post { cb() }
+            }
+        }.apply { isDaemon = true; name = "OyeJoy"; start() }
     }
 
     /** Suelta el micrófono (para que el asistente o una llamada lo use). */
     fun stop() {
         wanted = false
-        running = false
-        thread?.let { runCatching { it.join(600) } }
-        thread = null
-        recognizer?.let { runCatching { it.close() } }
-        recognizer = null
+        running = false   // el hilo termina solo y cierra todo de forma segura
         if (_state.value != State.ERROR) _state.value = State.OFF
     }
 
     fun release() {
         stop()
-        model?.let { runCatching { it.close() } }
-        model = null
+        // El modelo lo libera el sistema al cerrar la app (cerrarlo aquí podría chocar con el hilo)
     }
 
     /** Qué tan seguro debe estar el detector según la sensibilidad. */
@@ -209,8 +223,7 @@ class WakeWord(private val context: Context) {
         lastTrigger = now
         runCatching { ToneGenerator(AudioManager.STREAM_MUSIC, 80).startTone(ToneGenerator.TONE_PROP_ACK, 150) }
         if (am.isMusicActive) MusicDuck.duck(context, 12_000)
-        val cb = onWake
+        pendingWake = onWake
         stop()
-        cb?.invoke()
     }
 }

@@ -118,10 +118,13 @@ class RouteGeometry(val points: List<LatLng>, steps: List<Step>) {
 class Voice(context: Context, private val prefs: Prefs) {
     private var ready = false
     private var voices: List<android.speech.tts.Voice> = emptyList()
+    private var pending: String? = null
     private val tts: TextToSpeech = TextToSpeech(context.applicationContext) { status ->
         if (status == TextToSpeech.SUCCESS) {
             ready = true
             setup()
+            // Si alguien habló antes de que la voz estuviera lista, lo dice ahora
+            pending?.let { p -> pending = null; runCatching { tts.speak(p, TextToSpeech.QUEUE_FLUSH, null, "joy-pend") } }
         }
     }
 
@@ -133,11 +136,7 @@ class Voice(context: Context, private val prefs: Prefs) {
     init {
         enTts = TextToSpeech(context.applicationContext) { st ->
             if (st == TextToSpeech.SUCCESS) runCatching {
-                enTts.setAudioAttributes(
-                    android.media.AudioAttributes.Builder()
-                        .setUsage(android.media.AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
-                        .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build()
-                )
+                enTts.setAudioAttributes(attrs())
                 val best = (enTts.voices ?: emptySet())
                     .filter { it.locale.language == "en" && !it.features.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) }
                     .sortedWith(compareByDescending<android.speech.tts.Voice> { it.quality }.thenBy { if (it.locale.country == "US") 0 else 1 })
@@ -148,21 +147,29 @@ class Voice(context: Context, private val prefs: Prefs) {
         }
     }
 
+    /** Canal por el que sale la voz. Multimedia suena en todas las pantallas de carro. */
+    var navChannel: Boolean = prefs.voiceNavChannel
+        set(v) { field = v; prefs.voiceNavChannel = v; applyAttrs() }
+
+    private fun attrs() = android.media.AudioAttributes.Builder()
+        .setUsage(if (navChannel) android.media.AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE else android.media.AudioAttributes.USAGE_MEDIA)
+        .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH)
+        .build()
+
+    private fun applyAttrs() {
+        runCatching { if (ready) tts.setAudioAttributes(attrs()) }
+        runCatching { if (enReady) enTts.setAudioAttributes(attrs()) }
+    }
+
     private fun setup() = runCatching {
-        // Que baje el volumen de la música mientras habla, como los navegadores
-        tts.setAudioAttributes(
-            android.media.AudioAttributes.Builder()
-                .setUsage(android.media.AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
-                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH)
-                .build()
-        )
+        tts.setAudioAttributes(attrs())
         tts.setSpeechRate(1.0f)
         voices = (tts.voices ?: emptySet())
             .filter { it.locale.language == "es" && !it.features.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) }
             .sortedWith(
                 compareByDescending<android.speech.tts.Voice> { it.quality }
                     .thenBy { countryRank(it.locale.country) }
-                    .thenBy { if (it.isNetworkConnectionRequired) 0 else 1 }
+                    .thenBy { if (it.isNetworkConnectionRequired) 1 else 0 }   // primero las que no necesitan internet
             )
         val saved = prefs.voiceName
         val v = voices.firstOrNull { it.name == saved } ?: voices.firstOrNull()
@@ -193,8 +200,9 @@ class Voice(context: Context, private val prefs: Prefs) {
         return "Voz $n de ${voices.size}"
     }
 
-    fun say(text: String, english: Boolean = false) {
-        if (!enabled) return
+    /** [always] = true para el asistente: habla aunque hayas silenciado la voz de la ruta. */
+    fun say(text: String, english: Boolean = false, always: Boolean = false) {
+        if (!enabled && !always) return
         if (english && enReady) {
             runCatching { tts.stop() }
             runCatching { enTts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "joy-en-" + System.currentTimeMillis()) }
@@ -202,7 +210,7 @@ class Voice(context: Context, private val prefs: Prefs) {
     }
 
     private fun speakNow(text: String) {
-        if (!ready) return
+        if (!ready) { pending = text; return }
         runCatching { tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "joy-" + System.currentTimeMillis()) }
     }
 
