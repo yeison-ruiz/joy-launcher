@@ -2588,6 +2588,9 @@ private fun SettingsPanel(
             if (com.yeison.joylauncher.BuildConfig.MAPBOX_TOKEN.isNotBlank()) {
                 val ctxS = LocalContext.current
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SettingsButton("Girar carro", Icons.Rounded.RotateRight, primary = false) {
+                        val p = Prefs(ctxS); p.carRotation = (p.carRotation + 90f) % 360f
+                    }
                     SettingsButton("Carro −", Icons.Rounded.ZoomOut, primary = false) {
                         val p = Prefs(ctxS); p.carScale = (p.carScale / 1.25f).coerceAtLeast(2f)
                     }
@@ -2595,7 +2598,7 @@ private fun SettingsPanel(
                         val p = Prefs(ctxS); p.carScale = (p.carScale * 1.25f).coerceAtMost(200f)
                     }
                 }
-                Text("Tamaño del carro en el mapa", color = JoyColors.TextDim, fontSize = 12.sp)
+                Text("Si el carro 3D sale de lado o muy grande/pequeño, ajústalo aquí", color = JoyColors.TextDim, fontSize = 12.sp)
             }
             SettingsButton(buildingsLabel, Icons.Rounded.LocationCity, primary = false, onClick = onBuildings)
             Text("Si el mapa se pone lento, apaga los edificios 3D (la vista sigue inclinada)", color = JoyColors.TextDim, fontSize = 12.sp)
