@@ -25,6 +25,7 @@ class MainActivity : ComponentActivity() {
         media = MediaHub(applicationContext)
         location = LocationHub(applicationContext)
         com.yeison.joylauncher.data.CrashLog.install(applicationContext)
+        if (BuildConfig.MAPBOX_TOKEN.isNotBlank()) runCatching { com.mapbox.common.MapboxOptions.accessToken = BuildConfig.MAPBOX_TOKEN }
         com.yeison.joylauncher.data.Spotify.init(applicationContext)
         handleSpotify(intent)
         setContent {

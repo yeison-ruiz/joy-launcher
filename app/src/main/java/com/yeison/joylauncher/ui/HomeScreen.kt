@@ -133,7 +133,8 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
     var musicPanelOpen by remember { mutableStateOf(false) }
     var googleMisses by remember { mutableStateOf(0) }
     var buildings3D by remember { mutableStateOf(Prefs(context).buildings3D) }
-    var trafficAll by remember { mutableStateOf(Prefs(context).trafficAll) }
+    val useMapbox = BuildConfig.MAPBOX_TOKEN.isNotBlank()
+    var trafficAll by remember { mutableStateOf(if (useMapbox) Prefs(context).trafficMb else Prefs(context).trafficAll) }
     var errorDetail by remember { mutableStateOf<String?>(null) }
     // IA: lugares cercanos encontrados y respuesta larga para mostrar
     var nearbyPlaces by remember { mutableStateOf<List<Place>?>(null) }
@@ -691,20 +692,34 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                     .clip(RoundedCornerShape(topStart = 22.dp, bottomStart = 22.dp))
                     .background(JoyColors.MapBg)
             ) {
+                if (useMapbox) {
+                    MapboxPanel(
+                        buildings = buildings3D,
+                        trafficAll = trafficAll,
+                        location = loc,
+                        is3D = is3D,
+                        follow = follow,
+                        onUserMoved = { follow = false },
+                        route = route,
+                        destination = destination,
+                        progress = progress,
+                    )
+                } else {
                 MapPanel(
-                    buildings = buildings3D,
-                    trafficAll = trafficAll,
-                    hasLocationPermission = hasLocation,
-                    location = loc,
-                    is3D = is3D,
-                    follow = follow,
-                    onUserMoved = { follow = false },
-                    route = route,
-                    destination = destination,
-                    progress = progress,
-                )
+                        buildings = buildings3D,
+                        trafficAll = trafficAll,
+                        hasLocationPermission = hasLocation,
+                        location = loc,
+                        is3D = is3D,
+                        follow = follow,
+                        onUserMoved = { follow = false },
+                        route = route,
+                        destination = destination,
+                        progress = progress,
+                    )
+                }
                 // Horizonte tipo cielo/neblina y bordes suaves: le da profundidad 3D al mapa
-                if (is3D) {
+                if (is3D && !useMapbox) {
                     Box(
                         Modifier
                             .fillMaxWidth()
@@ -997,7 +1012,10 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                     }
                 },
                 trafficLabel = if (trafficAll) "Tráfico en todas las calles: sí" else "Tráfico: solo en mi ruta",
-                onTraffic = { trafficAll = !trafficAll; Prefs(context).trafficAll = trafficAll },
+                onTraffic = {
+                    trafficAll = !trafficAll
+                    if (useMapbox) Prefs(context).trafficMb = trafficAll else Prefs(context).trafficAll = trafficAll
+                },
                 buildingsLabel = if (buildings3D) "Edificios 3D: encendidos" else "Edificios 3D: apagados (más rápido)",
                 onBuildings = { buildings3D = !buildings3D; Prefs(context).buildings3D = buildings3D },
                 voiceChannelLabel = if (voiceNavCh) "Voz por: canal de navegación" else "Voz por: multimedia",
@@ -2466,6 +2484,21 @@ private fun SettingsPanel(
             }
             SettingsButton(spotifyLabel, Icons.Rounded.MusicNote, primary = true, onClick = onSpotify)
             SettingsButton(trafficLabel, Icons.Rounded.Traffic, primary = false, onClick = onTraffic)
+            if (com.yeison.joylauncher.BuildConfig.MAPBOX_TOKEN.isNotBlank()) {
+                val ctxS = LocalContext.current
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SettingsButton("Girar carro", Icons.Rounded.RotateRight, primary = false) {
+                        val p = Prefs(ctxS); p.carRotation = (p.carRotation + 90f) % 360f
+                    }
+                    SettingsButton("Carro −", Icons.Rounded.ZoomOut, primary = false) {
+                        val p = Prefs(ctxS); p.carScale = (p.carScale / 1.25f).coerceAtLeast(2f)
+                    }
+                    SettingsButton("Carro +", Icons.Rounded.ZoomIn, primary = false) {
+                        val p = Prefs(ctxS); p.carScale = (p.carScale * 1.25f).coerceAtMost(200f)
+                    }
+                }
+                Text("Si el carro 3D sale de lado o muy grande/pequeño, ajústalo aquí", color = JoyColors.TextDim, fontSize = 12.sp)
+            }
             SettingsButton(buildingsLabel, Icons.Rounded.LocationCity, primary = false, onClick = onBuildings)
             Text("Si el mapa se pone lento, apaga los edificios 3D (la vista sigue inclinada)", color = JoyColors.TextDim, fontSize = 12.sp)
             SettingsButton(voiceChannelLabel, Icons.Rounded.VolumeUp, primary = false, onClick = onVoiceChannel)
@@ -2501,7 +2534,7 @@ private fun SettingsPanel(
                 SettingsButton("Sensibilidad: $sensLabel", Icons.Rounded.GraphicEq, primary = true, onClick = onSens)
                 SettingsButton("Probar y escoger micrófono", Icons.Rounded.Mic, primary = false, onClick = onMicTest)
                 Text("Si tienes que gritar, súbela a Máxima. Si se activa sola, bájala.", color = JoyColors.TextDim, fontSize = 12.sp)
-                Text("Carro 3D: modelo “Car Concept” de Khronos glTF Sample Assets (CC BY 4.0)", color = JoyColors.TextDim, fontSize = 11.sp)
+                Text("Carro 3D: modelo “Car Concept” de Khronos glTF Sample Assets (CC BY 4.0). Mapa © Mapbox © OpenStreetMap", color = JoyColors.TextDim, fontSize = 11.sp)
             }
         }
     }

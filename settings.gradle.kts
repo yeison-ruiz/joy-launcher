@@ -10,6 +10,8 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        // Mapa de Mapbox
+        maven { url = uri("https://api.mapbox.com/downloads/v2/releases/maven") }
     }
 }
 rootProject.name = "JoyLauncher"

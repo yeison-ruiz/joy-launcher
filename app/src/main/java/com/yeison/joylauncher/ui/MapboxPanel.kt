@@ -1,0 +1,286 @@
+package com.yeison.joylauncher.ui
+
+import android.view.Gravity
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.foundation.layout.fillMaxSize
+import com.mapbox.android.gestures.MoveGestureDetector
+import com.mapbox.android.gestures.StandardScaleGestureDetector
+import com.mapbox.bindgen.Value
+import com.mapbox.geojson.Feature
+import com.mapbox.geojson.FeatureCollection
+import com.mapbox.geojson.LineString
+import com.mapbox.geojson.Point
+import com.mapbox.maps.CameraOptions
+import com.mapbox.maps.EdgeInsets
+import com.mapbox.maps.MapView
+import com.mapbox.maps.Style
+import com.mapbox.maps.extension.style.expressions.generated.Expression
+import com.mapbox.maps.extension.style.layers.addLayer
+import com.mapbox.maps.extension.style.layers.generated.circleLayer
+import com.mapbox.maps.extension.style.layers.generated.lineLayer
+import com.mapbox.maps.extension.style.layers.properties.generated.LineCap
+import com.mapbox.maps.extension.style.layers.properties.generated.LineJoin
+import com.mapbox.maps.extension.style.sources.addSource
+import com.mapbox.maps.extension.style.sources.generated.GeoJsonSource
+import com.mapbox.maps.extension.style.sources.generated.geoJsonSource
+import com.mapbox.maps.extension.style.sources.generated.vectorSource
+import com.mapbox.maps.extension.style.sources.getSourceAs
+import com.mapbox.maps.plugin.LocationPuck3D
+import com.mapbox.maps.plugin.PuckBearing
+import com.mapbox.maps.plugin.animation.MapAnimationOptions
+import com.mapbox.maps.plugin.animation.camera
+import com.mapbox.maps.plugin.attribution.attribution
+import com.mapbox.maps.plugin.compass.compass
+import com.mapbox.maps.plugin.gestures.OnMoveListener
+import com.mapbox.maps.plugin.gestures.OnScaleListener
+import com.mapbox.maps.plugin.gestures.gestures
+import com.mapbox.maps.plugin.locationcomponent.LocationConsumer
+import com.mapbox.maps.plugin.locationcomponent.LocationProvider
+import com.mapbox.maps.plugin.locationcomponent.location
+import com.mapbox.maps.plugin.logo.logo
+import com.mapbox.maps.plugin.scalebar.scalebar
+import com.yeison.joylauncher.data.Place
+import com.yeison.joylauncher.data.Prefs
+import com.yeison.joylauncher.data.Progress
+import com.yeison.joylauncher.data.RouteInfo
+
+/** Le pasa al mapa TU posición (la misma que usa la ruta), para que el carro 3D vaya pegado a la vía. */
+private class JoyLocationProvider : LocationProvider {
+    private var consumer: LocationConsumer? = null
+    private var last: Pair<Point, Double>? = null
+    override fun registerLocationConsumer(locationConsumer: LocationConsumer) {
+        consumer = locationConsumer
+        last?.let { (p, b) -> locationConsumer.onLocationUpdated(p); locationConsumer.onBearingUpdated(b) }
+    }
+    override fun unRegisterLocationConsumer(locationConsumer: LocationConsumer) {
+        if (consumer === locationConsumer) consumer = null
+    }
+    fun update(p: Point, bearing: Double) {
+        last = p to bearing
+        consumer?.onLocationUpdated(p)
+        consumer?.onBearingUpdated(bearing)
+    }
+}
+
+// Expresiones de estilo (JSON de Mapbox)
+private const val TRAFFIC_COLOR = """["match",["get","congestion"],
+  "low","#2bd4a8",
+  "moderate","#ffb547",
+  "heavy","#ff7a3d",
+  "severe","#e0233c",
+  "#2bd4a8"]"""
+private const val TRAFFIC_OPACITY = """["match",["get","congestion"],"low",0.38,"moderate",0.85,"heavy",0.9,"severe",0.95,0.4]"""
+private const val TRAFFIC_WIDTH = """["interpolate",["exponential",1.5],["zoom"],12,1.2,16,3.0,19,7.0]"""
+private const val SPAN_COLOR = """["match",["get","c"],"jam","#ff4d5e","#ffb547"]"""
+
+@Composable
+fun MapboxPanel(
+    buildings: Boolean,
+    trafficAll: Boolean,
+    location: android.location.Location?,
+    is3D: Boolean,
+    follow: Boolean,
+    onUserMoved: () -> Unit,
+    route: RouteInfo?,
+    destination: Place?,
+    progress: Progress?,
+) {
+    val ctx = LocalContext.current
+    val prefs = remember { Prefs(ctx) }
+    val provider = remember { JoyLocationProvider() }
+    var mapView by remember { mutableStateOf<MapView?>(null) }
+    var styleReady by remember { mutableStateOf(false) }
+    var baseZoom by remember { mutableStateOf(prefs.mapZoom) }
+    val carRot = remember { mutableStateOf(prefs.carRotation) }
+    val carScale = remember { mutableStateOf(prefs.carScale) }
+
+    AndroidView(
+        modifier = Modifier.fillMaxSize(),
+        factory = { c ->
+            MapView(c).also { mv ->
+                mapView = mv
+                mv.scalebar.enabled = false
+                mv.compass.enabled = false
+                // Logo y créditos de Mapbox (obligatorios): arriba del velocímetro, a la izquierda
+                mv.logo.position = Gravity.BOTTOM or Gravity.START
+                mv.logo.marginBottom = 300f
+                mv.logo.marginLeft = 20f
+                mv.attribution.position = Gravity.BOTTOM or Gravity.START
+                mv.attribution.marginBottom = 300f
+                mv.attribution.marginLeft = 220f
+                mv.gestures.pitchEnabled = true
+                mv.gestures.addOnMoveListener(object : OnMoveListener {
+                    override fun onMoveBegin(detector: MoveGestureDetector) { onUserMoved() }
+                    override fun onMove(detector: MoveGestureDetector): Boolean = false
+                    override fun onMoveEnd(detector: MoveGestureDetector) {}
+                })
+                mv.gestures.addOnScaleListener(object : OnScaleListener {
+                    override fun onScaleBegin(detector: StandardScaleGestureDetector) { onUserMoved() }
+                    override fun onScale(detector: StandardScaleGestureDetector) {}
+                    override fun onScaleEnd(detector: StandardScaleGestureDetector) {
+                        // Se recuerda el zoom que escogiste con los dedos
+                        val z = mv.mapboxMap.cameraState.zoom.toFloat().coerceIn(14.5f, 20.5f)
+                        baseZoom = z; prefs.mapZoom = z
+                    }
+                })
+                mv.location.setLocationProvider(provider)
+                mv.mapboxMap.loadStyle(Style.STANDARD) { style ->
+                    val m = mv.mapboxMap
+                    runCatching { m.setStyleImportConfigProperty("basemap", "lightPreset", Value.valueOf("night")) }
+                    runCatching { m.setStyleImportConfigProperty("basemap", "showPointOfInterestLabels", Value.valueOf(false)) }
+                    runCatching { m.setStyleImportConfigProperty("basemap", "showTransitLabels", Value.valueOf(false)) }
+                    // Tráfico de todas las calles, con colores elegantes (fluido = verde agua suave)
+                    runCatching {
+                        style.addSource(vectorSource("joy-traffic") { url("mapbox://mapbox.mapbox-traffic-v1") })
+                        style.addLayer(lineLayer("joy-traffic-layer", "joy-traffic") {
+                            sourceLayer("traffic")
+                            slot("middle")
+                            lineCap(LineCap.ROUND); lineJoin(LineJoin.ROUND)
+                            lineColor(Expression.fromRaw(TRAFFIC_COLOR))
+                            lineOpacity(Expression.fromRaw(TRAFFIC_OPACITY))
+                            lineWidth(Expression.fromRaw(TRAFFIC_WIDTH))
+                            lineEmissiveStrength(1.0)
+                        })
+                    }
+                    // Ruta: brillo, borde y línea
+                    style.addSource(geoJsonSource("joy-route") { featureCollection(FeatureCollection.fromFeatures(emptyList())) })
+                    style.addSource(geoJsonSource("joy-spans") { featureCollection(FeatureCollection.fromFeatures(emptyList())) })
+                    style.addSource(geoJsonSource("joy-dest") { featureCollection(FeatureCollection.fromFeatures(emptyList())) })
+                    style.addLayer(lineLayer("joy-route-glow", "joy-route") {
+                        slot("middle"); lineCap(LineCap.ROUND); lineJoin(LineJoin.ROUND)
+                        lineColor("#4c8df6"); lineOpacity(0.28); lineWidth(26.0); lineBlur(8.0); lineEmissiveStrength(1.0)
+                    })
+                    style.addLayer(lineLayer("joy-route-casing", "joy-route") {
+                        slot("middle"); lineCap(LineCap.ROUND); lineJoin(LineJoin.ROUND)
+                        lineColor("#1a4fa3"); lineWidth(15.0); lineEmissiveStrength(1.0)
+                    })
+                    style.addLayer(lineLayer("joy-route-line", "joy-route") {
+                        slot("middle"); lineCap(LineCap.ROUND); lineJoin(LineJoin.ROUND)
+                        lineColor("#6aa7ff"); lineWidth(9.0); lineEmissiveStrength(1.0)
+                    })
+                    style.addLayer(lineLayer("joy-spans-line", "joy-spans") {
+                        slot("middle"); lineCap(LineCap.ROUND); lineJoin(LineJoin.ROUND)
+                        lineColor(Expression.fromRaw(SPAN_COLOR)); lineWidth(9.0); lineEmissiveStrength(1.0)
+                    })
+                    style.addLayer(circleLayer("joy-dest-halo", "joy-dest") {
+                        slot("top"); circleRadius(16.0); circleColor("#ff4d5e"); circleOpacity(0.25); circleEmissiveStrength(1.0)
+                    })
+                    style.addLayer(circleLayer("joy-dest-dot", "joy-dest") {
+                        slot("top"); circleRadius(8.0); circleColor("#ff4d5e"); circleStrokeColor("#ffffff"); circleStrokeWidth(3.0); circleEmissiveStrength(1.0)
+                    })
+                    styleReady = true
+                }
+            }
+        }
+    )
+
+    // Carro 3D como tu ubicación
+    LaunchedEffect(mapView, carRot.value, carScale.value) {
+        val mv = mapView ?: return@LaunchedEffect
+        val s = carScale.value
+        mv.location.updateSettings {
+            enabled = true
+            locationPuck = LocationPuck3D(
+                modelUri = "asset://joy_car.glb",
+                modelScale = listOf(s, s, s),
+                modelRotation = listOf(0f, 0f, carRot.value),
+                modelCastShadows = true,
+                modelReceiveShadows = false,
+                modelEmissiveStrength = 0.6f,
+            )
+            puckBearingEnabled = true
+            puckBearing = PuckBearing.HEADING
+        }
+    }
+    // Ajustes del carro desde la pantalla de Ajustes
+    DisposableEffect(Unit) {
+        val l = Prefs.listen(ctx) { carRot.value = prefs.carRotation; carScale.value = prefs.carScale }
+        onDispose { Prefs.unlisten(ctx, l) }
+    }
+
+    // Edificios 3D encendidos/apagados
+    LaunchedEffect(styleReady, buildings) {
+        if (!styleReady) return@LaunchedEffect
+        runCatching { mapView?.mapboxMap?.setStyleImportConfigProperty("basemap", "show3dObjects", Value.valueOf(buildings)) }
+    }
+    // Tráfico de todas las calles visible o no
+    LaunchedEffect(styleReady, trafficAll) {
+        if (!styleReady) return@LaunchedEffect
+        runCatching {
+            mapView?.mapboxMap?.getStyle()?.setStyleLayerProperty("joy-traffic-layer", "visibility", Value.valueOf(if (trafficAll) "visible" else "none"))
+        }
+    }
+
+    // Ruta, tramos con trancón y destino
+    LaunchedEffect(styleReady, route, (progress?.segIndex ?: 0) / 30) {
+        if (!styleReady) return@LaunchedEffect
+        val style = mapView?.mapboxMap?.getStyle() ?: return@LaunchedEffect
+        val r = route
+        val routeSrc = style.getSourceAs<GeoJsonSource>("joy-route")
+        val spansSrc = style.getSourceAs<GeoJsonSource>("joy-spans")
+        if (r == null || r.points.size < 2) {
+            routeSrc?.featureCollection(FeatureCollection.fromFeatures(emptyList()))
+            spansSrc?.featureCollection(FeatureCollection.fromFeatures(emptyList()))
+            return@LaunchedEffect
+        }
+        val from = (((progress?.segIndex ?: 0) / 30) * 30).coerceIn(0, r.points.size - 2)
+        val pts = r.points.subList(from, r.points.size).map { Point.fromLngLat(it.longitude, it.latitude) }
+        routeSrc?.featureCollection(FeatureCollection.fromFeature(Feature.fromGeometry(LineString.fromLngLats(pts))))
+        val spans = r.traffic.filter { it.speed != "NORMAL" && it.endIdx > from }.mapNotNull { sp ->
+            val a = maxOf(sp.startIdx, from).coerceAtMost(r.points.size - 1)
+            val b = sp.endIdx.coerceAtMost(r.points.size - 1)
+            if (b <= a) null else Feature.fromGeometry(
+                LineString.fromLngLats(r.points.subList(a, b + 1).map { Point.fromLngLat(it.longitude, it.latitude) })
+            ).also { it.addStringProperty("c", if (sp.speed == "TRAFFIC_JAM") "jam" else "slow") }
+        }
+        spansSrc?.featureCollection(FeatureCollection.fromFeatures(spans))
+    }
+    LaunchedEffect(styleReady, destination) {
+        if (!styleReady) return@LaunchedEffect
+        val src = mapView?.mapboxMap?.getStyle()?.getSourceAs<GeoJsonSource>("joy-dest") ?: return@LaunchedEffect
+        val d = destination
+        src.featureCollection(
+            if (d == null) FeatureCollection.fromFeatures(emptyList())
+            else FeatureCollection.fromFeature(Feature.fromGeometry(Point.fromLngLat(d.latLng.longitude, d.latLng.latitude)))
+        )
+    }
+
+    // Posición del carro y cámara que lo sigue (carro siempre abajo, viendo el camino)
+    LaunchedEffect(mapView, location, progress?.snapped, follow, is3D) {
+        val mv = mapView ?: return@LaunchedEffect
+        val l = location ?: return@LaunchedEffect
+        val car = progress?.snapped?.let { Point.fromLngLat(it.longitude, it.latitude) } ?: Point.fromLngLat(l.longitude, l.latitude)
+        val moving = l.hasSpeed() && l.speed > 2.5f
+        val cur = mv.mapboxMap.cameraState.bearing
+        val heading = when {
+            progress != null -> progress.bearing.toDouble()
+            moving && l.hasBearing() -> l.bearing.toDouble()
+            else -> cur
+        }
+        provider.update(car, heading)
+        if (!follow) return@LaunchedEffect
+        val kmh = if (l.hasSpeed()) l.speed * 3.6f else 0f
+        val zoom = if (!is3D) 16.0 else (baseZoom - when {
+            kmh > 90 -> 1.1f; kmh > 60 -> 0.6f; kmh > 40 -> 0.25f; else -> 0f
+        }).toDouble()
+        val h = mv.height.toDouble().coerceAtLeast(1.0)
+        val cam = CameraOptions.Builder()
+            .center(car)
+            .zoom(zoom)
+            .pitch(if (is3D) 62.0 else 0.0)
+            .bearing(if (is3D) heading else 0.0)
+            // Relleno arriba: el carro queda en la parte de abajo de la pantalla
+            .padding(EdgeInsets(if (is3D) h * 0.42 else 0.0, 0.0, if (is3D) h * 0.05 else 0.0, 0.0))
+            .build()
+        mv.camera.easeTo(cam, MapAnimationOptions.mapAnimationOptions { duration(600) })
+    }
+}

@@ -26,7 +26,11 @@ jobs:
       - name: Revisar clave de IA
         env:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
-        run: if [ -n "$GROQ_API_KEY" ]; then echo "GROQ_KEY_OK"; else echo "GROQ_KEY_MISSING"; fi
+          MAPBOX_TOKEN: ${{ secrets.MAPBOX_TOKEN }}
+          MAPBOX_TOKEN: ${{ secrets.MAPBOX_TOKEN }}
+        run: |
+          if [ -n "$GROQ_API_KEY" ]; then echo "GROQ_KEY_OK"; else echo "GROQ_KEY_MISSING"; fi
+          if [ -n "$MAPBOX_TOKEN" ]; then echo "MAPBOX_KEY_OK"; else echo "MAPBOX_KEY_MISSING"; fi
       - name: Modelo de voz en español (Oye Joy)
         run: |
           curl -sSL -o model.zip https://alphacephei.com/vosk/models/vosk-model-small-es-0.42.zip

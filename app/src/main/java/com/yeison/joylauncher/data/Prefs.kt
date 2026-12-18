@@ -49,11 +49,34 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("traffic_all", false)
         set(v) = sp.edit().putBoolean("traffic_all", v).apply()
 
+    /** Tráfico en todas las calles con el mapa de Mapbox (colores propios, por defecto encendido). */
+    var trafficMb: Boolean
+        get() = sp.getBoolean("traffic_mb", true)
+        set(v) = sp.edit().putBoolean("traffic_mb", v).apply()
+
+    /** Giro del carro 3D (grados) por si el modelo queda mirando para otro lado. */
+    var carRotation: Float
+        get() = sp.getFloat("car_rot", 180f)
+        set(v) = sp.edit().putFloat("car_rot", v).apply()
+
+    /** Tamaño del carro 3D. */
+    var carScale: Float
+        get() = sp.getFloat("car_scale", 18f)
+        set(v) = sp.edit().putFloat("car_scale", v).apply()
+
     var voiceName: String?
         get() = sp.getString("voice_name", null)
         set(v) = sp.edit().putString("voice_name", v).apply()
 
     companion object {
+        fun listen(c: Context, onChange: () -> Unit): android.content.SharedPreferences.OnSharedPreferenceChangeListener {
+            val l = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> onChange() }
+            c.getSharedPreferences("joy", Context.MODE_PRIVATE).registerOnSharedPreferenceChangeListener(l)
+            return l
+        }
+        fun unlisten(c: Context, l: android.content.SharedPreferences.OnSharedPreferenceChangeListener) {
+            c.getSharedPreferences("joy", Context.MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(l)
+        }
         const val MAX_RAIL = 3
         const val CHROME = "com.android.chrome"
         private const val DEFAULT_RAIL = CHROME
