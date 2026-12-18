@@ -3,33 +3,31 @@
     xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <!-- Carretera -->
-    <path android:pathData="M26,108 L49,44 L59,44 L82,108 Z">
-        <aapt:attr name="android:fillColor">
-            <gradient android:type="linear" android:startX="54" android:startY="44" android:endX="54" android:endY="108">
-                <item android:offset="0" android:color="#00FFFFFF"/>
-                <item android:offset="1" android:color="#38FFFFFF"/>
+    <!-- Ruta verde -->
+    <path android:pathData="M26,100 C34,86 54,84 54,66"
+        android:strokeWidth="7" android:strokeLineCap="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient android:type="linear" android:startX="30" android:startY="96" android:endX="54" android:endY="64">
+                <item android:offset="0" android:color="#002EE08A"/>
+                <item android:offset="0.5" android:color="#FF2EE08A"/>
+                <item android:offset="1" android:color="#FF9CFFD0"/>
             </gradient>
         </aapt:attr>
     </path>
-    <path android:fillColor="#8CFFFFFF" android:pathData="M53,85 h2 v8 h-2 z"/>
-    <path android:fillColor="#66FFFFFF" android:pathData="M53.2,72 h1.6 v6 h-1.6 z"/>
-    <!-- Flecha de navegación -->
-    <path android:pathData="M54,30 L71,70 Q54,61 54,61 Q54,61 37,70 Z">
+    <!-- Flecha con dos caras (efecto 3D) -->
+    <path android:pathData="M54,28 L37,70 L54,61 Z">
         <aapt:attr name="android:fillColor">
-            <gradient android:type="linear" android:startX="54" android:startY="30" android:endX="54" android:endY="70">
+            <gradient android:type="linear" android:startX="38" android:startY="30" android:endX="54" android:endY="72">
                 <item android:offset="0" android:color="#FFFFFFFF"/>
-                <item android:offset="1" android:color="#FFD6E4FF"/>
+                <item android:offset="1" android:color="#FFE6ECFF"/>
             </gradient>
         </aapt:attr>
     </path>
-    <!-- Estrellita del asistente -->
-    <path android:pathData="M71,30 C71.5,34.5 73,36 77.5,36.5 C73,37 71.5,38.5 71,43 C70.5,38.5 69,37 64.5,36.5 C69,36 70.5,34.5 71,30 Z">
+    <path android:pathData="M54,28 L54,61 L71,70 Z">
         <aapt:attr name="android:fillColor">
-            <gradient android:type="linear" android:startX="64.5" android:startY="30" android:endX="77.5" android:endY="43">
-                <item android:offset="0" android:color="#FF4C8DF6"/>
-                <item android:offset="0.5" android:color="#FF9B72F2"/>
-                <item android:offset="1" android:color="#FFE26B9A"/>
+            <gradient android:type="linear" android:startX="54" android:startY="30" android:endX="70" android:endY="72">
+                <item android:offset="0" android:color="#FFC3D1FF"/>
+                <item android:offset="1" android:color="#FF8FA6F5"/>
             </gradient>
         </aapt:attr>
     </path>

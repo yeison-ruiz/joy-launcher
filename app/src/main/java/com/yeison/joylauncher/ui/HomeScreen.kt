@@ -34,6 +34,10 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.text.input.ImeAction
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.shape.CircleShape
@@ -2309,50 +2313,139 @@ private fun TripBar(
         SimpleDateFormat("h:mm a", Locale("es", "CO")).format(Date(System.currentTimeMillis() + it * 1000L))
     }
     val done = if (route != null && route.meters > 0 && remainingM != null) (1f - (remainingM / route.meters).toFloat()).coerceIn(0f, 1f) else 0f
-    val shape = RoundedCornerShape(22.dp)
-    Column(
+    val etaTime = remainingS?.let { Date(System.currentTimeMillis() + it * 1000L) }
+    val etaClock = etaTime?.let { SimpleDateFormat("h:mm", Locale("es", "CO")).format(it) }
+    val etaAmPm = etaTime?.let { SimpleDateFormat("a", Locale("es", "CO")).format(it) }
+    val distText = remainingM?.let { RouteGeometry.formatDistance(it) }
+    val distNum = distText?.substringBeforeLast(' ')
+    val distUnit = distText?.substringAfterLast(' ', "")
+
+    val mint = Color(0xFF7CFFB8)
+    val green = Color(0xFF2EE08A)
+    val shape = RoundedCornerShape(28.dp)
+    Box(
         modifier
-            .width(250.dp)
+            .width(300.dp)
             .clip(shape)
-            .background(Color(0xF0141820))
-            .border(1.dp, Color(0x1FFFFFFF), shape)
-            .padding(horizontal = 18.dp, vertical = 14.dp)
-    ) {
-        if (minutes == null) {
-            // Todavía sin ruta: decimos qué pasa en vez de mostrar rayas
-            Text(status ?: "Calculando ruta…", color = Color(0xFFC9D1DC), fontSize = 15.sp, fontWeight = FontWeight.Medium)
-        } else {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.weight(1f), verticalAlignment = Alignment.Bottom) {
-                    Text("$minutes", color = Color(0xFF5EE59A), fontSize = 36.sp, fontWeight = FontWeight.Bold, lineHeight = 38.sp)
-                    Spacer(Modifier.width(4.dp))
-                    Text("min", color = Color(0xFF5EE59A), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 6.dp))
-                }
-                Icon(
-                    if (voiceOn) Icons.Rounded.VolumeUp else Icons.Rounded.VolumeOff,
-                    if (voiceOn) "Silenciar voz" else "Activar voz",
-                    tint = if (voiceOn) Color(0xFFC9D1DC) else Color(0xFF6B7380),
-                    modifier = Modifier.size(40.dp).clip(CircleShape).combinedClickable(onClick = onVoice, onLongClick = onNextVoice).padding(8.dp)
+            .background(Brush.verticalGradient(listOf(Color(0xF51B2232), Color(0xF50B0F17))))
+            .drawBehind {
+                // Resplandor verde suave detrás del número grande
+                drawCircle(
+                    Brush.radialGradient(
+                        listOf(Color(0x3326E58A), Color(0x0026E58A)),
+                        center = Offset(size.width * 0.22f, size.height * 0.16f),
+                        radius = size.width * 0.62f
+                    ),
+                    radius = size.width * 0.62f,
+                    center = Offset(size.width * 0.22f, size.height * 0.16f)
                 )
             }
-            Text(
-                (remainingM?.let { RouteGeometry.formatDistance(it) } ?: "") + "  ·  " + (eta ?: ""),
-                color = Color(0xFF9AA4B2), fontSize = 15.sp
-            )
+            .border(1.dp, Brush.verticalGradient(listOf(Color(0x40FFFFFF), Color(0x0AFFFFFF))), shape)
+            .padding(start = 22.dp, end = 16.dp, top = 16.dp, bottom = 16.dp)
+    ) {
+        Column {
+            if (minutes == null) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 10.dp)) {
+                    CircularProgressIndicator(color = green, strokeWidth = 2.5.dp, modifier = Modifier.size(22.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Text(status ?: "Calculando ruta…", color = Color(0xFFD4DBE6), fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                }
+            } else {
+                Row(verticalAlignment = Alignment.Top) {
+                    Row(Modifier.weight(1f), verticalAlignment = Alignment.Bottom) {
+                        Text(
+                            "$minutes",
+                            style = TextStyle(
+                                brush = Brush.verticalGradient(listOf(Color(0xFFD9FFEA), mint, green)),
+                                fontSize = 64.sp, lineHeight = 64.sp, fontWeight = FontWeight.Black,
+                                letterSpacing = (-2).sp,
+                                shadow = androidx.compose.ui.graphics.Shadow(Color(0xB32EE08A), Offset.Zero, 36f)
+                            )
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            "min", color = mint, fontSize = 20.sp, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(bottom = 10.dp)
+                        )
+                    }
+                    Icon(
+                        if (voiceOn) Icons.Rounded.VolumeUp else Icons.Rounded.VolumeOff,
+                        if (voiceOn) "Silenciar voz" else "Activar voz",
+                        tint = if (voiceOn) Color.White else Color(0xFF7A8494),
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(Color(0x14FFFFFF))
+                            .combinedClickable(onClick = onVoice, onLongClick = onNextVoice)
+                            .padding(11.dp)
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TripStat("Llegada", etaClock ?: "--", etaAmPm ?: "", Modifier.weight(1f))
+                    Box(Modifier.width(1.dp).height(36.dp).background(Color(0x1FFFFFFF)))
+                    Spacer(Modifier.width(16.dp))
+                    TripStat("Faltan", distNum ?: "--", distUnit ?: "", Modifier.weight(1f))
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            // Barra de avance con punto luminoso
+            BoxWithConstraints(Modifier.fillMaxWidth().padding(end = 6.dp).height(12.dp)) {
+                val w = maxWidth
+                Box(Modifier.align(Alignment.CenterStart).fillMaxWidth().height(4.dp).clip(Pill).background(Color(0x17FFFFFF)))
+                Box(
+                    Modifier.align(Alignment.CenterStart).fillMaxWidth(done.coerceAtLeast(0.02f)).height(4.dp).clip(Pill)
+                        .background(Brush.horizontalGradient(listOf(Color(0xFF1C9E63), green, mint)))
+                )
+                Box(
+                    Modifier
+                        .align(Alignment.CenterStart)
+                        .offset(x = (w - 12.dp) * done)
+                        .size(12.dp)
+                        .drawBehind {
+                            drawCircle(Brush.radialGradient(listOf(Color(0x992EE08A), Color(0x002EE08A))), radius = size.minDimension)
+                        }
+                        .clip(CircleShape)
+                        .background(Color.White)
+                )
+            }
+            Spacer(Modifier.height(14.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.size(32.dp).clip(CircleShape).background(Color(0x24FF6B78)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Rounded.Place, null, tint = Color(0xFFFF7A86), modifier = Modifier.size(18.dp))
+                }
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    place.name, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    "Terminar", color = Color(0xFFFF8A94), fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .clip(Pill)
+                        .background(Color(0x26FF4D5E))
+                        .clickable(onClick = onCancel)
+                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                )
+            }
         }
-        Spacer(Modifier.height(12.dp))
-        Box(Modifier.fillMaxWidth().height(3.dp).clip(Pill).background(Color(0x1AFFFFFF))) {
-            Box(Modifier.fillMaxWidth(done).fillMaxHeight().clip(Pill).background(Color(0xFF5EE59A)))
-        }
-        Spacer(Modifier.height(12.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Rounded.Place, null, tint = Color(0xFFFF6B78), modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(place.name, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            Text(
-                "Terminar", color = Color(0xFFFF7A85), fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.clip(Pill).clickable(onClick = onCancel).padding(horizontal = 8.dp, vertical = 6.dp)
-            )
+    }
+}
+
+@Composable
+private fun TripStat(label: String, value: String, unit: String, modifier: Modifier) {
+    Column(modifier) {
+        Text(label, color = Color(0xFF8C96A6), fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(value, color = Color.White, fontSize = 26.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp)
+            if (unit.isNotBlank()) {
+                Spacer(Modifier.width(4.dp))
+                Text(unit, color = Color(0xFFAEB7C4), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 3.dp))
+            }
         }
     }
 }
