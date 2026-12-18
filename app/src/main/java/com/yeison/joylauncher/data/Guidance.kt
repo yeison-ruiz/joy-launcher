@@ -131,43 +131,15 @@ class Voice(context: Context, private val prefs: Prefs) {
         if (status == TextToSpeech.SUCCESS) {
             ready = true
             setup()
-            runCatching {
-                tts.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
-                    override fun onStart(id: String?) {}
-                    override fun onDone(id: String?) {}
-                    @Deprecated("Deprecated in Java")
-                    override fun onError(id: String?) { voiceFailed() }
-                    override fun onError(id: String?, code: Int) { voiceFailed() }
-                })
-            }
             // Si alguien habló antes de que la voz estuviera lista, lo dice ahora
             pending?.let { p -> pending = null; runCatching { tts.speak(p, TextToSpeech.QUEUE_FLUSH, null, "joy-pend") } }
         } else ready = false
-    }
-
-    @Volatile private var lastFailed: String? = null
-    private val badVoices = HashSet<String>()
-
-    /** La voz escogida no sonó: la marcamos y repetimos con la siguiente que funcione. */
-    private fun voiceFailed() {
-        val text = lastFailed ?: return
-        val cur = runCatching { tts.voice?.name }.getOrNull()
-        if (cur != null && badVoices.add(cur)) {
-            val next = voices.firstOrNull { it.name !in badVoices }
-            if (next != null) {
-                runCatching { tts.voice = next }
-                runCatching { tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "joy-retry-" + System.currentTimeMillis()) }
-                return
-            }
-        }
-        restart(text)
     }
 
     private fun restart(text: String?) {
         val now = System.currentTimeMillis()
         if (now - lastRestart < 4000) return
         lastRestart = now
-        lastFailed = null
         pending = text
         ready = false
         runCatching { tts.shutdown() }
@@ -218,7 +190,7 @@ class Voice(context: Context, private val prefs: Prefs) {
                     .thenBy { countryRank(it.locale.country) }
             )
         val saved = prefs.voiceName
-        val v = voices.firstOrNull { it.name == saved && it.name !in badVoices } ?: voices.firstOrNull { it.name !in badVoices }
+        val v = voices.firstOrNull { it.name == saved } ?: voices.firstOrNull()
         if (v != null) tts.voice = v else if (tts.setLanguage(Locale("es", "US")) < 0) tts.setLanguage(Locale("es"))
     }
 
@@ -229,7 +201,8 @@ class Voice(context: Context, private val prefs: Prefs) {
         if (!ready) return "Cargando voces…"
         if (voices.isEmpty()) return "Voz del sistema (no hay voces en español instaladas)"
         val i = voices.indexOfFirst { it.name == tts.voice?.name }
-        return "Voz ${if (i < 0) 1 else i + 1} de ${voices.size}"
+        val net = voices.getOrNull(i)?.isNetworkConnectionRequired == true
+        return "Voz ${if (i < 0) 1 else i + 1} de ${voices.size}" + if (net) " (usa internet, puede demorarse)" else " (sin internet, rápida)"
     }
 
     fun test() = speakNow("Hola Yeison, así sueno. En 300 metros, gira a la derecha.")
@@ -242,8 +215,8 @@ class Voice(context: Context, private val prefs: Prefs) {
         tts.voice = v
         prefs.voiceName = v.name
         val n = voices.indexOf(v) + 1
-        speakNow("Hola, esta es la voz $n de ${voices.size}. ¿Te gusta cómo sueno?")
-        return "Voz $n de ${voices.size}"
+        speakNow("Hola, esta es la voz $n. ¿Te gusta cómo sueno?")
+        return "Voz $n de ${voices.size}" + if (v.isNetworkConnectionRequired) " · usa internet, puede demorarse" else " · sin internet, rápida"
     }
 
     /** [always] = true para el asistente: habla aunque hayas silenciado la voz de la ruta. */
@@ -258,13 +231,7 @@ class Voice(context: Context, private val prefs: Prefs) {
     }
 
     private fun speakNow(text: String) {
-        if (!ready) {
-            pending = text
-            // Lleva rato sin estar lista: reconectamos el motor de voz
-            if (System.currentTimeMillis() - lastRestart > 8000) restart(text)
-            return
-        }
-        lastFailed = text
+        if (!ready) { pending = text; return }
         val r = runCatching { tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "joy-" + System.currentTimeMillis()) }
             .getOrDefault(TextToSpeech.ERROR)
         if (r == TextToSpeech.ERROR) restart(text)

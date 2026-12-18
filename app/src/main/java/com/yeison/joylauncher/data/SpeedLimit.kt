@@ -33,7 +33,7 @@ object SpeedLimit {
         // 3) Pedimos las calles de alrededor (como mucho cada 12 s o si te moviste 300 m)
         val now = System.currentTimeMillis()
         val moved = FloatArray(1).also { Location.distanceBetween(lat, lng, lastQueryLat, lastQueryLng, it) }[0]
-        if (now - lastQueryAt < 12_000 && moved < 300) return@withContext null
+        if (moved < 200 && now - lastQueryAt < 90_000) return@withContext null
         lastQueryAt = now; lastQueryLat = lat; lastQueryLng = lng
         nearby = runCatching { fetch(lat, lng) }.getOrDefault(emptyList())
         val best = bestOf(nearby, lat, lng, bearing)
@@ -44,7 +44,7 @@ object SpeedLimit {
     fun reset() { current = null }
 
     private fun fetch(lat: Double, lng: Double): List<Way> {
-        val q = "[out:json][timeout:8];way(around:300,$lat,$lng)[highway][maxspeed];out tags geom;"
+        val q = "[out:json][timeout:8];way(around:120,$lat,$lng)[highway][maxspeed];out tags geom;"
         val body = "data=" + URLEncoder.encode(q, "UTF-8")
         for (host in listOf("https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter")) {
             val r = runCatching {

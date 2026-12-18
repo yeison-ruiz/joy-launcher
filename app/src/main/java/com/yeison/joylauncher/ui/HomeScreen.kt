@@ -753,10 +753,13 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
     LaunchedEffect(Unit) {
         while (true) {
             val l = location.location.value
-            speedLimit = if (l != null) runCatching {
-                SpeedLimit.at(l.latitude, l.longitude, if (l.hasBearing() && location.speedKmh.value > 8) l.bearing else null)
-            }.getOrNull() else null
-            delay(3000)
+            // Solo cuando vas andando: parqueado no gasta internet ni procesador
+            if (l != null && location.speedKmh.value >= 8) {
+                speedLimit = runCatching {
+                    SpeedLimit.at(l.latitude, l.longitude, if (l.hasBearing()) l.bearing else null)
+                }.getOrNull()
+            }
+            delay(4000)
         }
     }
     // Aviso cuando vas pasado del límite más de 3 segundos (una vez por vez que te pases)
