@@ -529,14 +529,6 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
             }
             Command.Play -> {
                 if (media.hasSession()) media.play() else Actions.mediaKey(context, android.view.KeyEvent.KEYCODE_MEDIA_PLAY)
-                // Si no había nada sonando, abrimos Spotify y le damos play
-                if (!nowPlaying.isPlaying && nowPlaying.title.isBlank()) scope.launch {
-                    if (!media.hasSession()) {
-                        Apps.launch(context, Apps.SPOTIFY)
-                        delay(2500)
-                        Actions.mediaKey(context, android.view.KeyEvent.KEYCODE_MEDIA_PLAY)
-                    }
-                }
                 assistantMsg = "Poniendo música"
             }
             Command.Pause -> {
@@ -551,56 +543,8 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                 if (media.hasSession()) media.previous() else Actions.mediaKey(context, android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS)
                 assistantMsg = "Canción anterior"
             }
-            is Command.PlaySearch -> scope.launch {
-                // Todo sin salir del mapa: se le habla a Spotify por detrás
-                val q = cmd.query
-                if (Spotify.connected.value) {
-                    assistantMsg = "Buscando $q…"
-                    val played = Spotify.play(context, q) { Actions.mediaKey(context, android.view.KeyEvent.KEYCODE_MEDIA_PLAY) }
-                    if (played != null) {
-                        showMusic = true
-                        if (played.panel != null) { artistPanel = played.panel; panelTab = 0; musicPanelOpen = true }
-                        reply("Poniendo ${played.label}")
-                    }
-                    else reply(Spotify.lastError ?: "No pude ponerla")
-                    return@launch
-                }
-                if (Spotify.configured) {
-                    reply("Primero conecta Spotify: Ajustes, Conectar Spotify")
-                    showSettings = true
-                    return@launch
-                }
-                val before = media.state.value.title
-                assistantMsg = "Buscando $q…"
-                if (media.sessionOf(Apps.SPOTIFY) == null) {
-                    // Despierta Spotify en segundo plano con la tecla "play" (no abre su pantalla)
-                    Actions.mediaKey(context, android.view.KeyEvent.KEYCODE_MEDIA_PLAY)
-                    var tries = 0
-                    while (media.sessionOf(Apps.SPOTIFY) == null && tries < 20) { delay(250); tries++ }
-                }
-                if (!media.playInApp(Apps.SPOTIFY, q)) {
-                    reply("Abre Spotify una vez y vuelve a intentarlo"); return@launch
-                }
-                showMusic = true
-                var changed = false
-                repeat(16) {
-                    if (!changed) {
-                        delay(250)
-                        media.refreshSessions()
-                        val now = media.state.value
-                        changed = now.title.isNotBlank() && now.title != before
-                    }
-                }
-                if (changed) reply("Poniendo $q")
-                else reply("Spotify no puso $q. Pon la canción a mano y avísame")
-            }
-            is Command.PlayPlaylist -> scope.launch {
-                if (!Spotify.connected.value) { reply("Primero conecta Spotify en Ajustes"); return@launch }
-                assistantMsg = "Buscando tu playlist ${cmd.name}…"
-                val name = Spotify.playPlaylistNamed(context, cmd.name) { Actions.mediaKey(context, android.view.KeyEvent.KEYCODE_MEDIA_PLAY) }
-                if (name != null) { showMusic = true; reply("Poniendo tu playlist $name") }
-                else reply(Spotify.lastError ?: "No encontré esa playlist")
-            }
+            is Command.PlaySearch -> reply("Quité Spotify de la app para que el mapa y el asistente vayan rápido. Pon la música en el reproductor y yo te la pauso o te la paso")
+            is Command.PlayPlaylist -> reply("Quité Spotify de la app para que el mapa y el asistente vayan rápido. Pon la música en el reproductor y yo te la pauso o te la paso")
             is Command.OpenApp -> scope.launch {
                 val all = withContext(Dispatchers.IO) { Apps.loadAll(context) }
                 val app = Actions.findApp(all, cmd.name)
@@ -689,13 +633,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
             "navigate" -> if (act.query.isNotBlank()) execute(Command.Navigate(act.query)) else reply(say)
             "nearby" -> findNearby(CommandParser.genericPlace("un " + act.query) ?: act.query.ifBlank { text })
             "play" -> execute(Command.PlaySearch(act.query))
-            "play_mood" -> {
-                if (!Spotify.connected.value) { reply("Primero conecta Spotify en Ajustes"); return@launch }
-                assistantMsg = "Buscando ${act.query}…"
-                val name = Spotify.playMood(context, act.query, wakeSpotify)
-                if (name != null) { showMusic = true; reply(say.ifBlank { "Poniendo $name" }) }
-                else reply(Spotify.lastError ?: "No encontré esa música")
-            }
+            "play_mood" -> reply("Quité Spotify de la app para que el mapa y el asistente vayan rápido. Pon la música en el reproductor y yo te la pauso o te la paso")
             "playlist" -> execute(Command.PlayPlaylist(act.query))
             "pause" -> execute(Command.Pause)
             "resume" -> execute(Command.Play)
@@ -1168,51 +1106,6 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
             )
         }
 
-        // Panel de música: canciones del artista y tus playlists (se despliega desde la derecha)
-        LaunchedEffect(musicPanelOpen, panelTab) {
-            if (musicPanelOpen && panelTab == 1 && myPlaylists == null && Spotify.connected.value) myPlaylists = Spotify.playlists(context)
-        }
-        AnimatedVisibility(
-            visible = musicPanelOpen,
-            enter = slideInHorizontally { it } + fadeIn(),
-            exit = slideOutHorizontally { it } + fadeOut(),
-            modifier = Modifier.align(Alignment.CenterEnd)
-        ) {
-            val wakeSpotify = { Actions.mediaKey(context, android.view.KeyEvent.KEYCODE_MEDIA_PLAY) }
-            MusicPanel(
-                artist = artistPanel,
-                playlists = myPlaylists,
-                tab = panelTab,
-                connected = Spotify.connected.collectAsState().value,
-                nowTitle = nowPlaying.title,
-                onTab = { panelTab = it; panelTouch++ },
-                onPlayTrack = { idx ->
-                    panelTouch++
-                    val p = artistPanel
-                    if (p != null) scope.launch {
-                        if (Spotify.playFromPanel(context, p, idx, wakeSpotify)) showMusic = true
-                        else reply(Spotify.lastError ?: "No pude ponerla")
-                    }
-                },
-                onPlayAll = {
-                    panelTouch++
-                    val p = artistPanel
-                    if (p != null) scope.launch {
-                        if (Spotify.playFromPanel(context, p, 0, wakeSpotify)) showMusic = true
-                        else reply(Spotify.lastError ?: "No pude ponerla")
-                    }
-                },
-                onPlayPlaylist = { pl ->
-                    panelTouch++
-                    scope.launch {
-                        if (Spotify.playContext(context, pl.uri, wakeSpotify)) { showMusic = true; assistantMsg = "Poniendo ${pl.name}" }
-                        else reply(Spotify.lastError ?: "No pude ponerla")
-                    }
-                },
-                onConnect = { showSettings = true; musicPanelOpen = false },
-                onClose = { musicPanelOpen = false }
-            )
-        }
 
         AnimatedVisibility(visible = showDrawer, enter = fadeIn(), exit = fadeOut()) {
             AppDrawer(
@@ -2384,7 +2277,6 @@ private fun MediaCard(onLibrary: () -> Unit, np: NowPlaying, hasAccess: Boolean,
                     color = JoyColors.TextDim, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
             }
-            MediaButton(Icons.Rounded.QueueMusic, "Canciones y playlists", 40.dp) { onLibrary() }
             MediaButton(Icons.Rounded.SkipPrevious, "Anterior", 40.dp) { media.previous() }
             Box(
                 Modifier
@@ -2944,7 +2836,6 @@ private fun SettingsPanel(
                     Box(Modifier.size(24.dp).clip(CircleShape).background(Color.White))
                 }
             }
-            SettingsButton(spotifyLabel, Icons.Rounded.MusicNote, primary = true, onClick = onSpotify)
             SettingsButton(trafficLabel, Icons.Rounded.Traffic, primary = false, onClick = onTraffic)
             if (com.yeison.joylauncher.BuildConfig.MAPBOX_TOKEN.isNotBlank()) {
                 val ctxS = LocalContext.current

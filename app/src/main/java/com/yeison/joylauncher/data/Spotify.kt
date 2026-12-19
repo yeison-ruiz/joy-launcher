@@ -29,7 +29,7 @@ object Spotify {
         "user-library-read user-library-modify user-read-recently-played user-top-read playlist-read-private playlist-read-collaborative"
     private val clientId get() = BuildConfig.SPOTIFY_CLIENT_ID
 
-    val configured get() = clientId.isNotBlank()
+    val configured get() = false   // Spotify quitado: ponía lento el mapa y el asistente
 
     private val _connected = MutableStateFlow(false)
     val connected: StateFlow<Boolean> = _connected
@@ -39,7 +39,7 @@ object Spotify {
     private fun sp(c: Context) = c.getSharedPreferences("spotify", Context.MODE_PRIVATE)
 
     fun init(c: Context) {
-        _connected.value = sp(c).getString("refresh", null) != null
+        _connected.value = false
     }
 
     fun disconnect(c: Context) {
