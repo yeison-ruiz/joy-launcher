@@ -93,6 +93,7 @@ fun MapboxPanel(
     route: RouteInfo?,
     destination: Place?,
     progress: Progress?,
+    carSnap: com.google.android.gms.maps.model.LatLng? = null,
 ) {
     val ctx = LocalContext.current
     val prefs = remember { Prefs(ctx) }
@@ -262,10 +263,10 @@ fun MapboxPanel(
     }
 
     // Posición del carro y cámara que lo sigue (carro siempre abajo, viendo el camino)
-    LaunchedEffect(mapView, location, progress?.snapped, follow, is3D) {
+    LaunchedEffect(mapView, location, progress?.snapped, carSnap, follow, is3D) {
         val mv = mapView ?: return@LaunchedEffect
         val l = location ?: return@LaunchedEffect
-        val car = progress?.snapped?.let { Point.fromLngLat(it.longitude, it.latitude) } ?: Point.fromLngLat(l.longitude, l.latitude)
+        val car = (progress?.snapped ?: carSnap)?.let { Point.fromLngLat(it.longitude, it.latitude) } ?: Point.fromLngLat(l.longitude, l.latitude)
         val moving = l.hasSpeed() && l.speed > 2.5f
         val cur = mv.mapboxMap.cameraState.bearing
         val heading = when {

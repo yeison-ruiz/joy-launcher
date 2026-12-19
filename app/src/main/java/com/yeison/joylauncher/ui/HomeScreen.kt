@@ -106,6 +106,7 @@ import com.yeison.joylauncher.data.Prefs
 import com.yeison.joylauncher.data.Messages
 import com.yeison.joylauncher.data.Favorites
 import com.yeison.joylauncher.data.SpeedLimit
+import com.yeison.joylauncher.data.RoadSnap
 import com.yeison.joylauncher.data.OfflineMaps
 import com.yeison.joylauncher.data.Updater
 import com.yeison.joylauncher.data.Listener
@@ -284,6 +285,16 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
     var offCount by remember { mutableIntStateOf(0) }
     var lastReroute by remember { mutableLongStateOf(0L) }
     LaunchedEffect(route) { lastSeg = 0; progress = null }
+    // Total del viaje: se fija con la primera ruta y NO se reinicia cuando la ruta se recalcula en camino
+    var tripTotal by remember(destination) { mutableStateOf(0.0) }
+    LaunchedEffect(route) { route?.let { r -> if (r.meters > tripTotal) tripTotal = r.meters.toDouble() } }
+    // Sin ruta: el carro se pega a la calle más cercana (el GPS solo lo ponía encima de las casas)
+    var roadPos by remember { mutableStateOf<LatLng?>(null) }
+    LaunchedEffect(loc, route) {
+        val l = loc
+        roadPos = if (route != null || l == null || (l.hasAccuracy() && l.accuracy > 60f)) null
+        else runCatching { RoadSnap.snap(l.latitude, l.longitude, if (l.hasBearing() && l.hasSpeed() && l.speed > 2.5f) l.bearing else null) }.getOrNull()
+    }
     LaunchedEffect(loc, geo) {
         val g = geo ?: run { progress = null; return@LaunchedEffect }
         val l = loc ?: return@LaunchedEffect
@@ -854,6 +865,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                         route = route,
                         destination = destination,
                         progress = progress,
+                        carSnap = roadPos,
                     )
                 } else {
                 MapPanel(
@@ -1005,6 +1017,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                         place = dest,
                         route = route,
                         progress = progress,
+                        tripTotal = tripTotal,
                         voiceOn = voiceOn,
                         onVoice = { voiceOn = !voiceOn },
                         onNextVoice = { android.widget.Toast.makeText(context, voice.nextVoice(), android.widget.Toast.LENGTH_SHORT).show() },
@@ -2570,6 +2583,7 @@ private fun TripBar(
     place: Place,
     route: RouteInfo?,
     progress: Progress?,
+    tripTotal: Double,
     voiceOn: Boolean,
     onVoice: () -> Unit,
     onNextVoice: () -> Unit,
@@ -2584,7 +2598,9 @@ private fun TripBar(
     val eta = remainingS?.let {
         SimpleDateFormat("h:mm a", Locale("es", "CO")).format(Date(System.currentTimeMillis() + it * 1000L))
     }
-    val done = if (route != null && route.meters > 0 && remainingM != null) (1f - (remainingM / route.meters).toFloat()).coerceIn(0f, 1f) else 0f
+    // Avance sobre el viaje completo (desde donde arrancaste), no sobre el último recálculo
+    val total = maxOf(tripTotal, route?.meters?.toDouble() ?: 0.0)
+    val done = if (total > 0 && remainingM != null) (1f - (remainingM / total).toFloat()).coerceIn(0f, 1f) else 0f
     val etaTime = remainingS?.let { Date(System.currentTimeMillis() + it * 1000L) }
     val etaClock = etaTime?.let { SimpleDateFormat("h:mm", Locale("es", "CO")).format(it) }
     val etaAmPm = etaTime?.let { SimpleDateFormat("a", Locale("es", "CO")).format(it) }
