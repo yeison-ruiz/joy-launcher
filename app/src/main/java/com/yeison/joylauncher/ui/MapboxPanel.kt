@@ -80,6 +80,11 @@ private const val TRAFFIC_COLOR = """["match",["get","congestion"],
 // Fluido casi invisible (para que el mapa no se vea pintado de verde); lento/trancón bien visibles
 private const val TRAFFIC_OPACITY = """["match",["get","congestion"],"low",0.0,"moderate",0.9,"heavy",0.95,"severe",1.0,0.0]"""
 private const val TRAFFIC_WIDTH = """["interpolate",["exponential",1.5],["zoom"],12,2.0,16,4.5,19,9.0]"""
+// Anchos de la ruta según el zoom (de lejos fina, de cerca bien gruesa como en los carros nuevos)
+private const val W_GLOW = """["interpolate",["exponential",1.5],["zoom"],12,12,15,26,17,46,19,90]"""
+private const val W_BLUR = """["interpolate",["linear"],["zoom"],12,6,17,16,19,28]"""
+private const val W_CASING = """["interpolate",["exponential",1.5],["zoom"],12,7,15,14,17,26,19,52]"""
+private const val W_LINE = """["interpolate",["exponential",1.5],["zoom"],12,4.5,15,9.5,17,19,19,40]"""
 private const val SPAN_COLOR = """["match",["get","c"],"jam","#ff4d5e","#ffb547"]"""
 
 @Composable
@@ -163,19 +168,19 @@ fun MapboxPanel(
                     style.addSource(geoJsonSource("joy-dest") { featureCollection(FeatureCollection.fromFeatures(emptyList())) })
                     style.addLayer(lineLayer("joy-route-glow", "joy-route") {
                         slot("middle"); lineCap(LineCap.ROUND); lineJoin(LineJoin.ROUND)
-                        lineColor("#4c8df6"); lineOpacity(0.35); lineWidth(44.0); lineBlur(12.0); lineEmissiveStrength(1.0)
+                        lineColor("#3d8bff"); lineOpacity(0.45); lineWidth(Expression.fromRaw(W_GLOW)); lineBlur(Expression.fromRaw(W_BLUR)); lineEmissiveStrength(1.0); lineCap(LineCap.ROUND); lineJoin(LineJoin.ROUND)
                     })
                     style.addLayer(lineLayer("joy-route-casing", "joy-route") {
                         slot("middle"); lineCap(LineCap.ROUND); lineJoin(LineJoin.ROUND)
-                        lineColor("#1a4fa3"); lineWidth(26.0); lineEmissiveStrength(1.0)
+                        lineColor("#0d3a9e"); lineWidth(Expression.fromRaw(W_CASING)); lineEmissiveStrength(1.0); lineCap(LineCap.ROUND); lineJoin(LineJoin.ROUND)
                     })
                     style.addLayer(lineLayer("joy-route-line", "joy-route") {
                         slot("middle"); lineCap(LineCap.ROUND); lineJoin(LineJoin.ROUND)
-                        lineColor("#6aa7ff"); lineWidth(17.0); lineEmissiveStrength(1.0)
+                        lineColor("#4f9bff"); lineWidth(Expression.fromRaw(W_LINE)); lineEmissiveStrength(1.0); lineCap(LineCap.ROUND); lineJoin(LineJoin.ROUND)
                     })
                     style.addLayer(lineLayer("joy-spans-line", "joy-spans") {
                         slot("middle"); lineCap(LineCap.ROUND); lineJoin(LineJoin.ROUND)
-                        lineColor(Expression.fromRaw(SPAN_COLOR)); lineWidth(17.0); lineEmissiveStrength(1.0)
+                        lineColor(Expression.fromRaw(SPAN_COLOR)); lineWidth(Expression.fromRaw(W_LINE)); lineEmissiveStrength(1.0); lineCap(LineCap.ROUND); lineJoin(LineJoin.ROUND)
                     })
                     style.addLayer(circleLayer("joy-dest-halo", "joy-dest") {
                         slot("top"); circleRadius(16.0); circleColor("#ff4d5e"); circleOpacity(0.25); circleEmissiveStrength(1.0)
@@ -195,7 +200,7 @@ fun MapboxPanel(
     LaunchedEffect(mapView, carScale.value) {
         val mv = mapView ?: return@LaunchedEffect
         val density = ctx.resources.displayMetrics.density
-        val scale = (58.0 * density / 256.0) * (carScale.value / 18.0)
+        val scale = (66.0 * density / 256.0) * (carScale.value / 18.0)
         mv.location.updateSettings {
             enabled = true
             locationPuck = com.mapbox.maps.plugin.LocationPuck2D(

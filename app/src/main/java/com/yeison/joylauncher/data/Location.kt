@@ -41,14 +41,19 @@ class LocationHub(context: Context) {
             val raw = lastRaw
             lastRaw = loc
             // Velocidad: la del GPS, o calculada nosotros si la pantalla no la reporta
+            val accNow = if (loc.hasAccuracy()) loc.accuracy else 50f
             val speedMs = when {
                 loc.hasSpeed() && loc.speed > 0f -> loc.speed
-                raw != null -> {
+                // Calculada: solo con puntos precisos y si el salto es mayor que el error del GPS
+                // (antes, un salto de 100 m de la red en 1 s daba "300 km/h" estando quieto)
+                raw != null && raw.provider == loc.provider -> {
                     val dt = (loc.elapsedRealtimeNanos - raw.elapsedRealtimeNanos) / 1e9f
-                    if (dt in 0.5f..30f) raw.distanceTo(loc) / dt else 0f
+                    val accPrev = if (raw.hasAccuracy()) raw.accuracy else 50f
+                    val d = raw.distanceTo(loc)
+                    if (dt >= 1f && dt <= 30f && accNow <= 20f && accPrev <= 20f && d > (accNow + accPrev)) d / dt else 0f
                 }
                 else -> 0f
-            }
+            }.let { if (it > 55f) 0f else it }   // más de 200 km/h en el carro: dato malo, se ignora
             _status.value = "Proveedor: ${loc.provider} · precisión: ${if (loc.hasAccuracy()) loc.accuracy.toInt().toString() + " m" else "?"} · " +
                 "velocidad: ${(speedMs * 3.6f).toInt()} km/h" + if (preciseDenied) " · ⚠ ubicación APROXIMADA" else ""
 
@@ -62,10 +67,12 @@ class LocationHub(context: Context) {
             if (current != null && now - lastAcceptAt < 800 && loc.provider != current.provider) return
             val prev = current
             val moving = speedMs >= 1.4f   // más de ~5 km/h
+            // Punto mucho menos preciso que el que ya tenemos (p. ej. de la red con 100 m de error): no mueve el carro
+            if (prev != null && !moving && prev.hasAccuracy() && accNow > maxOf(30f, prev.accuracy * 2f) && ageSec(prev) < 60) return
             if (prev != null && !moving) {
                 // Anti-temblor estando quieto, pero con tope: nunca ignora más de 25 m
                 val acc = if (loc.hasAccuracy()) loc.accuracy else 15f
-                val jitter = acc.coerceIn(10f, 25f)
+                val jitter = acc.coerceIn(12f, 35f)
                 val d = prev.distanceTo(loc)
                 val stale = now - lastAcceptAt > 5000 && d > 8f
                 if (d < jitter && !stale) {

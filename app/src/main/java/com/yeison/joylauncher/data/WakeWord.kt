@@ -150,7 +150,9 @@ class WakeWord(private val context: Context) {
                     var sum = 0.0
                     for (i in 0 until n) { val v = buf[i].toDouble(); sum += v * v }
                     val rms = kotlin.math.sqrt(sum / n)
-                    val g = gain * (if (am.isMusicActive) 1.8f else 1f)
+                    // Ganancia automática: si el micrófono del carro entra bajito, se sube sola (hasta x6)
+                    val auto = (1400.0 / maxOf(ambient, 60.0)).coerceIn(1.0, 6.0).toFloat()
+                    val g = gain * auto * (if (am.isMusicActive) 1.8f else 1f)
                     for (i in 0 until n) {
                         val v = (buf[i] * g).toInt()
                         buf[i] = v.coerceIn(-32768, 32767).toShort()
@@ -212,10 +214,16 @@ class WakeWord(private val context: Context) {
                 audio.startRecording()
                 val end = System.currentTimeMillis() + 8000
                 var heardSomething = false
-                val g = gain * 1.3f
+                var noise = 300.0
                 while (System.currentTimeMillis() < end) {
                     val n = audio.read(buf, 0, buf.size)
                     if (n <= 0) continue
+                    var sum = 0.0
+                    for (i in 0 until n) { val v = buf[i].toDouble(); sum += v * v }
+                    val rms = kotlin.math.sqrt(sum / n)
+                    if (!heardSomething) noise = noise * 0.8 + rms * 0.2
+                    // Misma ganancia automática que "Oye Joy" para que entienda aunque hables normal
+                    val g = gain * 1.3f * (1400.0 / maxOf(noise, 60.0)).coerceIn(1.0, 6.0).toFloat()
                     for (i in 0 until n) buf[i] = (buf[i] * g).toInt().coerceIn(-32768, 32767).toShort()
                     if (rec.acceptWaveForm(buf, n)) {
                         val t = runCatching { JSONObject(rec.result).optString("text") }.getOrDefault("")

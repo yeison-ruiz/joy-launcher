@@ -200,7 +200,10 @@ class Voice(context: Context, private val prefs: Prefs) {
             .filter { it.locale.language == "es" && !it.features.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) }
         // Voces livianas: las que suenan sin internet (rápidas y sin gastar memoria ni datos)
         val local = spanish.filter { !it.isNetworkConnectionRequired }
-        voices = (local.ifEmpty { spanish })
+        val pool = local.ifEmpty { spanish }
+        // Acento latino primero; las de España solo si no hay otras
+        val latin = pool.filter { it.locale.country != "ES" }
+        voices = latin.ifEmpty { pool }
             .sortedWith(
                 compareBy<android.speech.tts.Voice> { if (it.isNetworkConnectionRequired) 1 else 0 }   // primero las que no necesitan internet
                     .thenByDescending { it.quality }
