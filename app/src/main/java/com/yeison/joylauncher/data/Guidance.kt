@@ -127,13 +127,27 @@ class Voice(context: Context, private val prefs: Prefs) {
      * Con poca memoria (2 GB) Android a veces mata el motor de voz por detrás y la app quedaba muda
      * para siempre. Ahora, si hablar falla, se vuelve a conectar sola y dice lo pendiente.
      */
-    private fun create(): TextToSpeech = TextToSpeech(app) { status ->
-        if (status == TextToSpeech.SUCCESS) {
-            ready = true
-            setup()
-            // Si alguien habló antes de que la voz estuviera lista, lo dice ahora
-            pending?.let { p -> pending = null; runCatching { tts.speak(p, TextToSpeech.QUEUE_FLUSH, null, "joy-pend") } }
-        } else ready = false
+    private var initTries = 0
+
+    /** Usamos siempre el motor de Google si está instalado (es el que trae las voces en español). */
+    private fun create(): TextToSpeech {
+        val google = "com.google.android.tts"
+        val hasGoogle = runCatching { app.packageManager.getPackageInfo(google, 0); true }.getOrDefault(false)
+        val listener = TextToSpeech.OnInitListener { status ->
+            if (status == TextToSpeech.SUCCESS) {
+                ready = true
+                setup()
+                // Si alguien habló antes de que la voz estuviera lista, lo dice ahora
+                pending?.let { p -> pending = null; runCatching { tts.speak(p, TextToSpeech.QUEUE_FLUSH, null, "joy-pend") } }
+            } else {
+                ready = false
+                // El motor no arrancó (pasa con poca memoria): un reintento a los 3 s, máximo 2 veces
+                if (initTries++ < 2) android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                    runCatching { tts.shutdown() }; tts = create()
+                }, 3000)
+            }
+        }
+        return if (hasGoogle) TextToSpeech(app, listener, google) else TextToSpeech(app, listener)
     }
 
     private fun restart(text: String?) {
@@ -182,8 +196,11 @@ class Voice(context: Context, private val prefs: Prefs) {
     private fun setup() = runCatching {
         tts.setAudioAttributes(attrs())
         tts.setSpeechRate(1.0f)
-        voices = (tts.voices ?: emptySet())
+        val spanish = (tts.voices ?: emptySet())
             .filter { it.locale.language == "es" && !it.features.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) }
+        // Voces livianas: las que suenan sin internet (rápidas y sin gastar memoria ni datos)
+        val local = spanish.filter { !it.isNetworkConnectionRequired }
+        voices = (local.ifEmpty { spanish })
             .sortedWith(
                 compareBy<android.speech.tts.Voice> { if (it.isNetworkConnectionRequired) 1 else 0 }   // primero las que no necesitan internet
                     .thenByDescending { it.quality }
@@ -209,7 +226,8 @@ class Voice(context: Context, private val prefs: Prefs) {
 
     /** Pasa a la siguiente voz en español y dice una frase de prueba. Devuelve el número de voz. */
     fun nextVoice(): String {
-        if (!ready || voices.isEmpty()) return "No hay más voces en español instaladas"
+        if (!ready) return "La voz todavía está cargando, intenta en unos segundos"
+        if (voices.isEmpty()) return "No hay voces en español instaladas: descárgalas en Ajustes de Android → Salida de texto a voz"
         val i = voices.indexOfFirst { it.name == tts.voice?.name }
         val v = voices[(i + 1) % voices.size]
         tts.voice = v

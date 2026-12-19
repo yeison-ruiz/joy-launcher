@@ -107,8 +107,7 @@ fun MapboxPanel(
     AndroidView(
         modifier = Modifier.fillMaxSize(),
         factory = { c ->
-            // Suavizado de bordes (4x): sin esto el carro 3D se ve con serrucho en pantallas sencillas
-            MapView(c, com.mapbox.maps.MapInitOptions(c, antialiasingSampleCount = 4)).also { mv ->
+            MapView(c).also { mv ->
                 mapView = mv
                 mv.scalebar.enabled = false
                 mv.compass.enabled = false
@@ -192,23 +191,24 @@ fun MapboxPanel(
     )
 
     // Carro 3D como tu ubicación
-    LaunchedEffect(mapView, carRot.value, carScale.value) {
+    // Tu posición: flecha de navegación (estilo BMW), acostada sobre el mapa. Liviana para la pantalla.
+    LaunchedEffect(mapView, carScale.value) {
         val mv = mapView ?: return@LaunchedEffect
-        val s = carScale.value
+        val density = ctx.resources.displayMetrics.density
+        val scale = (58.0 * density / 256.0) * (carScale.value / 18.0)
         mv.location.updateSettings {
             enabled = true
-            locationPuck = com.mapbox.maps.plugin.LocationPuck3D(
-                modelUri = "asset://joy_car.glb",
-                modelScale = listOf(s, s, s),
-                modelRotation = listOf(0f, 0f, carRot.value),
-                modelCastShadows = true,
-                modelReceiveShadows = false,
-                modelEmissiveStrength = 0.6f,
+            locationPuck = com.mapbox.maps.plugin.LocationPuck2D(
+                topImage = com.mapbox.maps.ImageHolder.from(com.yeison.joylauncher.R.drawable.nav_arrow),
+                bearingImage = null,
+                shadowImage = null,
+                scaleExpression = com.mapbox.maps.extension.style.expressions.generated.Expression.literal(scale).toJson(),
             )
             puckBearingEnabled = true
             puckBearing = PuckBearing.HEADING
         }
     }
+
     // Ajustes del carro desde la pantalla de Ajustes
     DisposableEffect(Unit) {
         val l = Prefs.listen(ctx) { carRot.value = prefs.carRotation; carScale.value = prefs.carScale }

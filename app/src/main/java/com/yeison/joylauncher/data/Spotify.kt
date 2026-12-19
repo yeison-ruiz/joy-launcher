@@ -299,15 +299,21 @@ object Spotify {
         if (device == null) device = deviceId(c, strict = false)
         if (device == null) { lastError = "Spotify está cerrado en la pantalla. Ábrelo una vez y vuelve al mapa"; return false }
         var r = api(c, "PUT", "/me/player/play?device_id=${enc(device!!)}", body.toString())
-        if (r != null && r.code == 404) {
+        // 404 = reproductor no activo. 502/503 = el Spotify de la pantalla está dormido y no contestó a tiempo.
+        // En ambos casos: lo despertamos, le pasamos la reproducción y reintentamos (hasta 3 veces).
+        var tries = 0
+        while (r != null && (r.code == 404 || r.code in 500..599) && tries < 3) {
+            tries++
+            withContext(Dispatchers.Main) { mediaButtonToSpotify(c) }
             api(c, "PUT", "/me/player", JSONObject().put("device_ids", org.json.JSONArray().put(device)).put("play", false).toString())
-            delay(700)
+            delay(900L * tries + 600)
             r = api(c, "PUT", "/me/player/play?device_id=${enc(device!!)}", body.toString())
         }
         if (r == null || r.code !in 200..299) {
             lastError = when (r?.code) {
                 403 -> "Spotify dice que se necesita Premium"
                 404 -> "Spotify no encontró el reproductor del carro"
+                in 500..599 -> "Spotify no respondió (está dormido o sin señal). Intenta otra vez"
                 null -> lastError ?: "Sin conexión con Spotify"
                 else -> "Spotify respondió ${r.code}"
             }
