@@ -84,7 +84,8 @@ private fun isDay(prefs: Prefs): Boolean = when (prefs.mapTheme) {
  * Día: claro y suave, para que se vea bien con el sol pegando en la pantalla.
  */
 private fun applyTheme(m: com.mapbox.maps.MapboxMap, day: Boolean) {
-    runCatching { m.setStyleImportConfigProperty("basemap", "lightPreset", Value.valueOf(if (day) "day" else "night")) }
+    // De noche usamos la luz de "atardecer": la de "noche" oscurecía todo el mapa y casi no se veía
+    runCatching { m.setStyleImportConfigProperty("basemap", "lightPreset", Value.valueOf(if (day) "day" else "dusk")) }
     val colors = if (day) mapOf(
         "colorLand" to "#eef1f6",
         "colorWater" to "#a9cdf0",
@@ -100,19 +101,20 @@ private fun applyTheme(m: com.mapbox.maps.MapboxMap, day: Boolean) {
         "colorPlaceLabels" to "#2d3446",
         "colorRoadLabels" to "#474f63",
     ) else mapOf(
-        "colorLand" to "#222a4e",
-        "colorWater" to "#122450",
-        "colorGreenspace" to "#1d4a52",
-        "colorCommercial" to "#262e56",
-        "colorIndustrial" to "#242b50",
-        "colorEducation" to "#262e56",
-        "colorMedical" to "#262e56",
-        "colorRoads" to "#5a6296",
-        "colorTrunks" to "#6c75b0",
-        "colorMotorways" to "#7d86c4",
-        "colorBuildings" to "#2e3664",
-        "colorPlaceLabels" to "#d3d8f6",
-        "colorRoadLabels" to "#b9c0ea",
+        // Azul índigo como el Volvo, pero más claro para que se vea bien de noche
+        "colorLand" to "#2f3a6b",
+        "colorWater" to "#1c3a78",
+        "colorGreenspace" to "#28636b",
+        "colorCommercial" to "#35407a",
+        "colorIndustrial" to "#323c72",
+        "colorEducation" to "#35407a",
+        "colorMedical" to "#35407a",
+        "colorRoads" to "#8189c4",
+        "colorTrunks" to "#959ed6",
+        "colorMotorways" to "#a9b1e6",
+        "colorBuildings" to "#3f4a86",
+        "colorPlaceLabels" to "#eef0ff",
+        "colorRoadLabels" to "#dde1fb",
     )
     for ((k, v) in colors) runCatching { m.setStyleImportConfigProperty("basemap", k, Value.valueOf(v)) }
     // Más liviano para la pantalla: sin árboles ni monumentos 3D
