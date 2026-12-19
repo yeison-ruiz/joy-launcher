@@ -320,6 +320,7 @@ fun MapboxPanel(
                             textColor("#c9d0ff"); textHaloColor("#1d2550"); textHaloWidth(2.0)
                             textEmissiveStrength(1.0)
                         })
+                    }
                     style.addLayer(lineLayer("joy-route-casing", "joy-route") {
                         slot("middle"); lineCap(LineCap.ROUND); lineJoin(LineJoin.ROUND)
                         lineColor(routeColors(prefs.routeColor).second); lineWidth(Expression.fromRaw(W_CASING)); lineEmissiveStrength(1.0); lineCap(LineCap.ROUND); lineJoin(LineJoin.ROUND)
