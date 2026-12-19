@@ -10,6 +10,11 @@ class Prefs(context: Context) {
         get() = (sp.getString("rail_apps", null) ?: DEFAULT_RAIL).split(",").filter { it.isNotBlank() }
         set(v) = sp.edit().putString("rail_apps", v.joinToString(",")).apply()
 
+    /** Ya se aplicó el modo liviano una vez (para no volver a apagar "Oye Joy" si lo prendes). */
+    var liteApplied: Boolean
+        get() = sp.getBoolean("lite_applied", false)
+        set(v) = sp.edit().putBoolean("lite_applied", v).apply()
+
     var wakeOn: Boolean
         get() = sp.getBoolean("wake_on", true)
         set(v) = sp.edit().putBoolean("wake_on", v).apply()

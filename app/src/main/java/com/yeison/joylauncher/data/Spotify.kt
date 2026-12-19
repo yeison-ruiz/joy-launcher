@@ -8,6 +8,7 @@ import android.util.Base64
 import com.yeison.joylauncher.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
@@ -217,7 +218,18 @@ object Spotify {
      * no el del computador ni el reproductor web.
      * Con [strict] devuelve null si no lo encuentra (para despertarlo y volver a buscar).
      */
+    // El reproductor de esta pantalla se recuerda 10 min: una consulta menos cada vez que pides música
+    private var cachedDevice: String? = null
+    private var cachedAt = 0L
+
     private fun deviceId(c: Context, strict: Boolean): String? {
+        if (strict && cachedDevice != null && System.currentTimeMillis() - cachedAt < 600_000) return cachedDevice
+        val id = findDevice(c, strict)
+        if (strict && id != null) { cachedDevice = id; cachedAt = System.currentTimeMillis() }
+        return id
+    }
+
+    private fun findDevice(c: Context, strict: Boolean): String? {
         val r = api(c, "GET", "/me/player/devices") ?: return null
         if (r.code !in 200..299) return null
         val arr = JSONObject(r.body).optJSONArray("devices") ?: return null
@@ -304,6 +316,7 @@ object Spotify {
         var tries = 0
         while (r != null && (r.code == 404 || r.code in 500..599) && tries < 3) {
             tries++
+            if (r.code == 404) cachedDevice = null
             withContext(Dispatchers.Main) { mediaButtonToSpotify(c) }
             api(c, "PUT", "/me/player", JSONObject().put("device_ids", org.json.JSONArray().put(device)).put("play", false).toString())
             delay(900L * tries + 600)
@@ -319,17 +332,20 @@ object Spotify {
             }
             return false
         }
-        // Revisamos que de verdad esté sonando AQUÍ; si no, la pasamos a este equipo
-        delay(1500)
-        val st = api(c, "GET", "/me/player")
-        val ok = st != null && st.code == 200 && runCatching {
-            val j = JSONObject(st.body)
-            j.optBoolean("is_playing") && j.optJSONObject("device")?.optString("id") == device
-        }.getOrDefault(false)
-        if (!ok) {
-            api(c, "PUT", "/me/player", JSONObject().put("device_ids", org.json.JSONArray().put(device)).put("play", true).toString())
-            delay(800)
-            api(c, "PUT", "/me/player/play?device_id=${enc(device!!)}", null)
+        // Revisamos POR DETRÁS que de verdad esté sonando aquí (no te hace esperar la respuesta)
+        val dev = device!!
+        kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+            delay(1500)
+            val st = api(c, "GET", "/me/player")
+            val ok = st != null && st.code == 200 && runCatching {
+                val j = JSONObject(st.body)
+                j.optBoolean("is_playing") && j.optJSONObject("device")?.optString("id") == dev
+            }.getOrDefault(false)
+            if (!ok) {
+                api(c, "PUT", "/me/player", JSONObject().put("device_ids", org.json.JSONArray().put(dev)).put("play", true).toString())
+                delay(800)
+                api(c, "PUT", "/me/player/play?device_id=${enc(dev)}", null)
+            }
         }
         return true
     }

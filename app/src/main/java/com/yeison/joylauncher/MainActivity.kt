@@ -27,6 +27,8 @@ class MainActivity : ComponentActivity() {
         com.yeison.joylauncher.data.CrashLog.install(applicationContext)
         // Si la app se cerró con la música bajada (mientras hablaba el asistente), devolvemos el volumen
         com.yeison.joylauncher.data.MusicDuck.restoreAfterCrash(applicationContext)
+        // Pantalla de poca memoria: modo liviano
+        com.yeison.joylauncher.data.Perf.applyDefaults(applicationContext)
         if (BuildConfig.MAPBOX_TOKEN.isNotBlank()) runCatching { com.mapbox.common.MapboxOptions.accessToken = BuildConfig.MAPBOX_TOKEN }
         com.yeison.joylauncher.data.Spotify.init(applicationContext)
         handleSpotify(intent)

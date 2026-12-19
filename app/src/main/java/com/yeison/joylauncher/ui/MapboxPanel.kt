@@ -1,5 +1,7 @@
 package com.yeison.joylauncher.ui
 
+import kotlinx.coroutines.delay
+
 import android.view.Gravity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -166,6 +168,7 @@ fun MapboxPanel(
         modifier = Modifier.fillMaxSize(),
         factory = { c ->
             MapView(c).also { mv ->
+                if (com.yeison.joylauncher.data.Perf.lowRam(c)) runCatching { mv.setMaximumFps(30) }
                 mapView = mv
                 mv.scalebar.enabled = false
                 mv.compass.enabled = false
