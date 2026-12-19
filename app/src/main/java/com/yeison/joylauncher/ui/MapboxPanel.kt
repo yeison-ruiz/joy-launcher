@@ -1,6 +1,7 @@
 package com.yeison.joylauncher.ui
 
 import kotlinx.coroutines.delay
+import com.mapbox.maps.extension.style.layers.generated.symbolLayer
 import kotlinx.coroutines.withTimeoutOrNull
 
 import android.view.Gravity
@@ -119,6 +120,15 @@ private fun applyTheme(m: com.mapbox.maps.MapboxMap, day: Boolean) {
         "colorRoadLabels" to "#dde1fb",
     )
     for ((k, v) in colors) runCatching { m.setStyleImportConfigProperty("basemap", k, Value.valueOf(v)) }
+    runCatching {
+        val st = m.getStyle() ?: return@runCatching
+        st.setStyleLayerProperty("joy-road-names", "text-color", Value.valueOf(if (day) "#1f2533" else "#ffffff"))
+        st.setStyleLayerProperty("joy-road-names", "text-halo-color", Value.valueOf(if (day) "#ffffff" else "#1d2550"))
+        st.setStyleLayerProperty("joy-hood-names", "text-color", Value.valueOf(if (day) "#56607a" else "#c9d0ff"))
+        st.setStyleLayerProperty("joy-hood-names", "text-halo-color", Value.valueOf(if (day) "#ffffff" else "#1d2550"))
+    }
+    // Los nombres pequeños de Mapbox se apagan: quedan los nuestros (más grandes)
+    runCatching { m.setStyleImportConfigProperty("basemap", "showRoadLabels", Value.valueOf(false)) }
     // Más liviano para la pantalla: sin árboles ni monumentos 3D
     runCatching { m.setStyleImportConfigProperty("basemap", "show3dTrees", Value.valueOf(false)) }
     runCatching { m.setStyleImportConfigProperty("basemap", "show3dLandmarks", Value.valueOf(false)) }
@@ -160,6 +170,9 @@ private fun routeColors(key: String): Pair<String, String> = when (key) {
 
 // Calles por donde puede ir un carro (sin peatonales, caminos ni rieles)
 private const val ROAD_FILTER = """["match",["get","class"],["motorway","motorway_link","trunk","trunk_link","primary","primary_link","secondary","secondary_link","tertiary","tertiary_link","street","street_limited","service"],true,false]"""
+
+private const val ROAD_NAME_FILTER = """["all",["has","name"],["match",["get","class"],["motorway","trunk","primary","secondary","tertiary","street","street_limited","service"],true,false]]"""
+private const val ROAD_NAME_SIZE = """["interpolate",["linear"],["zoom"],13,12,16,15,18,18,20,21]"""
 
 // Expresiones de estilo (JSON de Mapbox)
 private const val TRAFFIC_COLOR = """["match",["get","congestion"],
@@ -283,7 +296,30 @@ fun MapboxPanel(
                             filter(Expression.fromRaw(ROAD_FILTER))
                             lineColor("#000000"); lineOpacity(0.01); lineWidth(2.0)
                         })
-                    }
+                        // Nombres de calles y carreras: grandes y legibles sobre la vía
+                        style.addLayer(symbolLayer("joy-road-names", "joy-streets") {
+                            sourceLayer("road"); slot("top")
+                            filter(Expression.fromRaw(ROAD_NAME_FILTER))
+                            symbolPlacement(com.mapbox.maps.extension.style.layers.properties.generated.SymbolPlacement.LINE)
+                            textField(Expression.fromRaw("""["get","name"]"""))
+                            textFont(listOf("DIN Pro Medium", "Arial Unicode MS Regular"))
+                            textSize(Expression.fromRaw(ROAD_NAME_SIZE))
+                            textMaxAngle(35.0); textPadding(40.0); symbolSpacing(350.0)
+                            textColor("#ffffff"); textHaloColor("#1d2550"); textHaloWidth(2.0)
+                            textEmissiveStrength(1.0)
+                        })
+                        // Barrios: siempre visibles, aunque vayas con el mapa cerca
+                        style.addLayer(symbolLayer("joy-hood-names", "joy-streets") {
+                            sourceLayer("place_label"); slot("top")
+                            filter(Expression.fromRaw("""["==",["get","class"],"settlement_subdivision"]"""))
+                            minZoom(12.0)
+                            textField(Expression.fromRaw("""["upcase",["get","name"]]"""))
+                            textFont(listOf("DIN Pro Bold", "Arial Unicode MS Bold"))
+                            textSize(Expression.fromRaw("""["interpolate",["linear"],["zoom"],12,13,16,16,19,19]"""))
+                            textLetterSpacing(0.12); textMaxWidth(9.0); textPadding(60.0)
+                            textColor("#c9d0ff"); textHaloColor("#1d2550"); textHaloWidth(2.0)
+                            textEmissiveStrength(1.0)
+                        })
                     style.addLayer(lineLayer("joy-route-casing", "joy-route") {
                         slot("middle"); lineCap(LineCap.ROUND); lineJoin(LineJoin.ROUND)
                         lineColor(routeColors(prefs.routeColor).second); lineWidth(Expression.fromRaw(W_CASING)); lineEmissiveStrength(1.0); lineCap(LineCap.ROUND); lineJoin(LineJoin.ROUND)
