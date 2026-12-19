@@ -70,6 +70,29 @@ private class JoyLocationProvider : LocationProvider {
     }
 }
 
+/** Colores tipo Volvo / Google integrado: azul índigo profundo, calles lavanda, parques verde azulado. */
+private fun applyVolvoColors(m: com.mapbox.maps.MapboxMap) {
+    val colors = mapOf(
+        "colorLand" to "#222a4e",
+        "colorWater" to "#122450",
+        "colorGreenspace" to "#1d4a52",
+        "colorCommercial" to "#262e56",
+        "colorIndustrial" to "#242b50",
+        "colorEducation" to "#262e56",
+        "colorMedical" to "#262e56",
+        "colorRoads" to "#5a6296",
+        "colorTrunks" to "#6c75b0",
+        "colorMotorways" to "#7d86c4",
+        "colorBuildings" to "#2e3664",
+        "colorPlaceLabels" to "#d3d8f6",
+        "colorRoadLabels" to "#b9c0ea",
+    )
+    for ((k, v) in colors) runCatching { m.setStyleImportConfigProperty("basemap", k, Value.valueOf(v)) }
+    // Más liviano para la pantalla: sin árboles ni monumentos 3D
+    runCatching { m.setStyleImportConfigProperty("basemap", "show3dTrees", Value.valueOf(false)) }
+    runCatching { m.setStyleImportConfigProperty("basemap", "show3dLandmarks", Value.valueOf(false)) }
+}
+
 // Expresiones de estilo (JSON de Mapbox)
 private const val TRAFFIC_COLOR = """["match",["get","congestion"],
   "low","#2bd4a8",
@@ -149,6 +172,7 @@ fun MapboxPanel(
                     runCatching { m.setStyleImportConfigProperty("basemap", "theme", Value.valueOf("default")) }
                     runCatching { m.setStyleImportConfigProperty("basemap", "showPointOfInterestLabels", Value.valueOf(false)) }
                     runCatching { m.setStyleImportConfigProperty("basemap", "showTransitLabels", Value.valueOf(false)) }
+                    applyVolvoColors(m)
                     // Tráfico de todas las calles, con colores elegantes (fluido = verde agua suave)
                     runCatching {
                         style.addSource(vectorSource("joy-traffic") { url("mapbox://mapbox.mapbox-traffic-v1") })
@@ -189,7 +213,7 @@ fun MapboxPanel(
                         slot("top"); circleRadius(8.0); circleColor("#ff4d5e"); circleStrokeColor("#ffffff"); circleStrokeWidth(3.0); circleEmissiveStrength(1.0)
                     })
                     styleReady = true
-                    mv.postDelayed({ runCatching { m.setStyleImportConfigProperty("basemap", "lightPreset", Value.valueOf("night")) } }, 1500)
+                    mv.postDelayed({ runCatching { m.setStyleImportConfigProperty("basemap", "lightPreset", Value.valueOf("night")) }; applyVolvoColors(m) }, 1500)
                 }
             }
         }
