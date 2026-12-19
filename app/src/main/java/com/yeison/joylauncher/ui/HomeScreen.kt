@@ -251,18 +251,39 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
 
     // ---- Ruta: se recalcula cada 2 min con el tráfico, o al salirte ----
     var rerouteTick by remember { mutableIntStateOf(0) }
+    // Tráfico: ruta más rápida ofrecida y avisos por voz (se dicen más abajo, cuando la voz está lista)
+    var fasterAlt by remember { mutableStateOf<RouteInfo?>(null) }
+    var trafficSay by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(destination, rerouteTick) {
-        val dest = destination ?: run { route = null; routeError = null; return@LaunchedEffect }
+        val dest = destination ?: run { route = null; routeError = null; fasterAlt = null; return@LaunchedEffect }
         routeError = null
+        var lastEta = 0L
         while (true) {
             val l = location.location.value
             var ok = false
             if (l == null) {
                 routeError = "Esperando tu ubicación…"
             } else {
-                val r = runCatching { Nav.route(LatLng(l.latitude, l.longitude), dest.latLng) }.getOrNull()
-                if (r != null) { route = r; routeError = null; ok = true }
-                else routeError = "No se pudo calcular la ruta. Reintentando…"
+                val list = runCatching { Nav.routes(LatLng(l.latitude, l.longitude), dest.latLng) }.getOrDefault(emptyList())
+                val r = list.firstOrNull()
+                if (r != null) {
+                    route = r; routeError = null; ok = true
+                    val now = System.currentTimeMillis()
+                    val eta = now + r.seconds * 1000L
+                    // ¿El tráfico empeoró desde el último cálculo? (más de 4 min de demora)
+                    if (lastEta > 0 && eta - lastEta > 240_000) {
+                        val extra = ((eta - lastEta) / 60_000).toInt()
+                        trafficSay = "Hay más tráfico adelante. Llegarías unos $extra minutos más tarde."
+                    }
+                    lastEta = eta
+                    // ¿Hay otra ruta al menos 4 minutos más rápida?
+                    val alt = list.drop(1).minByOrNull { it.seconds }
+                    val saved = alt?.let { (r.seconds - it.seconds) / 60 } ?: 0
+                    if (alt != null && saved >= 4 && r.meters > 1500) {
+                        if (fasterAlt == null) trafficSay = "Encontré una ruta $saved minutos más rápida. Di: Oye Joy, cámbiala."
+                        fasterAlt = alt
+                    } else fasterAlt = null
+                } else routeError = "No se pudo calcular la ruta. Reintentando…"
             }
             // Si falló, reintenta en 5 s. Si salió bien: en carretera cada 5 min, en ciudad cada 2 min.
             delay(if (!ok) 5_000 else if (location.speedKmh.value > 60) 300_000 else 120_000)
@@ -272,6 +293,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
     // ---- Guía giro a giro ----
     val prefs = remember { Prefs(context) }
     val voice = remember { Voice(context, prefs) }
+    LaunchedEffect(trafficSay) { trafficSay?.let { MusicDuck.duck(context, 6000); voice.say(it); delay(1500); trafficSay = null } }
 
     var railApps by remember { mutableStateOf(prefs.railApps) }
     fun saveRail(list: List<String>) { railApps = list; prefs.railApps = list }
@@ -302,6 +324,16 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
         val pr = g.progress(LatLng(l.latitude, l.longitude), lastSeg) ?: return@LaunchedEffect
         lastSeg = pr.segIndex
         progress = pr
+        // Trancón adelante en la ruta: aviso una vez por tramo, entre 150 m y 1,2 km antes
+        for (sp in r.traffic) {
+            if (sp.speed != "TRAFFIC_JAM" || sp.startIdx <= pr.segIndex) continue
+            val d = g.alongAt(sp.startIdx) - g.alongAt(pr.segIndex)
+            if (d > 1200) break
+            if (d >= 150 && spoken.add("jam-${sp.startIdx}")) {
+                voice.say("Ojo, trancón adelante en " + (if (d >= 1000) "un kilómetro" else "${((d / 50).toInt() * 50)} metros"))
+            }
+            break
+        }
 
         // Llegada
         if (pr.remainingMeters < 30) {
@@ -474,6 +506,11 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                 val place = first?.let { Nav.place(it.placeId) }
                 if (place != null) goTo(place)
                 else findNearby(cmd.query) // 3) Como tipo de lugar cerca de ti
+            }
+            Command.TakeFaster -> {
+                val alt = fasterAlt
+                if (alt == null) reply("Ahora no hay una ruta más rápida")
+                else { route = alt; fasterAlt = null; reply("Listo, te llevo por la ruta más rápida") }
             }
             Command.CancelRoute -> {
                 if (destination != null) { destination = null; route = null; progress = null; reply("Listo, cancelé la ruta") }
@@ -988,6 +1025,15 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                                 onClose = { msgCard = null }
                             )
                         }
+                    }
+                    fasterAlt?.let { alt ->
+                        val cur = route
+                        val saved = if (cur != null) (cur.seconds - alt.seconds) / 60 else 0
+                        FasterRouteCard(
+                            minutes = saved,
+                            onTake = { route = alt; fasterAlt = null; voice.say("Listo, ruta más rápida") },
+                            onClose = { fasterAlt = null }
+                        )
                     }
                     val up = updateState
                     if (up.available != null || up.downloading) {
@@ -1969,6 +2015,32 @@ private fun MessageCard(m: Messages.Msg, onReply: () -> Unit, onClose: () -> Uni
                 Text("Responder por voz", color = Color(0xFF5BE394), fontSize = 14.sp, fontWeight = FontWeight.Bold)
             }
         }
+    }
+}
+
+@Composable
+private fun FasterRouteCard(minutes: Int, onTake: () -> Unit, onClose: () -> Unit) {
+    val shape = RoundedCornerShape(22.dp)
+    Row(
+        Modifier.fillMaxWidth().clip(shape)
+            .background(Brush.horizontalGradient(listOf(Color(0xF51B3A2A), Color(0xF5101820))))
+            .border(1.dp, Color(0x332EE08A), shape)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(Icons.Rounded.AltRoute, null, tint = Color(0xFF5BE394), modifier = Modifier.size(26.dp))
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text("Ruta $minutes min más rápida", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Text("Hay tráfico en la ruta actual", color = Color(0xFF8C96A6), fontSize = 12.sp)
+        }
+        Text(
+            "Tomar", color = Color(0xFF0B0F17), fontSize = 14.sp, fontWeight = FontWeight.Bold,
+            modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0xFF5BE394)).clickable(onClick = onTake)
+                .padding(horizontal = 16.dp, vertical = 8.dp)
+        )
+        Icon(Icons.Rounded.Close, "Cerrar", tint = Color(0xFF8C96A6),
+            modifier = Modifier.padding(start = 6.dp).size(30.dp).clip(CircleShape).clickable(onClick = onClose).padding(5.dp))
     }
 }
 

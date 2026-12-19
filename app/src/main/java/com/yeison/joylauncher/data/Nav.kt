@@ -145,7 +145,10 @@ object Nav {
         )
     }
 
-    suspend fun route(from: LatLng, to: LatLng): RouteInfo? = withContext(Dispatchers.IO) {
+    suspend fun route(from: LatLng, to: LatLng): RouteInfo? = routes(from, to, false).firstOrNull()
+
+    /** Ruta principal (la primera) y, si [alternatives], otras opciones para comparar con el tráfico. */
+    suspend fun routes(from: LatLng, to: LatLng, alternatives: Boolean = true): List<RouteInfo> = withContext(Dispatchers.IO) {
         fun wp(p: LatLng) = JSONObject().put(
             "location", JSONObject().put(
                 "latLng", JSONObject().put("latitude", p.latitude).put("longitude", p.longitude)
@@ -159,13 +162,18 @@ object Nav {
             .put("languageCode", "es")
             .put("units", "METRIC")
             .put("extraComputations", JSONArray().put("TRAFFIC_ON_POLYLINE"))
+            .put("computeAlternativeRoutes", alternatives)
         val res = request(
             "https://routes.googleapis.com/directions/v2:computeRoutes", "POST",
             "routes.duration,routes.distanceMeters,routes.polyline.encodedPolyline," +
                 "routes.legs.steps.navigationInstruction,routes.legs.steps.startLocation," +
                 "routes.travelAdvisory.speedReadingIntervals", body
-        ) ?: return@withContext null
-        val r = res.optJSONArray("routes")?.optJSONObject(0) ?: return@withContext null
+        ) ?: return@withContext emptyList()
+        val all = res.optJSONArray("routes") ?: return@withContext emptyList()
+        (0 until all.length()).mapNotNull { idx -> runCatching { parseRoute(all.getJSONObject(idx)) }.getOrNull() }
+    }
+
+    private fun parseRoute(r: JSONObject): RouteInfo {
 
         val steps = ArrayList<Step>()
         val legs = r.optJSONArray("legs") ?: JSONArray()
@@ -190,7 +198,7 @@ object Nav {
             val sp = spans.getJSONObject(i)
             traffic.add(TrafficSpan(sp.optInt("startPolylinePointIndex", 0), sp.optInt("endPolylinePointIndex", 0), sp.optString("speed", "NORMAL")))
         }
-        RouteInfo(
+        return RouteInfo(
             points = decode(r.getJSONObject("polyline").getString("encodedPolyline")),
             seconds = r.optString("duration", "0s").removeSuffix("s").toDoubleOrNull()?.toInt() ?: 0,
             meters = r.optInt("distanceMeters"),

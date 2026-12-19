@@ -12,6 +12,8 @@ import java.text.Normalizer
 sealed class Command {
     data class Navigate(val query: String) : Command()
     object CancelRoute : Command()
+    /** Tomar la ruta más rápida que se ofreció por tráfico. */
+    object TakeFaster : Command()
     object HowLong : Command()
     object Play : Command()
     object Pause : Command()
@@ -128,6 +130,7 @@ object CommandParser {
     private val readMsgRx = Regex("^(?:lee|leeme|leer|repite|repiteme|que dice|que dijo)(?: me)? (?:el |ese |mi |el ultimo |ultimo )?(?:mensaje|whatsapp|chat)")
 
     private fun parseSpanish(t: String, raw: String): Command {
+        if (Regex("^(?:si |dale |listo )?(?:cambiala|cambia la ruta|cambiar la ruta|toma la otra|toma la otra ruta|tomala|la mas rapida|ruta mas rapida|toma la mas rapida|vamos por la otra|por la otra)$").matches(t)) return Command.TakeFaster
         favGoRx.find(t)?.let { m -> Favorites.kindOf(m.groupValues[1])?.let { return Command.GoFavorite(it) } }
         favSaveRx.find(t)?.let { m -> Favorites.kindOf(m.groupValues[1])?.let { return Command.SaveFavorite(it, t.contains("destino")) } }
         favHereRx.find(t)?.let { m -> Favorites.kindOf(m.groupValues[1])?.let { return Command.SaveFavorite(it, false) } }

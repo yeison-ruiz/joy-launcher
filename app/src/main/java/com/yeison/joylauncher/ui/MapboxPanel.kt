@@ -108,6 +108,11 @@ private const val W_GLOW = """["interpolate",["exponential",1.5],["zoom"],12,12,
 private const val W_BLUR = """["interpolate",["linear"],["zoom"],12,6,17,16,19,28]"""
 private const val W_CASING = """["interpolate",["exponential",1.5],["zoom"],12,7,15,14,17,26,19,52]"""
 private const val W_LINE = """["interpolate",["exponential",1.5],["zoom"],12,4.5,15,9.5,17,19,19,40]"""
+// Rojo: accidente / vía cerrada · Naranja: obras · Amarillo: otros
+private const val INCIDENT_COLOR = """["match",["get","class"],
+  ["accident","road_closure","disabled_vehicle","road_hazard"],"#ff3b4e",
+  ["construction","lane_restriction"],"#ff9f2e",
+  "#ffd34e"]"""
 private const val SPAN_COLOR = """["match",["get","c"],"jam","#ff4d5e","#ffb547"]"""
 
 @Composable
@@ -184,6 +189,21 @@ fun MapboxPanel(
                             lineOpacity(Expression.fromRaw(TRAFFIC_OPACITY))
                             lineWidth(Expression.fromRaw(TRAFFIC_WIDTH))
                             lineEmissiveStrength(1.0)
+                        })
+                    }
+                    // Incidentes (accidentes, obras, vías cerradas) de Mapbox. Si no hay datos, no se ve nada.
+                    runCatching {
+                        style.addSource(vectorSource("joy-incidents") { url("mapbox://mapbox.mapbox-incidents-v1") })
+                        style.addLayer(lineLayer("joy-incident-lines", "joy-incidents") {
+                            sourceLayer("incidents"); slot("middle")
+                            lineColor(Expression.fromRaw(INCIDENT_COLOR)); lineWidth(5.0); lineDasharray(listOf(1.2, 1.0))
+                            lineOpacity(0.95); lineEmissiveStrength(1.0)
+                        })
+                        style.addLayer(circleLayer("joy-incident-dots", "joy-incidents") {
+                            sourceLayer("incidents"); slot("top")
+                            circleColor(Expression.fromRaw(INCIDENT_COLOR)); circleRadius(9.0)
+                            circleStrokeColor("#ffffff"); circleStrokeWidth(2.5); circleEmissiveStrength(1.0)
+                            circlePitchAlignment(com.mapbox.maps.extension.style.layers.properties.generated.CirclePitchAlignment.MAP)
                         })
                     }
                     // Ruta: brillo, borde y línea

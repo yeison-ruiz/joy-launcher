@@ -45,6 +45,9 @@ class RouteGeometry(val points: List<LatLng>, steps: List<Step>) {
         return best
     }
 
+    /** Metros desde el inicio de la ruta hasta el punto [idx]. */
+    fun alongAt(idx: Int): Double = if (points.isEmpty()) 0.0 else cum[idx.coerceIn(0, points.size - 1)]
+
     fun progress(p: LatLng, lastSeg: Int): Progress? {
         if (points.size < 2) return null
         var bestSeg = 0
