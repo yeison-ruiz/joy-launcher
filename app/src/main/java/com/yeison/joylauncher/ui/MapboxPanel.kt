@@ -84,8 +84,8 @@ private fun isDay(prefs: Prefs): Boolean = when (prefs.mapTheme) {
  * Día: claro y suave, para que se vea bien con el sol pegando en la pantalla.
  */
 private fun applyTheme(m: com.mapbox.maps.MapboxMap, day: Boolean) {
-    // De noche usamos la luz de "atardecer": la de "noche" oscurecía todo el mapa y casi no se veía
-    runCatching { m.setStyleImportConfigProperty("basemap", "lightPreset", Value.valueOf(if (day) "day" else "dusk")) }
+    // Noche: luz de noche, pero con colores más claros que antes (se ve de noche sin quedar negro)
+    runCatching { m.setStyleImportConfigProperty("basemap", "lightPreset", Value.valueOf(if (day) "day" else "night")) }
     val colors = if (day) mapOf(
         "colorLand" to "#eef1f6",
         "colorWater" to "#a9cdf0",
@@ -238,15 +238,15 @@ fun MapboxPanel(
                     style.addSource(geoJsonSource("joy-dest") { featureCollection(FeatureCollection.fromFeatures(emptyList())) })
                     style.addLayer(lineLayer("joy-route-glow", "joy-route") {
                         slot("middle"); lineCap(LineCap.ROUND); lineJoin(LineJoin.ROUND)
-                        lineColor("#1fe0c8"); lineOpacity(0.40); lineWidth(Expression.fromRaw(W_GLOW)); lineBlur(Expression.fromRaw(W_BLUR)); lineEmissiveStrength(1.0); lineCap(LineCap.ROUND); lineJoin(LineJoin.ROUND)
+                        lineColor("#6fb8ff"); lineOpacity(0.35); lineWidth(Expression.fromRaw(W_GLOW)); lineBlur(Expression.fromRaw(W_BLUR)); lineEmissiveStrength(1.0); lineCap(LineCap.ROUND); lineJoin(LineJoin.ROUND)
                     })
                     style.addLayer(lineLayer("joy-route-casing", "joy-route") {
                         slot("middle"); lineCap(LineCap.ROUND); lineJoin(LineJoin.ROUND)
-                        lineColor("#06756b"); lineWidth(Expression.fromRaw(W_CASING)); lineEmissiveStrength(1.0); lineCap(LineCap.ROUND); lineJoin(LineJoin.ROUND)
+                        lineColor("#1f5fc4"); lineWidth(Expression.fromRaw(W_CASING)); lineEmissiveStrength(1.0); lineCap(LineCap.ROUND); lineJoin(LineJoin.ROUND)
                     })
                     style.addLayer(lineLayer("joy-route-line", "joy-route") {
                         slot("middle"); lineCap(LineCap.ROUND); lineJoin(LineJoin.ROUND)
-                        lineColor("#25e6cf"); lineWidth(Expression.fromRaw(W_LINE)); lineEmissiveStrength(1.0); lineCap(LineCap.ROUND); lineJoin(LineJoin.ROUND)
+                        lineColor("#93d2ff"); lineWidth(Expression.fromRaw(W_LINE)); lineEmissiveStrength(1.0); lineCap(LineCap.ROUND); lineJoin(LineJoin.ROUND)
                     })
                     style.addLayer(lineLayer("joy-spans-line", "joy-spans") {
                         slot("middle"); lineCap(LineCap.ROUND); lineJoin(LineJoin.ROUND)
