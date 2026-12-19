@@ -84,6 +84,36 @@ object RoadSnap {
         return emptyList()
     }
 
+    private var prevLat = 0.0
+    private var prevLng = 0.0
+
+    /**
+     * Pega la posición a una de las calles que ya están dibujadas en el mapa (sin internet, al instante).
+     * [lines]: calles como listas de [lat, lng]. Se queda en la misma calle mientras sigas en ella.
+     */
+    fun snapLines(lines: List<List<DoubleArray>>, lat: Double, lng: Double, bearing: Float?): LatLng? {
+        var best: LatLng? = null
+        var bestScore = Double.MAX_VALUE
+        for (pts in lines) {
+            if (pts.size < 2) continue
+            val r = Road(pts)
+            val n = nearest(r, lat, lng) ?: continue
+            if (n.second > 30.0) continue
+            var score = n.second
+            val segB = n.third
+            if (bearing != null && segB != null) {
+                var diff = abs(((bearing - segB) % 180 + 180) % 180)
+                if (diff > 90) diff = 180 - diff
+                if (diff > 40) score += 25.0
+            }
+            // Misma calle de hace un momento: se prefiere (no salta a la paralela ni a la esquina)
+            if (prevLat != 0.0) nearest(r, prevLat, prevLng)?.let { if (it.second < 6.0) score -= 8.0 }
+            if (score < bestScore) { bestScore = score; best = n.first }
+        }
+        best?.let { prevLat = it.latitude; prevLng = it.longitude }
+        return best
+    }
+
     /** Punto más cercano sobre la calle, distancia en metros y rumbo del tramo. */
     private fun nearest(r: Road, lat: Double, lng: Double): Triple<LatLng, Double, Double?>? {
         val kx = 111_320.0 * cos(Math.toRadians(lat)); val ky = 110_540.0

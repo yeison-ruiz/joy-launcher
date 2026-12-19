@@ -1,6 +1,7 @@
 package com.yeison.joylauncher.ui
 
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 
 import android.view.Gravity
 import androidx.compose.runtime.Composable
@@ -84,8 +85,9 @@ private fun isDay(prefs: Prefs): Boolean = when (prefs.mapTheme) {
  * Día: claro y suave, para que se vea bien con el sol pegando en la pantalla.
  */
 private fun applyTheme(m: com.mapbox.maps.MapboxMap, day: Boolean) {
-    // Noche: luz de noche, pero con colores más claros que antes (se ve de noche sin quedar negro)
-    runCatching { m.setStyleImportConfigProperty("basemap", "lightPreset", Value.valueOf(if (day) "day" else "night")) }
+    // La luz "night" de Mapbox oscurecía todo por encima de nuestros colores. Ahora la noche usa
+    // luz neutra y SOLO nuestros colores índigo: se ve de noche, pero claro y legible.
+    runCatching { m.setStyleImportConfigProperty("basemap", "lightPreset", Value.valueOf("day")) }
     val colors = if (day) mapOf(
         "colorLand" to "#eef1f6",
         "colorWater" to "#a9cdf0",
@@ -121,6 +123,43 @@ private fun applyTheme(m: com.mapbox.maps.MapboxMap, day: Boolean) {
     runCatching { m.setStyleImportConfigProperty("basemap", "show3dTrees", Value.valueOf(false)) }
     runCatching { m.setStyleImportConfigProperty("basemap", "show3dLandmarks", Value.valueOf(false)) }
 }
+
+/** Busca las calles dibujadas alrededor de la flecha y la pega a la más lógica. */
+private suspend fun snapToMapRoads(mv: MapView, lat: Double, lng: Double, bearing: Float?): com.google.android.gms.maps.model.LatLng? =
+    kotlinx.coroutines.suspendCancellableCoroutine { cont ->
+        runCatching {
+            val m = mv.mapboxMap
+            val px = m.pixelForCoordinate(Point.fromLngLat(lng, lat))
+            val r = 110.0
+            m.queryRenderedFeatures(
+                com.mapbox.maps.RenderedQueryGeometry(com.mapbox.maps.ScreenBox(
+                    com.mapbox.maps.ScreenCoordinate(px.x - r, px.y - r), com.mapbox.maps.ScreenCoordinate(px.x + r, px.y + r))),
+                com.mapbox.maps.RenderedQueryOptions(listOf("joy-roads-q"), null)
+            ) { res ->
+                val lines = ArrayList<List<DoubleArray>>()
+                res.value?.forEach { qf ->
+                    when (val g = qf.queriedFeature.feature.geometry()) {
+                        is LineString -> lines += g.coordinates().map { doubleArrayOf(it.latitude(), it.longitude()) }
+                        is com.mapbox.geojson.MultiLineString -> g.coordinates().forEach { ln -> lines += ln.map { doubleArrayOf(it.latitude(), it.longitude()) } }
+                        else -> {}
+                    }
+                }
+                val out = runCatching { com.yeison.joylauncher.data.RoadSnap.snapLines(lines, lat, lng, bearing) }.getOrNull()
+                if (cont.isActive) cont.resumeWith(Result.success(out))
+            }
+        }.onFailure { if (cont.isActive) cont.resumeWith(Result.success(null)) }
+    }
+
+/** Colores de la ruta (línea, borde). */
+private fun routeColors(key: String): Pair<String, String> = when (key) {
+    "violet" -> "#a08cff" to "#4b36b3"
+    "green" -> "#3ddc97" to "#0f7350"
+    "sky" -> "#5cc8ff" to "#0d5c9c"
+    else -> "#4d8eff" to "#173e9e"   // azul
+}
+
+// Calles por donde puede ir un carro (sin peatonales, caminos ni rieles)
+private const val ROAD_FILTER = """["match",["get","class"],["motorway","motorway_link","trunk","trunk_link","primary","primary_link","secondary","secondary_link","tertiary","tertiary_link","street","street_limited","service"],true,false]"""
 
 // Expresiones de estilo (JSON de Mapbox)
 private const val TRAFFIC_COLOR = """["match",["get","congestion"],
@@ -236,17 +275,22 @@ fun MapboxPanel(
                     style.addSource(geoJsonSource("joy-route") { featureCollection(FeatureCollection.fromFeatures(emptyList())) })
                     style.addSource(geoJsonSource("joy-spans") { featureCollection(FeatureCollection.fromFeatures(emptyList())) })
                     style.addSource(geoJsonSource("joy-dest") { featureCollection(FeatureCollection.fromFeatures(emptyList())) })
-                    style.addLayer(lineLayer("joy-route-glow", "joy-route") {
-                        slot("middle"); lineCap(LineCap.ROUND); lineJoin(LineJoin.ROUND)
-                        lineColor("#6fb8ff"); lineOpacity(0.35); lineWidth(Expression.fromRaw(W_GLOW)); lineBlur(Expression.fromRaw(W_BLUR)); lineEmissiveStrength(1.0); lineCap(LineCap.ROUND); lineJoin(LineJoin.ROUND)
-                    })
+                    // Calles del mapa (invisibles) para pegar la flecha a la vía sin internet
+                    runCatching {
+                        style.addSource(vectorSource("joy-streets") { url("mapbox://mapbox.mapbox-streets-v8") })
+                        style.addLayer(lineLayer("joy-roads-q", "joy-streets") {
+                            sourceLayer("road"); slot("bottom")
+                            filter(Expression.fromRaw(ROAD_FILTER))
+                            lineColor("#000000"); lineOpacity(0.01); lineWidth(2.0)
+                        })
+                    }
                     style.addLayer(lineLayer("joy-route-casing", "joy-route") {
                         slot("middle"); lineCap(LineCap.ROUND); lineJoin(LineJoin.ROUND)
-                        lineColor("#1f5fc4"); lineWidth(Expression.fromRaw(W_CASING)); lineEmissiveStrength(1.0); lineCap(LineCap.ROUND); lineJoin(LineJoin.ROUND)
+                        lineColor(routeColors(prefs.routeColor).second); lineWidth(Expression.fromRaw(W_CASING)); lineEmissiveStrength(1.0); lineCap(LineCap.ROUND); lineJoin(LineJoin.ROUND)
                     })
                     style.addLayer(lineLayer("joy-route-line", "joy-route") {
                         slot("middle"); lineCap(LineCap.ROUND); lineJoin(LineJoin.ROUND)
-                        lineColor("#93d2ff"); lineWidth(Expression.fromRaw(W_LINE)); lineEmissiveStrength(1.0); lineCap(LineCap.ROUND); lineJoin(LineJoin.ROUND)
+                        lineColor(routeColors(prefs.routeColor).first); lineWidth(Expression.fromRaw(W_LINE)); lineEmissiveStrength(1.0); lineCap(LineCap.ROUND); lineJoin(LineJoin.ROUND)
                     })
                     style.addLayer(lineLayer("joy-spans-line", "joy-spans") {
                         slot("middle"); lineCap(LineCap.ROUND); lineJoin(LineJoin.ROUND)
@@ -298,7 +342,16 @@ fun MapboxPanel(
 
     // Ajustes del carro desde la pantalla de Ajustes
     DisposableEffect(Unit) {
-        val l = Prefs.listen(ctx) { carRot.value = prefs.carRotation; carScale.value = prefs.carScale; themeTick.value++ }
+        val l = Prefs.listen(ctx) {
+            carRot.value = prefs.carRotation; carScale.value = prefs.carScale; themeTick.value++
+            // Color de la ruta cambiado en Ajustes: se aplica al instante
+            runCatching {
+                val st = mapView?.mapboxMap?.getStyle()
+                val (line, casing) = routeColors(prefs.routeColor)
+                st?.setStyleLayerProperty("joy-route-line", "line-color", Value.valueOf(line))
+                st?.setStyleLayerProperty("joy-route-casing", "line-color", Value.valueOf(casing))
+            }
+        }
         onDispose { Prefs.unlisten(ctx, l) }
     }
 
@@ -353,8 +406,10 @@ fun MapboxPanel(
     LaunchedEffect(mapView, location, progress?.snapped, carSnap, follow, is3D) {
         val mv = mapView ?: return@LaunchedEffect
         val l = location ?: return@LaunchedEffect
-        val car = (progress?.snapped ?: carSnap)?.let { Point.fromLngLat(it.longitude, it.latitude) } ?: Point.fromLngLat(l.longitude, l.latitude)
         val moving = l.hasSpeed() && l.speed > 2.5f
+        val local = if (progress == null && styleReady && (!l.hasAccuracy() || l.accuracy < 60f))
+            withTimeoutOrNull(400) { snapToMapRoads(mv, l.latitude, l.longitude, if (moving && l.hasBearing()) l.bearing else null) } else null
+        val car = (progress?.snapped ?: local ?: carSnap)?.let { Point.fromLngLat(it.longitude, it.latitude) } ?: Point.fromLngLat(l.longitude, l.latitude)
         val cur = mv.mapboxMap.cameraState.bearing
         val heading = when {
             progress != null -> progress.bearing.toDouble()

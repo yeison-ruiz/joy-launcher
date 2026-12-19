@@ -3051,6 +3051,14 @@ private fun ExtrasSettings(here: LatLng?, streetName: String?, routePoints: List
             prefs.mapTheme = mapTheme
         }
         Text("Automático: claro de 6 a. m. a 6 p. m. y oscuro de noche.", color = JoyColors.TextDim, fontSize = 12.sp)
+        var routeColor by remember { mutableStateOf(prefs.routeColor) }
+        val order = listOf("blue", "violet", "green", "sky")
+        val names = mapOf("blue" to "azul", "violet" to "morado", "green" to "verde", "sky" to "celeste")
+        SettingsButton("Color de la ruta: " + (names[routeColor] ?: "azul"), Icons.Rounded.Palette, primary = false) {
+            routeColor = order[(order.indexOf(routeColor) + 1) % order.size]
+            prefs.routeColor = routeColor
+        }
+        Text("Toca para probar otro color. Se cambia al instante en el mapa.", color = JoyColors.TextDim, fontSize = 12.sp)
     }
 
     Section("Mensajes y avisos") {

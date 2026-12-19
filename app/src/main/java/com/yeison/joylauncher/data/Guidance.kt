@@ -132,10 +132,8 @@ class Voice(context: Context, private val prefs: Prefs) {
      */
     private var initTries = 0
 
-    /** Usamos siempre el motor de Google si está instalado (es el que trae las voces en español). */
+    /** Motor de voz del sistema (el de antes, que en la pantalla del carro carga más rápido). */
     private fun create(): TextToSpeech {
-        val google = "com.google.android.tts"
-        val hasGoogle = runCatching { app.packageManager.getPackageInfo(google, 0); true }.getOrDefault(false)
         val listener = TextToSpeech.OnInitListener { status ->
             if (status == TextToSpeech.SUCCESS) {
                 ready = true
@@ -150,7 +148,7 @@ class Voice(context: Context, private val prefs: Prefs) {
                 }, 3000)
             }
         }
-        return if (hasGoogle) TextToSpeech(app, listener, google) else TextToSpeech(app, listener)
+        return TextToSpeech(app, listener)
     }
 
     private fun restart(text: String?) {
@@ -167,9 +165,12 @@ class Voice(context: Context, private val prefs: Prefs) {
 
     // Voz en inglés para cuando le hablas en inglés
     private var enReady = false
-    private lateinit var enTts: TextToSpeech
-    init {
-        enTts = TextToSpeech(context.applicationContext) { st ->
+    private var enTts: TextToSpeech? = null
+    /** La voz en inglés solo se carga la primera vez que le hablas en inglés (ahorra memoria al arrancar). */
+    private fun enLoad() {
+        if (enTts != null) return
+        enTts = TextToSpeech(app) { st ->
+            val enTts = enTts ?: return@TextToSpeech
             if (st == TextToSpeech.SUCCESS) runCatching {
                 enTts.setAudioAttributes(attrs())
                 val best = (enTts.voices ?: emptySet())
@@ -193,20 +194,15 @@ class Voice(context: Context, private val prefs: Prefs) {
 
     private fun applyAttrs() {
         runCatching { if (ready) tts.setAudioAttributes(attrs()) }
-        runCatching { if (enReady) enTts.setAudioAttributes(attrs()) }
+        runCatching { if (enReady) enTts?.setAudioAttributes(attrs()) }
     }
 
     private fun setup() = runCatching {
         tts.setAudioAttributes(attrs())
         tts.setSpeechRate(1.0f)
-        val spanish = (tts.voices ?: emptySet())
+        // Todas las voces en español instaladas, como antes: primero las que no usan internet
+        voices = (tts.voices ?: emptySet())
             .filter { it.locale.language == "es" && !it.features.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) }
-        // Voces livianas: las que suenan sin internet (rápidas y sin gastar memoria ni datos)
-        val local = spanish.filter { !it.isNetworkConnectionRequired }
-        val pool = local.ifEmpty { spanish }
-        // Acento latino primero; las de España solo si no hay otras
-        val latin = pool.filter { it.locale.country != "ES" }
-        voices = latin.ifEmpty { pool }
             .sortedWith(
                 compareBy<android.speech.tts.Voice> { if (it.isNetworkConnectionRequired) 1 else 0 }   // primero las que no necesitan internet
                     .thenByDescending { it.quality }
@@ -246,9 +242,11 @@ class Voice(context: Context, private val prefs: Prefs) {
     /** [always] = true para el asistente: habla aunque hayas silenciado la voz de la ruta. */
     fun say(text: String, english: Boolean = false, always: Boolean = false) {
         if (!enabled && !always) return
-        if (english && enReady) {
+        if (english) enLoad()
+        val en = enTts
+        if (english && enReady && en != null) {
             runCatching { tts.stop() }
-            val r = runCatching { enTts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "joy-en-" + System.currentTimeMillis()) }
+            val r = runCatching { en.speak(text, TextToSpeech.QUEUE_FLUSH, null, "joy-en-" + System.currentTimeMillis()) }
                 .getOrDefault(TextToSpeech.ERROR)
             if (r == TextToSpeech.ERROR) speakNow(text) // si la voz en inglés murió, lo dice la de español
         } else speakNow(text)
@@ -261,5 +259,5 @@ class Voice(context: Context, private val prefs: Prefs) {
         if (r == TextToSpeech.ERROR) restart(text)
     }
 
-    fun shutdown() = runCatching { tts.stop(); tts.shutdown(); enTts.stop(); enTts.shutdown() }
+    fun shutdown() = runCatching { tts.stop(); tts.shutdown(); enTts?.stop(); enTts?.shutdown() }
 }
