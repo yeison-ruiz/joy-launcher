@@ -93,6 +93,11 @@ class Prefs(context: Context) {
         get() = sp.getLong("last_update_check", 0L)
         set(v) = sp.edit().putLong("last_update_check", v).apply()
 
+    /** "auto" (día de 6 a. m. a 6 p. m., noche el resto), "day" o "night". */
+    var mapTheme: String
+        get() = sp.getString("map_theme", "auto") ?: "auto"
+        set(v) = sp.edit().putString("map_theme", v).apply()
+
     var voiceName: String?
         get() = sp.getString("voice_name", null)
         set(v) = sp.edit().putString("voice_name", v).apply()

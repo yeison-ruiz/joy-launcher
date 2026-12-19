@@ -70,9 +70,34 @@ private class JoyLocationProvider : LocationProvider {
     }
 }
 
-/** Colores tipo Volvo / Google integrado: azul índigo profundo, calles lavanda, parques verde azulado. */
-private fun applyVolvoColors(m: com.mapbox.maps.MapboxMap) {
-    val colors = mapOf(
+/** ¿Toca mapa de día? Automático: de 6 a. m. a 6 p. m. */
+private fun isDay(prefs: Prefs): Boolean = when (prefs.mapTheme) {
+    "day" -> true
+    "night" -> false
+    else -> java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) in 6..17
+}
+
+/**
+ * Noche: azul índigo profundo tipo Volvo / Google integrado.
+ * Día: claro y suave, para que se vea bien con el sol pegando en la pantalla.
+ */
+private fun applyTheme(m: com.mapbox.maps.MapboxMap, day: Boolean) {
+    runCatching { m.setStyleImportConfigProperty("basemap", "lightPreset", Value.valueOf(if (day) "day" else "night")) }
+    val colors = if (day) mapOf(
+        "colorLand" to "#eef1f6",
+        "colorWater" to "#a9cdf0",
+        "colorGreenspace" to "#cde7d4",
+        "colorCommercial" to "#e7eaf1",
+        "colorIndustrial" to "#e4e7ee",
+        "colorEducation" to "#e7eaf1",
+        "colorMedical" to "#e7eaf1",
+        "colorRoads" to "#ffffff",
+        "colorTrunks" to "#fff2cf",
+        "colorMotorways" to "#ffdc8f",
+        "colorBuildings" to "#dce1eb",
+        "colorPlaceLabels" to "#2d3446",
+        "colorRoadLabels" to "#474f63",
+    ) else mapOf(
         "colorLand" to "#222a4e",
         "colorWater" to "#122450",
         "colorGreenspace" to "#1d4a52",
@@ -170,14 +195,10 @@ fun MapboxPanel(
                 mv.mapboxMap.loadStyle(Style.STANDARD) { style ->
                     val m = mv.mapboxMap
                     // Modo noche (se revisa que de verdad se aplique)
-                    val night = runCatching { m.setStyleImportConfigProperty("basemap", "lightPreset", Value.valueOf("night")) }
-                    night.getOrNull()?.error?.let { err ->
-                        android.widget.Toast.makeText(c, "Mapa: no se pudo poner modo noche ($err)", android.widget.Toast.LENGTH_LONG).show()
-                    }
                     runCatching { m.setStyleImportConfigProperty("basemap", "theme", Value.valueOf("default")) }
                     runCatching { m.setStyleImportConfigProperty("basemap", "showPointOfInterestLabels", Value.valueOf(false)) }
                     runCatching { m.setStyleImportConfigProperty("basemap", "showTransitLabels", Value.valueOf(false)) }
-                    applyVolvoColors(m)
+                    applyTheme(m, isDay(prefs))
                     // Tráfico de todas las calles, con colores elegantes (fluido = verde agua suave)
                     runCatching {
                         style.addSource(vectorSource("joy-traffic") { url("mapbox://mapbox.mapbox-traffic-v1") })
@@ -212,15 +233,15 @@ fun MapboxPanel(
                     style.addSource(geoJsonSource("joy-dest") { featureCollection(FeatureCollection.fromFeatures(emptyList())) })
                     style.addLayer(lineLayer("joy-route-glow", "joy-route") {
                         slot("middle"); lineCap(LineCap.ROUND); lineJoin(LineJoin.ROUND)
-                        lineColor("#3d8bff"); lineOpacity(0.45); lineWidth(Expression.fromRaw(W_GLOW)); lineBlur(Expression.fromRaw(W_BLUR)); lineEmissiveStrength(1.0); lineCap(LineCap.ROUND); lineJoin(LineJoin.ROUND)
+                        lineColor("#1fe0c8"); lineOpacity(0.40); lineWidth(Expression.fromRaw(W_GLOW)); lineBlur(Expression.fromRaw(W_BLUR)); lineEmissiveStrength(1.0); lineCap(LineCap.ROUND); lineJoin(LineJoin.ROUND)
                     })
                     style.addLayer(lineLayer("joy-route-casing", "joy-route") {
                         slot("middle"); lineCap(LineCap.ROUND); lineJoin(LineJoin.ROUND)
-                        lineColor("#0d3a9e"); lineWidth(Expression.fromRaw(W_CASING)); lineEmissiveStrength(1.0); lineCap(LineCap.ROUND); lineJoin(LineJoin.ROUND)
+                        lineColor("#06756b"); lineWidth(Expression.fromRaw(W_CASING)); lineEmissiveStrength(1.0); lineCap(LineCap.ROUND); lineJoin(LineJoin.ROUND)
                     })
                     style.addLayer(lineLayer("joy-route-line", "joy-route") {
                         slot("middle"); lineCap(LineCap.ROUND); lineJoin(LineJoin.ROUND)
-                        lineColor("#4f9bff"); lineWidth(Expression.fromRaw(W_LINE)); lineEmissiveStrength(1.0); lineCap(LineCap.ROUND); lineJoin(LineJoin.ROUND)
+                        lineColor("#25e6cf"); lineWidth(Expression.fromRaw(W_LINE)); lineEmissiveStrength(1.0); lineCap(LineCap.ROUND); lineJoin(LineJoin.ROUND)
                     })
                     style.addLayer(lineLayer("joy-spans-line", "joy-spans") {
                         slot("middle"); lineCap(LineCap.ROUND); lineJoin(LineJoin.ROUND)
@@ -233,13 +254,25 @@ fun MapboxPanel(
                         slot("top"); circleRadius(8.0); circleColor("#ff4d5e"); circleStrokeColor("#ffffff"); circleStrokeWidth(3.0); circleEmissiveStrength(1.0)
                     })
                     styleReady = true
-                    mv.postDelayed({ runCatching { m.setStyleImportConfigProperty("basemap", "lightPreset", Value.valueOf("night")) }; applyVolvoColors(m) }, 1500)
+                    mv.postDelayed({ applyTheme(m, isDay(prefs)) }, 1500)
                 }
             }
         }
     )
 
     // Carro 3D como tu ubicación
+    // Día / noche: se revisa cada 5 minutos y cuando cambias el ajuste
+    val themeTick = remember { mutableStateOf(0) }
+    LaunchedEffect(mapView, themeTick.value) {
+        val mv = mapView ?: return@LaunchedEffect
+        var lastDay: Boolean? = null
+        while (true) {
+            val day = isDay(prefs)
+            if (day != lastDay) { runCatching { applyTheme(mv.mapboxMap, day) }; lastDay = day }
+            delay(300_000)
+        }
+    }
+
     // Tu posición: flecha de navegación (estilo BMW), acostada sobre el mapa. Liviana para la pantalla.
     LaunchedEffect(mapView, carScale.value) {
         val mv = mapView ?: return@LaunchedEffect
@@ -260,7 +293,7 @@ fun MapboxPanel(
 
     // Ajustes del carro desde la pantalla de Ajustes
     DisposableEffect(Unit) {
-        val l = Prefs.listen(ctx) { carRot.value = prefs.carRotation; carScale.value = prefs.carScale }
+        val l = Prefs.listen(ctx) { carRot.value = prefs.carRotation; carScale.value = prefs.carScale; themeTick.value++ }
         onDispose { Prefs.unlisten(ctx, l) }
     }
 

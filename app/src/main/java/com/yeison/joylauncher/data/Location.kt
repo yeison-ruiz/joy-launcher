@@ -32,6 +32,7 @@ class LocationHub(context: Context) {
 
     private var lastRaw: Location? = null
     private var lastAcceptAt = 0L
+    private var outliers = 0
 
     private fun ageSec(l: Location) = (android.os.SystemClock.elapsedRealtimeNanos() - l.elapsedRealtimeNanos) / 1_000_000_000L
 
@@ -58,7 +59,11 @@ class LocationHub(context: Context) {
                 "velocidad: ${(speedMs * 3.6f).toInt()} km/h" + if (preciseDenied) " · ⚠ ubicación APROXIMADA" else ""
 
             val current = _location.value
-            // Preferimos GPS; la red solo si el GPS lleva rato sin dar datos
+            // Preferimos el GPS puro: la ubicación "combinada" y la de red solo si el GPS lleva 10 s callado.
+            // (Mezclar las tres fuentes era lo que hacía saltar la flecha de un lado a otro.)
+            if (current != null && loc.provider != LocationManager.GPS_PROVIDER &&
+                current.provider == LocationManager.GPS_PROVIDER && ageSec(current) < 10
+            ) return
             if (loc.provider == LocationManager.NETWORK_PROVIDER && current != null &&
                 current.provider != LocationManager.NETWORK_PROVIDER && ageSec(current) < 10
             ) return
@@ -79,6 +84,20 @@ class LocationHub(context: Context) {
                     _speedKmh.value = 0
                     return
                 }
+            }
+            // Saltos imposibles (más lejos de lo que alcanzarías a andar): se ignoran, salvo que se repitan 3 veces
+            if (prev != null) {
+                val dt = ((loc.elapsedRealtimeNanos - prev.elapsedRealtimeNanos) / 1e9f).coerceAtLeast(0.5f)
+                val prevSpeed = if (prev.hasSpeed()) prev.speed else 0f
+                val maxJump = maxOf(40f, maxOf(prevSpeed, speedMs) * dt * 1.8f + accNow + 15f)
+                if (prev.distanceTo(loc) > maxJump && outliers < 2) { outliers++; return }
+            }
+            outliers = 0
+            // Suavizado: andando, la flecha se mueve parejo en vez de a brincos (mezcla con la posición anterior)
+            if (prev != null && moving && prev.distanceTo(loc) < 60f) {
+                val a = if (accNow <= 8f) 0.75 else 0.55
+                loc.latitude = prev.latitude + (loc.latitude - prev.latitude) * a
+                loc.longitude = prev.longitude + (loc.longitude - prev.longitude) * a
             }
             if (!moving && prev != null && prev.hasBearing()) loc.bearing = prev.bearing
             else if (moving && !loc.hasBearing() && prev != null && prev.distanceTo(loc) > 3f) loc.bearing = prev.bearingTo(loc)

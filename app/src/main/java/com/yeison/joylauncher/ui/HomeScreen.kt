@@ -3041,6 +3041,18 @@ private fun ExtrasSettings(here: LatLng?, streetName: String?, routePoints: List
         Text("Después solo di: “Oye Joy, llévame a la casa”. También: “guarda el destino como trabajo”.", color = JoyColors.TextDim, fontSize = 12.sp)
     }
 
+    var mapTheme by remember { mutableStateOf(prefs.mapTheme) }
+    Section("Mapa") {
+        SettingsButton(
+            when (mapTheme) { "day" -> "Mapa: siempre de día"; "night" -> "Mapa: siempre de noche"; else -> "Mapa: automático (día / noche)" },
+            if (mapTheme == "night") Icons.Rounded.DarkMode else Icons.Rounded.LightMode, primary = true
+        ) {
+            mapTheme = when (mapTheme) { "auto" -> "day"; "day" -> "night"; else -> "auto" }
+            prefs.mapTheme = mapTheme
+        }
+        Text("Automático: claro de 6 a. m. a 6 p. m. y oscuro de noche.", color = JoyColors.TextDim, fontSize = 12.sp)
+    }
+
     Section("Mensajes y avisos") {
         SettingsButton(if (readMsgs) "Leer mensajes de WhatsApp: sí" else "Leer mensajes de WhatsApp: no", Icons.Rounded.Chat, primary = readMsgs) {
             readMsgs = !readMsgs; prefs.readMessages = readMsgs
