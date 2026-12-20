@@ -383,6 +383,10 @@ fun MapboxPanel(
             )
             puckBearingEnabled = true
             puckBearing = PuckBearing.HEADING
+            // Latido: ondas azules que salen de la flecha (animación propia del mapa, liviana)
+            pulsingEnabled = true
+            pulsingColor = android.graphics.Color.parseColor("#4f9bff")
+            pulsingMaxRadius = (44f * density * (carScale.value / 18f)).toFloat()
         }
     }
 
