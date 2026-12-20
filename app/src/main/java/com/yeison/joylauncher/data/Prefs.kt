@@ -105,8 +105,8 @@ class Prefs(context: Context) {
 
     /** Color de la línea de la ruta: blue, violet, green, sky. */
     var routeColor: String
-        get() = sp.getString("route_color", "blue") ?: "blue"
-        set(v) { sp.edit().putString("route_color", v).commit() }
+        get() = sp.getString("route_color2", "violet") ?: "violet"
+        set(v) { sp.edit().putString("route_color2", v).commit() }
 
     var voiceName: String?
         get() = sp.getString("voice_name", null)

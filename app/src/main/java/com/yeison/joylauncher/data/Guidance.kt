@@ -54,8 +54,10 @@ class RouteGeometry(val points: List<LatLng>, steps: List<Step>) {
         var bestD = Double.MAX_VALUE
         var bestT = 0.0
         // Buscamos cerca del último segmento conocido para no "saltar" a otra parte de la ruta
-        val from = (lastSeg - 30).coerceAtLeast(0)
-        for (i in from until points.size - 1) {
+        val from = (lastSeg - 10).coerceAtLeast(0)
+        // Solo un tramo adelante: si la ruta pasa cerca de sí misma, no salta a la otra parte
+        val to = if (lastSeg == 0) points.size - 1 else minOf(points.size - 1, lastSeg + 120)
+        for (i in from until to) {
             val (d, t) = segDist(p, points[i], points[i + 1])
             if (d < bestD) { bestD = d; bestSeg = i; bestT = t }
         }

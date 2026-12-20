@@ -128,7 +128,8 @@ private fun applyTheme(m: com.mapbox.maps.MapboxMap, day: Boolean) {
         st.setStyleLayerProperty("joy-hood-names", "text-halo-color", Value.valueOf(if (day) "#ffffff" else "#1d2550"))
     }
     // Los nombres pequeños de Mapbox se apagan: quedan los nuestros (más grandes)
-    runCatching { m.setStyleImportConfigProperty("basemap", "showRoadLabels", Value.valueOf(false)) }
+    runCatching { m.setStyleImportConfigProperty("basemap", "showRoadLabels", Value.valueOf(true)) }
+    runCatching { m.setStyleImportConfigProperty("basemap", "showPlaceLabels", Value.valueOf(true)) }
     // Más liviano para la pantalla: sin árboles ni monumentos 3D
     runCatching { m.setStyleImportConfigProperty("basemap", "show3dTrees", Value.valueOf(false)) }
     runCatching { m.setStyleImportConfigProperty("basemap", "show3dLandmarks", Value.valueOf(false)) }
@@ -140,7 +141,7 @@ private suspend fun snapToMapRoads(mv: MapView, lat: Double, lng: Double, bearin
         runCatching {
             val m = mv.mapboxMap
             val px = m.pixelForCoordinate(Point.fromLngLat(lng, lat))
-            val r = 110.0
+            val r = 170.0
             m.queryRenderedFeatures(
                 com.mapbox.maps.RenderedQueryGeometry(com.mapbox.maps.ScreenBox(
                     com.mapbox.maps.ScreenCoordinate(px.x - r, px.y - r), com.mapbox.maps.ScreenCoordinate(px.x + r, px.y + r))),
@@ -160,13 +161,15 @@ private suspend fun snapToMapRoads(mv: MapView, lat: Double, lng: Double, bearin
         }.onFailure { if (cont.isActive) cont.resumeWith(Result.success(null)) }
     }
 
-/** Colores de la ruta (línea, borde). */
+/** Colores de la ruta (centro claro, resplandor). Ninguno es el azul de la flecha. */
 private fun routeColors(key: String): Pair<String, String> = when (key) {
-    "violet" -> "#a08cff" to "#4b36b3"
-    "green" -> "#3ddc97" to "#0f7350"
-    "sky" -> "#5cc8ff" to "#0d5c9c"
-    else -> "#4d8eff" to "#173e9e"   // azul
+    "green" -> "#d4ffe9" to "#22e39a"
+    "amber" -> "#fff1d0" to "#ffa928"
+    "pink" -> "#ffe0f3" to "#ff4fb8"
+    else -> "#efe9ff" to "#9a6bff"   // morado neón
 }
+private const val W_MIDBLUR = """["interpolate",["linear"],["zoom"],12,2,17,5,19,9]"""
+private const val W_CORE = """["interpolate",["exponential",1.5],["zoom"],12,2.5,15,5,17,10,19,20]"""
 
 // Calles por donde puede ir un carro (sin peatonales, caminos ni rieles)
 private const val ROAD_FILTER = """["match",["get","class"],["motorway","motorway_link","trunk","trunk_link","primary","primary_link","secondary","secondary_link","tertiary","tertiary_link","street","street_limited","service"],true,false]"""
@@ -253,7 +256,7 @@ fun MapboxPanel(
                     val m = mv.mapboxMap
                     // Modo noche (se revisa que de verdad se aplique)
                     runCatching { m.setStyleImportConfigProperty("basemap", "theme", Value.valueOf("default")) }
-                    runCatching { m.setStyleImportConfigProperty("basemap", "showPointOfInterestLabels", Value.valueOf(false)) }
+                    runCatching { m.setStyleImportConfigProperty("basemap", "showPointOfInterestLabels", Value.valueOf(true)) }
                     runCatching { m.setStyleImportConfigProperty("basemap", "showTransitLabels", Value.valueOf(false)) }
                     applyTheme(m, isDay(prefs))
                     // Tráfico de todas las calles, con colores elegantes (fluido = verde agua suave)
@@ -304,7 +307,7 @@ fun MapboxPanel(
                             textField(Expression.fromRaw("""["get","name"]"""))
                             textFont(listOf("DIN Pro Medium", "Arial Unicode MS Regular"))
                             textSize(Expression.fromRaw(ROAD_NAME_SIZE))
-                            textMaxAngle(35.0); textPadding(40.0); symbolSpacing(350.0)
+                            textMaxAngle(40.0); textPadding(6.0); symbolSpacing(220.0)
                             textColor("#ffffff"); textHaloColor("#1d2550"); textHaloWidth(2.0)
                             textEmissiveStrength(1.0)
                         })
@@ -316,18 +319,24 @@ fun MapboxPanel(
                             textField(Expression.fromRaw("""["upcase",["get","name"]]"""))
                             textFont(listOf("DIN Pro Bold", "Arial Unicode MS Bold"))
                             textSize(Expression.fromRaw("""["interpolate",["linear"],["zoom"],12,13,16,16,19,19]"""))
-                            textLetterSpacing(0.12); textMaxWidth(9.0); textPadding(60.0)
+                            textLetterSpacing(0.12); textMaxWidth(9.0); textPadding(20.0); textAllowOverlap(false); symbolSortKey(0.0)
                             textColor("#c9d0ff"); textHaloColor("#1d2550"); textHaloWidth(2.0)
                             textEmissiveStrength(1.0)
                         })
                     }
+                    style.addLayer(lineLayer("joy-route-glow", "joy-route") {
+                        slot("middle"); lineCap(LineCap.ROUND); lineJoin(LineJoin.ROUND)
+                        lineColor(routeColors(prefs.routeColor).second); lineOpacity(0.45)
+                        lineWidth(Expression.fromRaw(W_GLOW)); lineBlur(Expression.fromRaw(W_BLUR)); lineEmissiveStrength(1.0)
+                    })
                     style.addLayer(lineLayer("joy-route-casing", "joy-route") {
                         slot("middle"); lineCap(LineCap.ROUND); lineJoin(LineJoin.ROUND)
-                        lineColor(routeColors(prefs.routeColor).second); lineWidth(Expression.fromRaw(W_CASING)); lineEmissiveStrength(1.0); lineCap(LineCap.ROUND); lineJoin(LineJoin.ROUND)
+                        lineColor(routeColors(prefs.routeColor).second); lineOpacity(0.85)
+                        lineWidth(Expression.fromRaw(W_CASING)); lineBlur(Expression.fromRaw(W_MIDBLUR)); lineEmissiveStrength(1.0)
                     })
                     style.addLayer(lineLayer("joy-route-line", "joy-route") {
                         slot("middle"); lineCap(LineCap.ROUND); lineJoin(LineJoin.ROUND)
-                        lineColor(routeColors(prefs.routeColor).first); lineWidth(Expression.fromRaw(W_LINE)); lineEmissiveStrength(1.0); lineCap(LineCap.ROUND); lineJoin(LineJoin.ROUND)
+                        lineColor(routeColors(prefs.routeColor).first); lineWidth(Expression.fromRaw(W_CORE)); lineEmissiveStrength(1.0); lineCap(LineCap.ROUND); lineJoin(LineJoin.ROUND)
                     })
                     style.addLayer(lineLayer("joy-spans-line", "joy-spans") {
                         slot("middle"); lineCap(LineCap.ROUND); lineJoin(LineJoin.ROUND)
@@ -387,6 +396,7 @@ fun MapboxPanel(
                 val (line, casing) = routeColors(prefs.routeColor)
                 st?.setStyleLayerProperty("joy-route-line", "line-color", Value.valueOf(line))
                 st?.setStyleLayerProperty("joy-route-casing", "line-color", Value.valueOf(casing))
+                st?.setStyleLayerProperty("joy-route-glow", "line-color", Value.valueOf(casing))
             }
         }
         onDispose { Prefs.unlisten(ctx, l) }
@@ -439,14 +449,23 @@ fun MapboxPanel(
         )
     }
 
+    val lastCar = remember { mutableStateOf<Point?>(null) }
     // Posición del carro y cámara que lo sigue (carro siempre abajo, viendo el camino)
     LaunchedEffect(mapView, location, progress?.snapped, carSnap, follow, is3D) {
         val mv = mapView ?: return@LaunchedEffect
         val l = location ?: return@LaunchedEffect
         val moving = l.hasSpeed() && l.speed > 2.5f
-        val local = if (progress == null && styleReady && (!l.hasAccuracy() || l.accuracy < 60f))
-            withTimeoutOrNull(400) { snapToMapRoads(mv, l.latitude, l.longitude, if (moving && l.hasBearing()) l.bearing else null) } else null
-        val car = (progress?.snapped ?: local ?: carSnap)?.let { Point.fromLngLat(it.longitude, it.latitude) } ?: Point.fromLngLat(l.longitude, l.latitude)
+        val local = if (progress == null && styleReady && (!l.hasAccuracy() || l.accuracy < 80f))
+            withTimeoutOrNull(500) { snapToMapRoads(mv, l.latitude, l.longitude, if (moving && l.hasBearing()) l.bearing else null) } else null
+        var car = (progress?.snapped ?: local ?: carSnap)?.let { Point.fromLngLat(it.longitude, it.latitude) } ?: Point.fromLngLat(l.longitude, l.latitude)
+        // Quieto (semáforo, parqueado): la flecha no se mueve con el temblor del GPS
+        val prev = lastCar.value
+        if (progress == null && !moving && prev != null) {
+            val d = FloatArray(1)
+            android.location.Location.distanceBetween(prev.latitude(), prev.longitude(), l.latitude, l.longitude, d)
+            if (d[0] < 30f) car = prev
+        }
+        lastCar.value = car
         val cur = mv.mapboxMap.cameraState.bearing
         val heading = when {
             progress != null -> progress.bearing.toDouble()

@@ -258,6 +258,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
         val dest = destination ?: run { route = null; routeError = null; fasterAlt = null; return@LaunchedEffect }
         routeError = null
         var lastEta = 0L
+        var firstCalc = true   // la primera vez (o al recalcular porque te saliste) se usa la mejor ruta
         while (true) {
             val l = location.location.value
             var ok = false
@@ -265,9 +266,14 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                 routeError = "Esperando tu ubicación…"
             } else {
                 val list = runCatching { Nav.routes(LatLng(l.latitude, l.longitude), dest.latLng) }.getOrDefault(emptyList())
-                val r = list.firstOrNull()
+                val cur = route
+                // Mientras vas bien NO se cambia el camino: solo se actualiza el tráfico de TU misma ruta.
+                // Otra ruta solo si te sales, o si tú dices "cámbiala".
+                val r = if (firstCalc || cur == null) list.firstOrNull()
+                        else list.firstOrNull { samePath(it, cur) } ?: cur
                 if (r != null) {
-                    route = r; routeError = null; ok = true
+                    if (r !== cur) route = r
+                    routeError = null; ok = true; firstCalc = false
                     val now = System.currentTimeMillis()
                     val eta = now + r.seconds * 1000L
                     // ¿El tráfico empeoró desde el último cálculo? (más de 4 min de demora)
@@ -277,7 +283,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                     }
                     lastEta = eta
                     // ¿Hay otra ruta al menos 4 minutos más rápida?
-                    val alt = list.drop(1).minByOrNull { it.seconds }
+                    val alt = list.filter { !samePath(it, r) }.minByOrNull { it.seconds }
                     val saved = alt?.let { (r.seconds - it.seconds) / 60 } ?: 0
                     if (alt != null && saved >= 4 && r.meters > 1500) {
                         if (fasterAlt == null) trafficSay = "Encontré una ruta $saved minutos más rápida. Di: Oye Joy, cámbiala."
@@ -343,8 +349,10 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
             return@LaunchedEffect
         }
         // Fuera de la ruta: recalcular
-        if (pr.offRouteMeters > 60) offCount++ else offCount = 0
-        if (offCount >= 3 && System.currentTimeMillis() - lastReroute > 20_000) {
+        // Solo con buena señal y varias lecturas seguidas lejos de la ruta (un salto del GPS no cuenta)
+        val goodFix = !l.hasAccuracy() || l.accuracy <= 30f
+        if (goodFix && pr.offRouteMeters > 55) offCount++ else if (pr.offRouteMeters < 35) offCount = 0
+        if (offCount >= 4 && System.currentTimeMillis() - lastReroute > 20_000) {
             offCount = 0
             lastReroute = System.currentTimeMillis()
             voice.say("Recalculando ruta")
@@ -1161,7 +1169,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                     voice.navChannel = voiceNavCh
                     voice.test()
                 },
-                gpsStatus = gpsStatus,
+                gpsStatus = gpsStatus + "\n" + com.yeison.joylauncher.data.RoadSnap.status,
                 onGpsFix = {
                     // Abre los permisos de la app para cambiar la ubicación a "precisa"
                     runCatching {
@@ -2943,9 +2951,9 @@ private fun ExtrasSettings(here: LatLng?, streetName: String?, routePoints: List
         }
         Text("Automático: claro de 6 a. m. a 6 p. m. y oscuro de noche.", color = JoyColors.TextDim, fontSize = 12.sp)
         var routeColor by remember { mutableStateOf(prefs.routeColor) }
-        val order = listOf("blue", "violet", "green", "sky")
-        val names = mapOf("blue" to "azul", "violet" to "morado", "green" to "verde", "sky" to "celeste")
-        SettingsButton("Color de la ruta: " + (names[routeColor] ?: "azul"), Icons.Rounded.Palette, primary = false) {
+        val order = listOf("violet", "green", "amber", "pink")
+        val names = mapOf("violet" to "morado neón", "green" to "verde neón", "amber" to "dorado", "pink" to "rosado neón")
+        SettingsButton("Color de la ruta: " + (names[routeColor] ?: "morado neón"), Icons.Rounded.Palette, primary = false) {
             routeColor = order[(order.indexOf(routeColor) + 1) % order.size]
             prefs.routeColor = routeColor
         }
@@ -3015,4 +3023,24 @@ private fun SettingsButton(label: String, icon: ImageVector, primary: Boolean, o
         Spacer(Modifier.width(8.dp))
         Text(label, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
     }
+}
+
+/** ¿Las dos rutas van por el mismo camino? (casi todos sus puntos a menos de 35 m de la otra) */
+private fun samePath(a: RouteInfo, b: RouteInfo): Boolean {
+    if (a.points.size < 2 || b.points.size < 2) return false
+    val step = maxOf(1, a.points.size / 25)
+    var near = 0; var total = 0
+    var i = 0
+    while (i < a.points.size) {
+        val p = a.points[i]
+        var best = Double.MAX_VALUE
+        for (k in 0 until b.points.size - 1) {
+            val d = RouteGeometry.segDist(p, b.points[k], b.points[k + 1]).first
+            if (d < best) best = d
+            if (best < 35.0) break
+        }
+        if (best < 35.0) near++
+        total++; i += step
+    }
+    return total > 0 && near.toDouble() / total >= 0.85
 }

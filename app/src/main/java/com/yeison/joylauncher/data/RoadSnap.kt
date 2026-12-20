@@ -84,6 +84,7 @@ object RoadSnap {
         return emptyList()
     }
 
+    @Volatile var status: String = "Flecha: esperando GPS"
     private var prevLat = 0.0
     private var prevLng = 0.0
 
@@ -98,7 +99,7 @@ object RoadSnap {
             if (pts.size < 2) continue
             val r = Road(pts)
             val n = nearest(r, lat, lng) ?: continue
-            if (n.second > 30.0) continue
+            if (n.second > 45.0) continue
             var score = n.second
             val segB = n.third
             if (bearing != null && segB != null) {
@@ -111,6 +112,8 @@ object RoadSnap {
             if (score < bestScore) { bestScore = score; best = n.first }
         }
         best?.let { prevLat = it.latitude; prevLng = it.longitude }
+        status = if (best != null) "Flecha pegada a la calle ✔ (${lines.size} tramos cerca)"
+                 else if (lines.isEmpty()) "Flecha: el mapa no dio calles cerca" else "Flecha: la calle más cercana está a más de 45 m"
         return best
     }
 
