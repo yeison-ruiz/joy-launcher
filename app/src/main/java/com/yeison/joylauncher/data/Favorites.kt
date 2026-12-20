@@ -58,8 +58,9 @@ object Favorites {
         list.firstOrNull { key(it.name) == k }?.let { return it }
         // Palabras importantes iguales (suegra = suegros, papás = padres)
         val words = k.split(" ").toSet()
-        return list.maxByOrNull { f -> key(f.name).split(" ").count { it in words } }
-            ?.takeIf { f -> key(f.name).split(" ").count { it in words } > 0 }
+        // Todas las palabras importantes del favorito deben estar en lo que dijiste
+        // (así "parque del café" no se confunde con un favorito llamado "parque de mi barrio")
+        return list.filter { f -> key(f.name).split(" ").all { it in words } }.maxByOrNull { key(it.name).length }
     }
 
     private val filler = setOf("la", "el", "los", "las", "mi", "mis", "de", "del", "donde", "a", "al", "casa", "cas", "en", "por", "favor", "lugar", "sitio", "nuestro", "nuestra", "mio", "mia")
