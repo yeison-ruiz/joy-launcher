@@ -30,6 +30,8 @@ sealed class Command {
     data class GoFavorite(val kind: Favorites.Kind) : Command()
     /** "Guarda aquí como casa" (o el destino, si lo dices). */
     data class SaveFavorite(val kind: Favorites.Kind, val useDestination: Boolean) : Command()
+    /** "Guarda aquí como la casa de mis papás". */
+    data class SaveCustomFavorite(val name: String, val useDestination: Boolean) : Command()
     /** "Respóndele que voy en camino" (sin texto: te pregunta qué responder). */
     data class ReplyMessage(val text: String?) : Command()
     object ReadMessage : Command()
@@ -124,16 +126,18 @@ object CommandParser {
     }
 
     private val favGoRx = Regex("^(?:por favor )?(?:llevame|lleveme|me llevas|vamos|vamonos|ir|quiero ir|necesito ir|navega|ruta|como llego|guiame|volvamos|regresemos|devuelveme|arranquemos|pongame ruta|ponme ruta)(?: (?:a|al|a la|para|para la|pa|pa la|hacia|hasta|hasta la|hasta el))? (?:la |mi |el )?(casa|trabajo|oficina|chamba)$")
-    private val favSaveRx = Regex("^(?:guarda|guardar|guardame|graba|grabar|marca|marcar|registra|pon|ponle|deja)\\b.*\\bcomo (?:mi |la |el )?(casa|trabajo|oficina)$")
-    private val favHereRx = Regex("^(?:aqui|aca|esta|este lugar|esta direccion) es (?:mi |la |el )?(casa|trabajo|oficina)$")
+    private val favSaveRx = Regex("^(?:guarda|guardar|guardame|graba|grabar|marca|marcar|registra|pon|ponle|deja)\\b.*?\\bcomo (?:mi |la |el )?(.+)$")
+    private val favHereRx = Regex("^(?:aqui|aca|este lugar|esta direccion|este sitio) es (?:mi |la |el )?(.+)$")
     private val replyRx = Regex("^(?:respondele|responde|responder|respondale|contestale|contesta|contestar|contestele|dile|digale|escribele|mandale)(?: a (?:mi |la |el )?[a-z]+)?(?: que| esto)?(?: (.+))?$")
     private val readMsgRx = Regex("^(?:lee|leeme|leer|repite|repiteme|que dice|que dijo)(?: me)? (?:el |ese |mi |el ultimo |ultimo )?(?:mensaje|whatsapp|chat)")
 
     private fun parseSpanish(t: String, raw: String): Command {
         if (Regex("^(?:si |dale |listo )?(?:cambiala|cambia la ruta|cambiar la ruta|toma la otra|toma la otra ruta|tomala|la mas rapida|ruta mas rapida|toma la mas rapida|vamos por la otra|por la otra)$").matches(t)) return Command.TakeFaster
         favGoRx.find(t)?.let { m -> Favorites.kindOf(m.groupValues[1])?.let { return Command.GoFavorite(it) } }
-        favSaveRx.find(t)?.let { m -> Favorites.kindOf(m.groupValues[1])?.let { return Command.SaveFavorite(it, t.contains("destino")) } }
-        favHereRx.find(t)?.let { m -> Favorites.kindOf(m.groupValues[1])?.let { return Command.SaveFavorite(it, false) } }
+        favSaveRx.find(t)?.let { m -> val n = m.groupValues[1].trim()
+            return Favorites.kindOf(n)?.let { Command.SaveFavorite(it, t.contains("destino")) } ?: Command.SaveCustomFavorite(n, t.contains("destino")) }
+        favHereRx.find(t)?.let { m -> val n = m.groupValues[1].trim()
+            return Favorites.kindOf(n)?.let { Command.SaveFavorite(it, false) } ?: Command.SaveCustomFavorite(n, false) }
         if (readMsgRx.containsMatchIn(t)) return Command.ReadMessage
         replyRx.find(t)?.let { m -> return Command.ReplyMessage(m.groupValues[1].ifBlank { null }) }
         if (Regex("^(?:descarga|descargar|descargame|baja|bajar|guarda|guardar) (?:el |los )?mapas? (?:de |para )?(?:la |mi |esta )?ruta").containsMatchIn(t)) return Command.DownloadMap(true)

@@ -1,6 +1,7 @@
 package com.yeison.joylauncher.ui
 
 import kotlinx.coroutines.delay
+import com.yeison.joylauncher.data.RoadMatcher
 import com.mapbox.maps.extension.style.layers.generated.symbolLayer
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -135,13 +136,13 @@ private fun applyTheme(m: com.mapbox.maps.MapboxMap, day: Boolean) {
     runCatching { m.setStyleImportConfigProperty("basemap", "show3dLandmarks", Value.valueOf(false)) }
 }
 
-/** Busca las calles dibujadas alrededor de la flecha y la pega a la más lógica. */
-private suspend fun snapToMapRoads(mv: MapView, lat: Double, lng: Double, bearing: Float?): com.google.android.gms.maps.model.LatLng? =
+/** Calles que el mapa ya dibujó alrededor de un punto (sin internet). */
+private suspend fun mapRoadsAround(mv: MapView, lat: Double, lng: Double): List<List<DoubleArray>> =
     kotlinx.coroutines.suspendCancellableCoroutine { cont ->
         runCatching {
             val m = mv.mapboxMap
             val px = m.pixelForCoordinate(Point.fromLngLat(lng, lat))
-            val r = 170.0
+            val r = 220.0
             m.queryRenderedFeatures(
                 com.mapbox.maps.RenderedQueryGeometry(com.mapbox.maps.ScreenBox(
                     com.mapbox.maps.ScreenCoordinate(px.x - r, px.y - r), com.mapbox.maps.ScreenCoordinate(px.x + r, px.y + r))),
@@ -155,18 +156,17 @@ private suspend fun snapToMapRoads(mv: MapView, lat: Double, lng: Double, bearin
                         else -> {}
                     }
                 }
-                val out = runCatching { com.yeison.joylauncher.data.RoadSnap.snapLines(lines, lat, lng, bearing) }.getOrNull()
-                if (cont.isActive) cont.resumeWith(Result.success(out))
+                if (cont.isActive) cont.resumeWith(Result.success(lines))
             }
-        }.onFailure { if (cont.isActive) cont.resumeWith(Result.success(null)) }
+        }.onFailure { if (cont.isActive) cont.resumeWith(Result.success(emptyList())) }
     }
 
-/** Colores de la ruta (centro claro, resplandor). Ninguno es el azul de la flecha. */
+/** Colores de la ruta (centro, resplandor suave). Tonos sobrios, tipo carro de gama alta. */
 private fun routeColors(key: String): Pair<String, String> = when (key) {
-    "green" -> "#d4ffe9" to "#22e39a"
-    "amber" -> "#fff1d0" to "#ffa928"
-    "pink" -> "#ffe0f3" to "#ff4fb8"
-    else -> "#efe9ff" to "#9a6bff"   // morado neón
+    "pearl" -> "#ffffff" to "#b8c7de"      // blanco perla
+    "mint" -> "#e9fff6" to "#62c9a2"       // menta suave
+    "lavender" -> "#f3f0ff" to "#a397e6"   // lavanda suave
+    else -> "#e4f1ff" to "#79acf2"         // azul hielo
 }
 private const val W_MIDBLUR = """["interpolate",["linear"],["zoom"],12,2,17,5,19,9]"""
 private const val W_CORE = """["interpolate",["exponential",1.5],["zoom"],12,2.5,15,5,17,10,19,20]"""
@@ -326,12 +326,12 @@ fun MapboxPanel(
                     }
                     style.addLayer(lineLayer("joy-route-glow", "joy-route") {
                         slot("middle"); lineCap(LineCap.ROUND); lineJoin(LineJoin.ROUND)
-                        lineColor(routeColors(prefs.routeColor).second); lineOpacity(0.45)
+                        lineColor(routeColors(prefs.routeColor).second); lineOpacity(0.22)
                         lineWidth(Expression.fromRaw(W_GLOW)); lineBlur(Expression.fromRaw(W_BLUR)); lineEmissiveStrength(1.0)
                     })
                     style.addLayer(lineLayer("joy-route-casing", "joy-route") {
                         slot("middle"); lineCap(LineCap.ROUND); lineJoin(LineJoin.ROUND)
-                        lineColor(routeColors(prefs.routeColor).second); lineOpacity(0.85)
+                        lineColor(routeColors(prefs.routeColor).second); lineOpacity(0.6)
                         lineWidth(Expression.fromRaw(W_CASING)); lineBlur(Expression.fromRaw(W_MIDBLUR)); lineEmissiveStrength(1.0)
                     })
                     style.addLayer(lineLayer("joy-route-line", "joy-route") {
@@ -458,21 +458,25 @@ fun MapboxPanel(
     LaunchedEffect(mapView, location, progress?.snapped, carSnap, follow, is3D) {
         val mv = mapView ?: return@LaunchedEffect
         val l = location ?: return@LaunchedEffect
-        val moving = l.hasSpeed() && l.speed > 2.5f
-        val local = if (progress == null && styleReady && (!l.hasAccuracy() || l.accuracy < 80f))
-            withTimeoutOrNull(500) { snapToMapRoads(mv, l.latitude, l.longitude, if (moving && l.hasBearing()) l.bearing else null) } else null
-        var car = (progress?.snapped ?: local ?: carSnap)?.let { Point.fromLngLat(it.longitude, it.latitude) } ?: Point.fromLngLat(l.longitude, l.latitude)
-        // Quieto (semáforo, parqueado): la flecha no se mueve con el temblor del GPS
-        val prev = lastCar.value
-        if (progress == null && !moving && prev != null) {
-            val d = FloatArray(1)
-            android.location.Location.distanceBetween(prev.latitude(), prev.longitude(), l.latitude, l.longitude, d)
-            if (d[0] < 30f) car = prev
+        val moving = l.hasSpeed() && l.speed > 1.5f
+        var matchedHeading: Double? = null
+        val car: Point = if (progress != null) {
+            RoadMatcher.reset()
+            Point.fromLngLat(progress.snapped.longitude, progress.snapped.latitude)
+        } else {
+            // Sin ruta: calles del mapa a la memoria y se escoge la más lógica
+            if (styleReady) withTimeoutOrNull(350) { mapRoadsAround(mv, l.latitude, l.longitude) }
+                ?.let { RoadMatcher.addLines(it, l.latitude, l.longitude) }
+            val m = RoadMatcher.match(l.latitude, l.longitude, if (l.hasAccuracy()) l.accuracy else 20f,
+                if (l.hasSpeed()) l.speed else 0f, if (moving && l.hasBearing()) l.bearing else null, System.currentTimeMillis())
+            if (m != null) { matchedHeading = m.second; Point.fromLngLat(m.first.longitude, m.first.latitude) }
+            else Point.fromLngLat(l.longitude, l.latitude)
         }
         lastCar.value = car
         val cur = mv.mapboxMap.cameraState.bearing
         val heading = when {
             progress != null -> progress.bearing.toDouble()
+            moving && matchedHeading != null -> matchedHeading
             moving && l.hasBearing() -> l.bearing.toDouble()
             else -> cur
         }

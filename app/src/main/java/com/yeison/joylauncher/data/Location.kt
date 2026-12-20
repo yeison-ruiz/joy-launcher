@@ -102,6 +102,7 @@ class LocationHub(context: Context) {
             if (!moving && prev != null && prev.hasBearing()) loc.bearing = prev.bearing
             else if (moving && !loc.hasBearing() && prev != null && prev.distanceTo(loc) > 3f) loc.bearing = prev.bearingTo(loc)
             lastAcceptAt = now
+            loc.speed = if (moving) speedMs else 0f
             _location.value = loc
             _speedKmh.value = if (moving) (speedMs * 3.6f).toInt() else 0
         }

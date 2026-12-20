@@ -159,6 +159,9 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
     LaunchedEffect(musicPanelOpen, panelTouch) { if (musicPanelOpen) { delay(45_000); musicPanelOpen = false } }
     var showSettings by remember { mutableStateOf(false) }
     var destination by remember { mutableStateOf<Place?>(null) }
+    var arrived by remember { mutableStateOf<Arrival?>(null) }
+    var tripStartAt by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(destination) { if (destination != null) tripStartAt = System.currentTimeMillis() }
     var route by remember { mutableStateOf<RouteInfo?>(null) }
     var routeError by remember { mutableStateOf<String?>(null) }
     var lastCrash by remember { mutableStateOf<String?>(null) }
@@ -320,8 +323,8 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
     var roadPos by remember { mutableStateOf<LatLng?>(null) }
     LaunchedEffect(loc, route) {
         val l = loc
-        roadPos = if (route != null || l == null || (l.hasAccuracy() && l.accuracy > 60f)) null
-        else runCatching { RoadSnap.snap(l.latitude, l.longitude, if (l.hasBearing() && l.hasSpeed() && l.speed > 2.5f) l.bearing else null) }.getOrNull()
+        // Ahora el mapa pega la flecha con sus propias calles (RoadMatcher); ya no se consulta internet
+        roadPos = null
     }
     LaunchedEffect(loc, geo) {
         val g = geo ?: run { progress = null; return@LaunchedEffect }
@@ -343,9 +346,13 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
 
         // Llegada
         if (pr.remainingMeters < 30) {
-            if (spoken.add("arrive")) voice.say("Has llegado a tu destino")
-            delay(6000)
-            destination = null; route = null; progress = null
+            if (spoken.add("arrive")) {
+                val d = destination
+                val mins = ((System.currentTimeMillis() - tripStartAt) / 60_000L).toInt().coerceAtLeast(1)
+                arrived = Arrival(d?.name ?: "tu destino", mins, tripTotal)
+                voice.say(listOf("Llegaste a ${d?.name ?: "tu destino"}. Buen viaje.", "Destino alcanzado. Excelente manejo.", "Llegamos. Viaje completado.").random())
+                destination = null; route = null; progress = null
+            }
             return@LaunchedEffect
         }
         // Fuera de la ruta: recalcular
@@ -486,6 +493,12 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
             is Command.Nearby -> scope.launch { findNearby(cmd.what) }
             is Command.Navigate -> scope.launch {
                 Favorites.kindOf(cmd.query)?.let { k -> execute(Command.GoFavorite(k)); return@launch }
+                // Tus lugares con nombre: "la casa de mis papás", "donde mi suegra"…
+                Favorites.findCustom(context, cmd.query)?.let { f ->
+                    goTo(Place(f.name, f.address, f.latLng), say = false)
+                    reply("Vamos para ${f.name.replaceFirstChar { it.lowercase() }}")
+                    return@launch
+                }
                 // "llévame a un hotel" es un tipo de lugar: se busca cerca de ti
                 CommandParser.genericPlace(cmd.query)?.let { findNearby(it); return@launch }
                 assistantMsg = "Buscando “${cmd.query}”…"
@@ -578,6 +591,22 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                     l != null -> {
                         Favorites.save(context, cmd.kind, LatLng(l.latitude, l.longitude), street ?: "")
                         reply("Listo, guardé este lugar como $nombre" + (street?.let { ", en $it" } ?: ""))
+                    }
+                    else -> reply("Todavía no tengo tu ubicación, espera que el GPS la encuentre")
+                }
+            }
+            is Command.SaveCustomFavorite -> {
+                val d = destination
+                val l = loc
+                val nombre = cmd.name.replaceFirstChar { it.uppercase() }
+                when {
+                    cmd.useDestination && d != null -> {
+                        Favorites.saveCustom(context, nombre, d.latLng, d.address.ifBlank { d.name })
+                        reply("Listo, guardé ${d.name} como $nombre. Cuando quieras di: llévame a $nombre")
+                    }
+                    l != null -> {
+                        Favorites.saveCustom(context, nombre, LatLng(l.latitude, l.longitude), street ?: "")
+                        reply("Listo, guardé este lugar como $nombre. Cuando quieras di: llévame a $nombre")
                     }
                     else -> reply("Todavía no tengo tu ubicación, espera que el GPS la encuentre")
                 }
@@ -1114,6 +1143,12 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
             )
         }
 
+        // Llegada: animación de celebración (se cierra sola)
+        arrived?.let { a ->
+            LaunchedEffect(a) { delay(9000); arrived = null }
+            ArrivalOverlay(a) { arrived = null }
+        }
+
 
         AnimatedVisibility(visible = showDrawer, enter = fadeIn(), exit = fadeOut()) {
             AppDrawer(
@@ -1169,7 +1204,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                     voice.navChannel = voiceNavCh
                     voice.test()
                 },
-                gpsStatus = gpsStatus + "\n" + com.yeison.joylauncher.data.RoadSnap.status,
+                gpsStatus = gpsStatus + "\n" + com.yeison.joylauncher.data.RoadMatcher.status,
                 onGpsFix = {
                     // Abre los permisos de la app para cambiar la ubicación a "precisa"
                     runCatching {
@@ -2938,6 +2973,40 @@ private fun ExtrasSettings(here: LatLng?, streetName: String?, routePoints: List
             }
         }
         Text("Después solo di: “Oye Joy, llévame a la casa”. También: “guarda el destino como trabajo”.", color = JoyColors.TextDim, fontSize = 12.sp)
+
+        // Lugares con nombre propio
+        val customs = remember(tick) { Favorites.customs(ctx) }
+        Text("Mis lugares", color = JoyColors.TextDim, fontSize = 13.sp)
+        if (customs.isEmpty()) Text("Todavía no tienes lugares guardados.", color = JoyColors.Text, fontSize = 14.sp)
+        customs.forEach { f ->
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0xFF202226)).padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Rounded.Favorite, null, tint = Color(0xFFFF6B8B), modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(f.name, color = JoyColors.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    if (f.address.isNotBlank()) Text(f.address, color = JoyColors.TextDim, fontSize = 12.sp, maxLines = 1)
+                }
+                Icon(Icons.Rounded.DeleteOutline, "Borrar", tint = JoyColors.TextDim,
+                    modifier = Modifier.size(36.dp).clip(CircleShape).clickable { Favorites.deleteCustom(ctx, f.name); tick++; toast("Borrado") }.padding(6.dp))
+            }
+        }
+        var newName by remember { mutableStateOf("") }
+        androidx.compose.material3.OutlinedTextField(
+            value = newName, onValueChange = { newName = it }, singleLine = true,
+            label = { Text("Nombre (ej: Casa de mis papás)") },
+            modifier = Modifier.fillMaxWidth()
+        )
+        SettingsButton("Guardar mi ubicación con ese nombre", Icons.Rounded.AddLocationAlt, primary = true) {
+            when {
+                newName.isBlank() -> toast("Escribe un nombre primero")
+                here == null -> toast("Todavía no tengo tu ubicación")
+                else -> { Favorites.saveCustom(ctx, newName, here, streetName ?: ""); toast("Guardado: $newName"); newName = ""; tick++ }
+            }
+        }
+        Text("Más fácil por voz: estando allá di “Oye Joy, guarda aquí como la casa de mis papás”. Luego: “Oye Joy, llévame a la casa de mis papás”.", color = JoyColors.TextDim, fontSize = 12.sp)
     }
 
     var mapTheme by remember { mutableStateOf(prefs.mapTheme) }
@@ -2951,9 +3020,9 @@ private fun ExtrasSettings(here: LatLng?, streetName: String?, routePoints: List
         }
         Text("Automático: claro de 6 a. m. a 6 p. m. y oscuro de noche.", color = JoyColors.TextDim, fontSize = 12.sp)
         var routeColor by remember { mutableStateOf(prefs.routeColor) }
-        val order = listOf("violet", "green", "amber", "pink")
-        val names = mapOf("violet" to "morado neón", "green" to "verde neón", "amber" to "dorado", "pink" to "rosado neón")
-        SettingsButton("Color de la ruta: " + (names[routeColor] ?: "morado neón"), Icons.Rounded.Palette, primary = false) {
+        val order = listOf("ice", "pearl", "mint", "lavender")
+        val names = mapOf("ice" to "azul hielo", "pearl" to "blanco perla", "mint" to "menta suave", "lavender" to "lavanda suave")
+        SettingsButton("Color de la ruta: " + (names[routeColor] ?: "azul hielo"), Icons.Rounded.Palette, primary = false) {
             routeColor = order[(order.indexOf(routeColor) + 1) % order.size]
             prefs.routeColor = routeColor
         }
@@ -3043,4 +3112,81 @@ private fun samePath(a: RouteInfo, b: RouteInfo): Boolean {
         total++; i += step
     }
     return total > 0 && near.toDouble() / total >= 0.85
+}
+
+data class Arrival(val name: String, val minutes: Int, val meters: Double)
+
+/** Pantalla de llegada: ondas, check animado y resumen del viaje. Elegante, sin exagerar. */
+@Composable
+private fun ArrivalOverlay(a: Arrival, onClose: () -> Unit) {
+    val enter = remember { androidx.compose.animation.core.Animatable(0f) }
+    val burst = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(Unit) {
+        launch { enter.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.62f, stiffness = 220f)) }
+        burst.animateTo(1f, androidx.compose.animation.core.tween(1600, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+    }
+    val inf = androidx.compose.animation.core.rememberInfiniteTransition(label = "arr")
+    val wave = inf.animateFloat(0f, 1f, androidx.compose.animation.core.infiniteRepeatable(
+        androidx.compose.animation.core.tween(2200, easing = androidx.compose.animation.core.LinearEasing)), label = "w")
+    val accent = Color(0xFF4ADE9A)
+    Box(
+        Modifier.fillMaxSize()
+            .background(Brush.radialGradient(listOf(Color(0xCC07121F), Color(0xF0050A12))))
+            .clickable(onClick = onClose),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.graphicsLayer {
+            val e = enter.value; alpha = e.coerceIn(0f, 1f); scaleX = 0.85f + 0.15f * e; scaleY = 0.85f + 0.15f * e
+        }) {
+            Box(Modifier.size(220.dp), contentAlignment = Alignment.Center) {
+                Canvas(Modifier.fillMaxSize()) {
+                    val c = center; val maxR = size.minDimension / 2
+                    // Ondas que salen del círculo
+                    for (k in 0 until 3) {
+                        val t = (wave.value + k / 3f) % 1f
+                        drawCircle(accent.copy(alpha = (1f - t) * 0.35f), radius = maxR * (0.36f + 0.64f * t), center = c,
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3.dp.toPx()))
+                    }
+                    // Destellos que salen al llegar (una sola vez)
+                    val b = burst.value
+                    if (b < 1f) for (i in 0 until 18) {
+                        val ang = Math.toRadians(i * 20.0 + 8)
+                        val r = maxR * (0.4f + 0.6f * b)
+                        val col = if (i % 3 == 0) Color.White else if (i % 3 == 1) accent else Color(0xFF7CC4FF)
+                        drawCircle(col.copy(alpha = (1f - b)), radius = (5f - 3f * b).dp.toPx(),
+                            center = androidx.compose.ui.geometry.Offset(c.x + (r * kotlin.math.cos(ang)).toFloat(), c.y + (r * kotlin.math.sin(ang)).toFloat()))
+                    }
+                    // Círculo central
+                    drawCircle(Brush.radialGradient(listOf(Color(0xFF34D399), Color(0xFF0E8F62)), center = c, radius = maxR * 0.34f), radius = maxR * 0.34f, center = c)
+                    // Check que se dibuja
+                    val p = ((enter.value - 0.2f) / 0.8f).coerceIn(0f, 1f)
+                    val s = maxR * 0.34f
+                    val p1 = androidx.compose.ui.geometry.Offset(c.x - s * 0.42f, c.y + s * 0.02f)
+                    val p2 = androidx.compose.ui.geometry.Offset(c.x - s * 0.1f, c.y + s * 0.34f)
+                    val p3 = androidx.compose.ui.geometry.Offset(c.x + s * 0.48f, c.y - s * 0.3f)
+                    val w = 7.dp.toPx()
+                    val f1 = (p * 2f).coerceIn(0f, 1f); val f2 = ((p - 0.5f) * 2f).coerceIn(0f, 1f)
+                    drawLine(Color.White, p1, androidx.compose.ui.geometry.Offset(p1.x + (p2.x - p1.x) * f1, p1.y + (p2.y - p1.y) * f1), w, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                    if (f2 > 0f) drawLine(Color.White, p2, androidx.compose.ui.geometry.Offset(p2.x + (p3.x - p2.x) * f2, p2.y + (p3.y - p2.y) * f2), w, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Text("¡Llegaste!", color = Color.White, fontSize = 44.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(4.dp))
+            Text(a.name, color = Color(0xFFB9C3D6), fontSize = 20.sp, maxLines = 1)
+            Spacer(Modifier.height(18.dp))
+            Row(
+                Modifier.clip(RoundedCornerShape(50)).background(Color(0x1FFFFFFF)).padding(horizontal = 22.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("${a.minutes} min", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                if (a.meters > 0) {
+                    Text("   ·   ", color = Color(0xFF7D8799), fontSize = 18.sp)
+                    Text(RouteGeometry.formatDistance(a.meters), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                }
+                Text("   ·   ", color = Color(0xFF7D8799), fontSize = 18.sp)
+                Text("Viaje completado", color = accent, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
 }
