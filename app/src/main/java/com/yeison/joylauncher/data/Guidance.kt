@@ -139,18 +139,49 @@ class Voice(context: Context, private val prefs: Prefs) {
         val listener = TextToSpeech.OnInitListener { status ->
             if (status == TextToSpeech.SUCCESS) {
                 ready = true
+                initTries = 0
                 setup()
+                // Calentar: una frase en silencio carga la voz en memoria, así la primera respuesta sale al instante
+                if (pending == null) warm()
+                keepAlive()
                 // Si alguien habló antes de que la voz estuviera lista, lo dice ahora
                 pending?.let { p -> pending = null; runCatching { tts.speak(p, TextToSpeech.QUEUE_FLUSH, null, "joy-pend") } }
             } else {
                 ready = false
-                // El motor no arrancó (pasa con poca memoria): un reintento a los 3 s, máximo 2 veces
-                if (initTries++ < 2) android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                // El motor no arrancó (pasa con poca memoria): se sigue intentando solo hasta que funcione
+                val wait = minOf(3000L * (++initTries), 15000L)
+                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
                     runCatching { tts.shutdown() }; tts = create()
-                }, 3000)
+                }, wait)
             }
         }
-        return TextToSpeech(app, listener)
+        val t = TextToSpeech(app, listener)
+        // Si el motor se queda colgado sin responder, se vuelve a arrancar
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+            if (!ready && tts === t) { runCatching { t.shutdown() }; tts = create() }
+        }, 15000)
+        return t
+    }
+
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+
+    /** Habla en silencio para dejar la voz cargada. */
+    private fun warm() = runCatching {
+        val b = android.os.Bundle().apply { putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 0f) }
+        tts.speak("listo", TextToSpeech.QUEUE_ADD, b, "joy-warm")
+    }
+
+    /** Cada 3 minutos un toque silencioso: Android no le descarga la voz y responde al instante. */
+    private var aliveOn = false
+    private fun keepAlive() {
+        if (aliveOn) return
+        aliveOn = true
+        handler.postDelayed(object : Runnable {
+            override fun run() {
+                if (ready && !runCatching { tts.isSpeaking }.getOrDefault(true)) warm()
+                handler.postDelayed(this, 180_000)
+            }
+        }, 180_000)
     }
 
     private fun restart(text: String?) {

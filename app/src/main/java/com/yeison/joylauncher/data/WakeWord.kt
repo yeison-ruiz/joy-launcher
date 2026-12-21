@@ -273,10 +273,12 @@ class WakeWord(private val context: Context) {
                 var speechAt = 0L; var lastLoud = 0L
                 var px = 0.0; var py = 0.0
                 val frames = ArrayList<ShortArray>()
+                val all = ArrayList<ShortArray>()      // todo lo grabado (por si no se detecta la voz con claridad)
+                var floorMin = Double.MAX_VALUE
                 while (true) {
                     val now = System.currentTimeMillis()
                     if (now - t0 > 9000) break
-                    if (speechAt == 0L && now - t0 > 6000) break          // no dijiste nada
+                    if (speechAt == 0L && now - t0 > 8000) break          // 8 s para empezar a hablar
                     if (speechAt != 0L && now - lastLoud > 1100) break    // te callaste
                     val n = audio.read(buf, 0, buf.size)
                     if (n <= 0) continue
@@ -291,14 +293,20 @@ class WakeWord(private val context: Context) {
                         sum += y * y
                     }
                     val rms = kotlin.math.sqrt(sum / n)
-                    if (frames.size % 3 == 0) main.post { onLevel((rms / 3000.0).coerceIn(0.0, 1.0).toFloat()) }
-                    if (now - t0 < 350) { noise += rms; noiseN++; continue }   // mide el ruido del carro
-                    val floor = if (noiseN > 0) noise / noiseN else 200.0
+                    all += f
+                    if (all.size % 3 == 0) main.post { onLevel((rms / 3000.0).coerceIn(0.0, 1.0).toFloat()) }
+                    // Ruido del carro: el momento MÁS silencioso del inicio (si hablas de una, tu voz no cuenta como ruido)
+                    if (now - t0 < 400) { floorMin = minOf(floorMin, rms); noiseN++; pre.addLast(f); if (pre.size > 4) pre.removeFirst(); continue }
+                    val floor = if (floorMin < Double.MAX_VALUE) floorMin else 200.0
                     val loud = rms > maxOf(floor * 1.7, 80.0)
                     if (loud) { lastLoud = now; if (speechAt == 0L) { speechAt = now; frames.addAll(pre) } }
                     if (speechAt != 0L) frames += f else { pre.addLast(f); if (pre.size > 4) pre.removeFirst() }
                 }
-                if (speechAt != 0L && frames.isNotEmpty()) {
+                // Nunca se rinde: si no se notó claro el inicio de tu voz, se manda todo lo grabado al reconocedor
+                if (speechAt == 0L) { frames.clear(); frames.addAll(all) }
+                var anyPeak = 0
+                for (fr in frames) for (v in fr) { val a = kotlin.math.abs(v.toInt()); if (a > anyPeak) anyPeak = a }
+                if (frames.isNotEmpty() && anyPeak > 150) {
                     // Amplificación: lleva el pico de tu voz a un volumen fuerte (con tope para no saturar)
                     var peak = 1
                     for (fr in frames) for (v in fr) { val a = kotlin.math.abs(v.toInt()); if (a > peak) peak = a }
