@@ -7,7 +7,14 @@ import android.content.Context
 object Perf {
     private var cached: Boolean? = null
 
-    fun lowRam(c: Context): Boolean = cached ?: run {
+    /**
+     * Modo optimizado SIEMPRE (celular y pantalla del carro por igual), para que funcione
+     * igual en todos lados y no haya sorpresas: sin edificios 3D, 24 fps, voces locales, sin "Oye Joy".
+     */
+    fun lowRam(c: Context): Boolean = true
+
+    @Suppress("unused")
+    private fun realLowRam(c: Context): Boolean = cached ?: run {
         val am = c.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
         val mi = ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
         (mi.totalMem < 3_200_000_000L || am.isLowRamDevice).also { cached = it }
