@@ -1,6 +1,7 @@
 package com.yeison.joylauncher.ui
 
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import com.yeison.joylauncher.data.RoadMatcher
 import com.mapbox.maps.extension.style.layers.generated.symbolLayer
 import kotlinx.coroutines.withTimeoutOrNull
@@ -217,7 +218,9 @@ fun MapboxPanel(
     destination: Place?,
     progress: Progress?,
     carSnap: com.google.android.gms.maps.model.LatLng? = null,
+    onLongPress: ((com.google.android.gms.maps.model.LatLng) -> Unit)? = null,
 ) {
+    val longPress = androidx.compose.runtime.rememberUpdatedState(onLongPress)
     val ctx = LocalContext.current
     val prefs = remember { Prefs(ctx) }
     val provider = remember { JoyLocationProvider() }
@@ -235,6 +238,10 @@ fun MapboxPanel(
                 if (Prefs(c).fastMode) runCatching { mv.setMaximumFps(24) }
                 else if (com.yeison.joylauncher.data.Perf.lowRam(c)) runCatching { mv.setMaximumFps(30) }
                 mapView = mv
+                // Dejar presionado el mapa: guardar ese punto como lugar favorito
+                mv.mapboxMap.addOnMapLongClickListener { p ->
+                    longPress.value?.invoke(com.google.android.gms.maps.model.LatLng(p.latitude(), p.longitude())); true
+                }
                 mv.scalebar.enabled = false
                 mv.compass.enabled = false
                 // Logo y créditos de Mapbox (obligatorios): arriba del velocímetro, a la izquierda
@@ -487,6 +494,7 @@ fun MapboxPanel(
 
     val lastCar = remember { mutableStateOf<Point?>(null) }
     val lastQuery = remember { mutableStateOf<Triple<Long, Double, Double>?>(null) }
+    val bgScope = androidx.compose.runtime.rememberCoroutineScope()
     // Posición del carro y cámara que lo sigue (carro siempre abajo, viendo el camino)
     LaunchedEffect(mapView, location, progress?.snapped, carSnap, follow, is3D) {
         val mv = mapView ?: return@LaunchedEffect
@@ -503,14 +511,17 @@ fun MapboxPanel(
             val far = q == null || run { val d = FloatArray(1); android.location.Location.distanceBetween(q.second, q.third, l.latitude, l.longitude, d); d[0] > 40f }
             if (styleReady && (far || nowMs - (q?.first ?: 0L) > 3000)) {
                 lastQuery.value = Triple(nowMs, l.latitude, l.longitude)
-                withTimeoutOrNull(350) { mapRoadsAround(mv, l.latitude, l.longitude) }
-                    ?.let { lines -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { RoadMatcher.addLines(lines, l.latitude, l.longitude) } }
+                // Las calles se piden aparte: aunque llegue otra ubicación, la flecha no espera por esto
+                val qLat = l.latitude; val qLng = l.longitude
+                bgScope.launch {
+                    withTimeoutOrNull(800) { mapRoadsAround(mv, qLat, qLng) }?.let { lines ->
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { RoadMatcher.addLines(lines, qLat, qLng) }
+                    }
+                }
             }
-            // Los cálculos de la calle van fuera de la pantalla: así no traban el asistente ni los botones
-            val m = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                RoadMatcher.match(l.latitude, l.longitude, if (l.hasAccuracy()) l.accuracy else 20f,
-                    if (l.hasSpeed()) l.speed else 0f, if (moving && l.hasBearing()) l.bearing else null, System.currentTimeMillis())
-            }
+            // Cálculo rápido con las calles que ya están en memoria (siempre termina: la flecha siempre se mueve)
+            val m = RoadMatcher.match(l.latitude, l.longitude, if (l.hasAccuracy()) l.accuracy else 20f,
+                if (l.hasSpeed()) l.speed else 0f, if (moving && l.hasBearing()) l.bearing else null, System.currentTimeMillis())
             if (m != null) { matchedHeading = m.second; Point.fromLngLat(m.first.longitude, m.first.latitude) }
             else Point.fromLngLat(l.longitude, l.latitude)
         }

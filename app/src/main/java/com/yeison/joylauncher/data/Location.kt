@@ -37,6 +37,7 @@ class LocationHub(context: Context) {
     private fun ageSec(l: Location) = (android.os.SystemClock.elapsedRealtimeNanos() - l.elapsedRealtimeNanos) / 1_000_000_000L
 
     private val listener = object : LocationListener {
+        private val hist = ArrayDeque<Location>()
         override fun onLocationChanged(loc: Location) {
             val now = android.os.SystemClock.elapsedRealtime()
             val raw = lastRaw
@@ -47,14 +48,18 @@ class LocationHub(context: Context) {
                 loc.hasSpeed() && loc.speed > 0f -> loc.speed
                 // Calculada: solo con puntos precisos y si el salto es mayor que el error del GPS
                 // (antes, un salto de 100 m de la red en 1 s daba "300 km/h" estando quieto)
-                raw != null && raw.provider == loc.provider -> {
-                    val dt = (loc.elapsedRealtimeNanos - raw.elapsedRealtimeNanos) / 1e9f
-                    val accPrev = if (raw.hasAccuracy()) raw.accuracy else 50f
-                    val d = raw.distanceTo(loc)
-                    if (dt >= 1f && dt <= 30f && accNow <= 20f && accPrev <= 20f && d > (accNow + accPrev)) d / dt else 0f
+                else -> {
+                    // Con los puntos de los últimos ~3–8 s del mismo GPS: distancia recorrida / tiempo
+                    val old = hist.firstOrNull { it.provider == loc.provider &&
+                        (loc.elapsedRealtimeNanos - it.elapsedRealtimeNanos) / 1e9f in 3f..8f }
+                    if (old != null && accNow <= 25f) {
+                        val dt = (loc.elapsedRealtimeNanos - old.elapsedRealtimeNanos) / 1e9f
+                        val d = old.distanceTo(loc)
+                        if (d > maxOf(accNow, 8f)) d / dt else 0f
+                    } else 0f
                 }
-                else -> 0f
-            }.let { if (it > 55f) 0f else it }   // más de 200 km/h en el carro: dato malo, se ignora
+            }.let { if (it > 55f) 0f else it }
+            hist.addLast(Location(loc)); while (hist.size > 12) hist.removeFirst()   // más de 200 km/h en el carro: dato malo, se ignora
             _status.value = "Proveedor: ${loc.provider} · precisión: ${if (loc.hasAccuracy()) loc.accuracy.toInt().toString() + " m" else "?"} · " +
                 "velocidad: ${(speedMs * 3.6f).toInt()} km/h" + if (preciseDenied) " · ⚠ ubicación APROXIMADA" else ""
 

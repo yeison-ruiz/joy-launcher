@@ -26,6 +26,8 @@ object RoadMatcher {
     private var snapHeading: Double? = null
     private var snapAt = 0L
     private var hasSnap = false
+    private var rawLat = 0.0
+    private var rawLng = 0.0
     private var badCount = 0
 
     @Volatile var status: String = "Flecha: esperando GPS"
@@ -56,7 +58,7 @@ object RoadMatcher {
         val moving = speed > 1.5f
 
         // Quieto: la flecha se queda donde estaba (salvo que el GPS se haya ido muy lejos)
-        if (hasSnap && !moving && meters(lat, lng, snapLat, snapLng) < 35) {
+        if (hasSnap && !moving && meters(lat, lng, rawLat, rawLng) < 12) {
             snapAt = now
             status = "Flecha quieta sobre la calle ✔"
             return LatLng(snapLat, snapLng) to (snapHeading ?: 0.0)
@@ -108,6 +110,7 @@ object RoadMatcher {
             }
             badCount = 0
             snapLat = b[0]; snapLng = b[1]; snapHeading = bestHeading; snapAt = now; hasSnap = true
+            rawLat = lat; rawLng = lng
             status = "Flecha pegada a la calle ✔ (${cache.size} calles en memoria)"
             return LatLng(b[0], b[1]) to bestHeading
         }

@@ -160,6 +160,8 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
     var showSettings by remember { mutableStateOf(false) }
     var destination by remember { mutableStateOf<Place?>(null) }
     var arrived by remember { mutableStateOf<Arrival?>(null) }
+    // Lugar por guardar (y si vino de dejar presionado el mapa)
+    var saveDraft by remember { mutableStateOf<Pair<Place, Boolean>?>(null) }
     var tripStartAt by remember { mutableLongStateOf(0L) }
     LaunchedEffect(destination) { if (destination != null) tripStartAt = System.currentTimeMillis() }
     var route by remember { mutableStateOf<RouteInfo?>(null) }
@@ -910,6 +912,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                         destination = destination,
                         progress = progress,
                         carSnap = roadPos,
+                        onLongPress = { ll -> saveDraft = Place("", "", ll) to true },
                     )
                 } else {
                 MapPanel(
@@ -1075,6 +1078,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                         onVoice = { voiceOn = !voiceOn },
                         onNextVoice = { android.widget.Toast.makeText(context, voice.nextVoice(), android.widget.Toast.LENGTH_SHORT).show() },
                         onCancel = { destination = null; route = null; progress = null },
+                        onSave = { saveDraft = dest to false },
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
                             .padding(14.dp)
@@ -1172,6 +1176,20 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                 distance = { p -> distanceTo(p)?.let { RouteGeometry.formatDistance(it.toDouble()) } },
                 onPick = { goTo(it) },
                 onClose = { nearbyPlaces = null }
+            )
+        }
+
+        // Guardar un lugar con el nombre que quieras
+        saveDraft?.let { (p, fromMap) ->
+            SavePlaceDialog(
+                place = p, fromMap = fromMap,
+                onSave = { name ->
+                    Favorites.saveCustom(context, name, p.latLng, p.address)
+                    saveDraft = null
+                    reply("Guardé $name. Cuando quieras di: llévame a $name")
+                },
+                onGo = { saveDraft = null; goTo(Place("Punto en el mapa", "", p.latLng)) },
+                onDismiss = { saveDraft = null }
             )
         }
 
@@ -1283,6 +1301,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                         streetName = street,
                         routePoints = route?.points,
                         useMapbox = useMapbox,
+                        onGo = { p -> showSettings = false; goTo(p) },
                     )
                 },
             )
@@ -2627,6 +2646,7 @@ private fun TripBar(
     onVoice: () -> Unit,
     onNextVoice: () -> Unit,
     onCancel: () -> Unit,
+    onSave: () -> Unit,
     modifier: Modifier,
 ) {
     // Lo que falta, en vivo: distancia por la ruta y tiempo proporcional con tráfico
@@ -2749,6 +2769,10 @@ private fun TripBar(
                     place.name, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
                 )
+                Spacer(Modifier.width(8.dp))
+                // Guardar este destino en tus lugares
+                Icon(Icons.Rounded.FavoriteBorder, "Guardar lugar", tint = Color(0xFFFF8AA6),
+                    modifier = Modifier.size(36.dp).clip(CircleShape).background(Color(0x1FFF6B8B)).clickable(onClick = onSave).padding(8.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(
                     "Terminar", color = Color(0xFFFF8A94), fontSize = 14.sp, fontWeight = FontWeight.Bold,
@@ -2934,7 +2958,7 @@ private fun SettingsPanel(
 
 /** Casa/Trabajo, mensajes, velocidad, mapas sin internet, actualizaciones y arranque. */
 @Composable
-private fun ExtrasSettings(here: LatLng?, streetName: String?, routePoints: List<LatLng>?, useMapbox: Boolean) {
+private fun ExtrasSettings(here: LatLng?, streetName: String?, routePoints: List<LatLng>?, useMapbox: Boolean, onGo: (Place) -> Unit = {}) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val prefs = remember { Prefs(ctx) }
@@ -2978,7 +3002,9 @@ private fun ExtrasSettings(here: LatLng?, streetName: String?, routePoints: List
         if (customs.isEmpty()) Text("Todavía no tienes lugares guardados.", color = JoyColors.Text, fontSize = 14.sp)
         customs.forEach { f ->
             Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0xFF202226)).padding(horizontal = 14.dp, vertical = 10.dp),
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0xFF202226))
+                    .clickable { onGo(Place(f.name, f.address, f.latLng)) }   // tocar el lugar = ir allá
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(Icons.Rounded.Favorite, null, tint = Color(0xFFFF6B8B), modifier = Modifier.size(20.dp))
@@ -3004,7 +3030,7 @@ private fun ExtrasSettings(here: LatLng?, streetName: String?, routePoints: List
                 else -> { Favorites.saveCustom(ctx, newName, here, streetName ?: ""); toast("Guardado: $newName"); newName = ""; tick++ }
             }
         }
-        Text("Más fácil por voz: estando allá di “Oye Joy, guarda aquí como la casa de mis papás”. Luego: “Oye Joy, llévame a la casa de mis papás”.", color = JoyColors.TextDim, fontSize = 12.sp)
+        Text("Toca un lugar para ir. También puedes dejar presionado el mapa o tocar ♡ en el viaje para guardar. Por voz: estando allá di “Oye Joy, guarda aquí como la casa de mis papás”. Luego: “Oye Joy, llévame a la casa de mis papás”.", color = JoyColors.TextDim, fontSize = 12.sp)
     }
 
     var mapTheme by remember { mutableStateOf(prefs.mapTheme) }
@@ -3198,4 +3224,35 @@ private fun ArrivalOverlay(a: Arrival, onClose: () -> Unit) {
             }
         }
     }
+}
+
+@Composable
+private fun SavePlaceDialog(place: Place, fromMap: Boolean, onSave: (String) -> Unit, onGo: () -> Unit, onDismiss: () -> Unit) {
+    var name by remember { mutableStateOf(place.name) }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF1B1E24),
+        title = { Text(if (fromMap) "¿Qué quieres hacer con este punto?" else "Guardar en mis lugares", color = Color.White, fontSize = 20.sp) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                androidx.compose.material3.OutlinedTextField(
+                    value = name, onValueChange = { name = it }, singleLine = true,
+                    label = { Text("Nombre (ej: Casa de mis papás)") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text("Después solo di: “llévame a …” con ese nombre.", color = Color(0xFF9AA3B2), fontSize = 13.sp)
+            }
+        },
+        confirmButton = {
+            androidx.compose.material3.TextButton(onClick = { if (name.isNotBlank()) onSave(name.trim()) }) {
+                Text("Guardar", color = Color(0xFF7CC4FF), fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            Row {
+                if (fromMap) androidx.compose.material3.TextButton(onClick = onGo) { Text("Ir aquí", color = Color(0xFF4ADE9A), fontSize = 16.sp) }
+                androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Cancelar", color = Color(0xFF9AA3B2), fontSize = 16.sp) }
+            }
+        }
+    )
 }
