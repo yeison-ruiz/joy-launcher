@@ -1,6 +1,7 @@
 package com.yeison.joylauncher.ui
 
 import kotlinx.coroutines.delay
+import com.mapbox.maps.plugin.gestures.addOnMapLongClickListener
 import kotlinx.coroutines.launch
 import com.yeison.joylauncher.data.RoadMatcher
 import com.mapbox.maps.extension.style.layers.generated.symbolLayer
@@ -239,7 +240,7 @@ fun MapboxPanel(
                 else if (com.yeison.joylauncher.data.Perf.lowRam(c)) runCatching { mv.setMaximumFps(30) }
                 mapView = mv
                 // Dejar presionado el mapa: guardar ese punto como lugar favorito
-                mv.mapboxMap.addOnMapLongClickListener { p ->
+                mv.mapboxMap.addOnMapLongClickListener { p: Point ->
                     longPress.value?.invoke(com.google.android.gms.maps.model.LatLng(p.latitude(), p.longitude())); true
                 }
                 mv.scalebar.enabled = false
