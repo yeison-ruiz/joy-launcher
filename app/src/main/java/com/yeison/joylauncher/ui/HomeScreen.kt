@@ -3064,7 +3064,7 @@ private fun ExtrasSettings(here: LatLng?, streetName: String?, routePoints: List
             fast = !fast; prefs.fastMode = fast
             toast("Se aplica completo al volver a abrir la app")
         }
-        Text("Prendido: sin ondas en la flecha, sin letreros de negocios y el mapa a 24 cuadros por segundo. La pantalla del carro responde más rápido.", color = JoyColors.TextDim, fontSize = 12.sp)
+        Text("Prendido: mapa a 24 cuadros por segundo, sin edificios 3D y con menos trabajo por detrás. La pantalla del carro responde más rápido.", color = JoyColors.TextDim, fontSize = 12.sp)
     }
 
     Section("Mensajes y avisos") {

@@ -125,6 +125,10 @@ private fun applyTheme(m: com.mapbox.maps.MapboxMap, day: Boolean) {
         val st = m.getStyle() ?: return@runCatching
         st.setStyleLayerProperty("joy-road-names", "text-color", Value.valueOf(if (day) "#1f2533" else "#ffffff"))
         st.setStyleLayerProperty("joy-road-names", "text-halo-color", Value.valueOf(if (day) "#ffffff" else "#1d2550"))
+        st.setStyleLayerProperty("joy-poi-names", "text-color", Value.valueOf(if (day) "#3a4256" else "#d7defa"))
+        st.setStyleLayerProperty("joy-poi-names", "text-halo-color", Value.valueOf(if (day) "#ffffff" else "#1d2550"))
+        st.setStyleLayerProperty("joy-poi-dots", "circle-color", Value.valueOf(if (day) "#4f7fd9" else "#8fb4ff"))
+        st.setStyleLayerProperty("joy-poi-dots", "circle-stroke-color", Value.valueOf(if (day) "#ffffff" else "#1d2550"))
         st.setStyleLayerProperty("joy-hood-names", "text-color", Value.valueOf(if (day) "#56607a" else "#c9d0ff"))
         st.setStyleLayerProperty("joy-hood-names", "text-halo-color", Value.valueOf(if (day) "#ffffff" else "#1d2550"))
     }
@@ -175,6 +179,8 @@ private const val W_CORE = """["interpolate",["exponential",1.5],["zoom"],12,2.5
 private const val ROAD_FILTER = """["match",["get","class"],["motorway","motorway_link","trunk","trunk_link","primary","primary_link","secondary","secondary_link","tertiary","tertiary_link","street","street_limited","service"],true,false]"""
 
 private const val ROAD_NAME_FILTER = """["all",["has","name"],["match",["get","class"],["motorway","trunk","primary","secondary","tertiary","street","street_limited","service"],true,false]]"""
+// Lugares con nombre; los más importantes primero (filterrank bajo = más relevante)
+private const val POI_FILTER = """["all",["has","name"],["<=",["get","filterrank"],3]]"""
 private const val ROAD_NAME_SIZE = """["interpolate",["linear"],["zoom"],13,12,16,15,18,18,20,21]"""
 
 // Expresiones de estilo (JSON de Mapbox)
@@ -258,7 +264,7 @@ fun MapboxPanel(
                     val m = mv.mapboxMap
                     // Modo noche (se revisa que de verdad se aplique)
                     runCatching { m.setStyleImportConfigProperty("basemap", "theme", Value.valueOf("default")) }
-                    runCatching { m.setStyleImportConfigProperty("basemap", "showPointOfInterestLabels", Value.valueOf(!prefs.fastMode)) }
+                    runCatching { m.setStyleImportConfigProperty("basemap", "showPointOfInterestLabels", Value.valueOf(false)) }
                     runCatching { m.setStyleImportConfigProperty("basemap", "showTransitLabels", Value.valueOf(false)) }
                     applyTheme(m, isDay(prefs))
                     // Tráfico de todas las calles, con colores elegantes (fluido = verde agua suave)
@@ -314,6 +320,26 @@ fun MapboxPanel(
                             textSize(Expression.fromRaw(ROAD_NAME_SIZE))
                             textMaxAngle(40.0); textPadding(6.0); symbolSpacing(220.0)
                             textColor("#ffffff"); textHaloColor("#1d2550"); textHaloWidth(1.0); textHaloBlur(0.0)
+                            textEmissiveStrength(1.0)
+                        })
+                        // Negocios y lugares: letra sencilla y nítida, con un puntico
+                        style.addLayer(circleLayer("joy-poi-dots", "joy-streets") {
+                            sourceLayer("poi_label"); slot("top"); minZoom(15.5)
+                            filter(Expression.fromRaw(POI_FILTER))
+                            circleRadius(3.0); circleColor("#8fb4ff"); circleStrokeColor("#1d2550"); circleStrokeWidth(1.0)
+                            circlePitchAlignment(com.mapbox.maps.extension.style.layers.properties.generated.CirclePitchAlignment.VIEWPORT)
+                            circleEmissiveStrength(1.0)
+                        })
+                        style.addLayer(symbolLayer("joy-poi-names", "joy-streets") {
+                            sourceLayer("poi_label"); slot("top"); minZoom(15.5)
+                            filter(Expression.fromRaw(POI_FILTER))
+                            textField(Expression.fromRaw("""["get","name"]"""))
+                            textFont(listOf("DIN Pro Regular", "Arial Unicode MS Regular"))
+                            textSize(Expression.fromRaw("""["interpolate",["linear"],["zoom"],15.5,11,18,13,20,15]"""))
+                            textPitchAlignment(com.mapbox.maps.extension.style.layers.properties.generated.TextPitchAlignment.VIEWPORT)
+                            textAnchor(com.mapbox.maps.extension.style.layers.properties.generated.TextAnchor.LEFT)
+                            textOffset(listOf(0.7, 0.0)); textMaxWidth(10.0); textPadding(4.0)
+                            textColor("#d7defa"); textHaloColor("#1d2550"); textHaloWidth(1.0); textHaloBlur(0.0)
                             textEmissiveStrength(1.0)
                         })
                         // Barrios: siempre visibles, aunque vayas con el mapa cerca
@@ -390,8 +416,7 @@ fun MapboxPanel(
             puckBearingEnabled = true
             puckBearing = PuckBearing.HEADING
             // Latido: ondas azules que salen de la flecha (animación propia del mapa, liviana)
-            // Las ondas obligan a redibujar el mapa 24-30 veces por segundo aunque estés quieto
-            pulsingEnabled = !prefs.fastMode
+            pulsingEnabled = true
             pulsingColor = android.graphics.Color.parseColor("#4f9bff")
             pulsingMaxRadius = (44f * density * (carScale.value / 18f)).toFloat()
         }
