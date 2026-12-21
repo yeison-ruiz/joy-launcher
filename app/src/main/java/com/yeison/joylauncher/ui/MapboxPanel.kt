@@ -504,10 +504,13 @@ fun MapboxPanel(
             if (styleReady && (far || nowMs - (q?.first ?: 0L) > 3000)) {
                 lastQuery.value = Triple(nowMs, l.latitude, l.longitude)
                 withTimeoutOrNull(350) { mapRoadsAround(mv, l.latitude, l.longitude) }
-                    ?.let { RoadMatcher.addLines(it, l.latitude, l.longitude) }
+                    ?.let { lines -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { RoadMatcher.addLines(lines, l.latitude, l.longitude) } }
             }
-            val m = RoadMatcher.match(l.latitude, l.longitude, if (l.hasAccuracy()) l.accuracy else 20f,
-                if (l.hasSpeed()) l.speed else 0f, if (moving && l.hasBearing()) l.bearing else null, System.currentTimeMillis())
+            // Los cálculos de la calle van fuera de la pantalla: así no traban el asistente ni los botones
+            val m = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                RoadMatcher.match(l.latitude, l.longitude, if (l.hasAccuracy()) l.accuracy else 20f,
+                    if (l.hasSpeed()) l.speed else 0f, if (moving && l.hasBearing()) l.bearing else null, System.currentTimeMillis())
+            }
             if (m != null) { matchedHeading = m.second; Point.fromLngLat(m.first.longitude, m.first.latitude) }
             else Point.fromLngLat(l.longitude, l.latitude)
         }

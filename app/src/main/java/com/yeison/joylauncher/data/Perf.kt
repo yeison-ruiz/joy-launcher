@@ -21,6 +21,12 @@ object Perf {
     fun applyDefaults(c: Context) {
         val p = Prefs(c)
         if (lowRam(c) && !p.liteApplied) { p.wakeOn = false; p.liteApplied = true }
+        // Usas el botón del micrófono: "Oye Joy" escuchando todo el tiempo era lo que más pegaba al asistente
+        val sp = c.getSharedPreferences("joy", Context.MODE_PRIVATE)
+        if (lowRam(c) && !sp.getBoolean("lite2_applied", false)) {
+            p.wakeOn = false
+            sp.edit().putBoolean("lite2_applied", true).commit()
+        }
         // Modo rápido: en la pantalla del carro arranca prendido y sin edificios 3D (una sola vez)
         if (!p.fastApplied) {
             p.fastMode = lowRam(c)

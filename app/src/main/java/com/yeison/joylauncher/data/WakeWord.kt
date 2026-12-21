@@ -257,7 +257,9 @@ class WakeWord(private val context: Context) {
         val prev = thread
         running = false
         Thread {
-            runCatching { prev?.join(4000) }
+            // Prioridad de audio: con el procesador ocupado (mapa) el micrófono no pierde pedazos de tu voz
+            runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO) }
+            runCatching { prev?.join(1000) }
             var audio: AudioRecord? = null
             var wav: ByteArray? = null
             try {
@@ -289,7 +291,7 @@ class WakeWord(private val context: Context) {
                         sum += y * y
                     }
                     val rms = kotlin.math.sqrt(sum / n)
-                    main.post { onLevel((rms / 3000.0).coerceIn(0.0, 1.0).toFloat()) }
+                    if (frames.size % 3 == 0) main.post { onLevel((rms / 3000.0).coerceIn(0.0, 1.0).toFloat()) }
                     if (now - t0 < 350) { noise += rms; noiseN++; continue }   // mide el ruido del carro
                     val floor = if (noiseN > 0) noise / noiseN else 200.0
                     val loud = rms > maxOf(floor * 2.0, 120.0)

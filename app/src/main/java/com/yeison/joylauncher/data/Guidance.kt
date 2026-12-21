@@ -203,8 +203,11 @@ class Voice(context: Context, private val prefs: Prefs) {
         tts.setAudioAttributes(attrs())
         tts.setSpeechRate(1.0f)
         // Todas las voces en español instaladas, como antes: primero las que no usan internet
-        voices = (tts.voices ?: emptySet())
+        val all = (tts.voices ?: emptySet())
             .filter { it.locale.language == "es" && !it.features.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) }
+        // Pantalla de poca memoria: las voces "de internet" tardaban hasta minutos en sonar. Solo las locales.
+        val pool = if (Perf.lowRam(app)) all.filter { !it.isNetworkConnectionRequired }.ifEmpty { all } else all
+        voices = pool
             .sortedWith(
                 compareBy<android.speech.tts.Voice> { if (it.isNetworkConnectionRequired) 1 else 0 }   // primero las que no necesitan internet
                     .thenByDescending { it.quality }
