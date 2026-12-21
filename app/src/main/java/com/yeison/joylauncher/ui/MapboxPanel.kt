@@ -133,8 +133,8 @@ private fun applyTheme(m: com.mapbox.maps.MapboxMap, day: Boolean) {
         st.setStyleLayerProperty("joy-hood-names", "text-halo-color", Value.valueOf(if (day) "#ffffff" else "#1d2550"))
     }
     // Los nombres pequeños de Mapbox se apagan: quedan los nuestros (más grandes)
-    runCatching { m.setStyleImportConfigProperty("basemap", "showRoadLabels", Value.valueOf(true)) }
-    runCatching { m.setStyleImportConfigProperty("basemap", "showPlaceLabels", Value.valueOf(true)) }
+    runCatching { m.setStyleImportConfigProperty("basemap", "showRoadLabels", Value.valueOf(false)) }
+    runCatching { m.setStyleImportConfigProperty("basemap", "showPlaceLabels", Value.valueOf(false)) }
     // Más liviano para la pantalla: sin árboles ni monumentos 3D
     runCatching { m.setStyleImportConfigProperty("basemap", "show3dTrees", Value.valueOf(false)) }
     runCatching { m.setStyleImportConfigProperty("basemap", "show3dLandmarks", Value.valueOf(false)) }
@@ -319,14 +319,14 @@ fun MapboxPanel(
                             textPitchAlignment(com.mapbox.maps.extension.style.layers.properties.generated.TextPitchAlignment.VIEWPORT)
                             textSize(Expression.fromRaw(ROAD_NAME_SIZE))
                             textMaxAngle(40.0); textPadding(6.0); symbolSpacing(220.0)
-                            textColor("#ffffff"); textHaloColor("#1d2550"); textHaloWidth(1.0); textHaloBlur(0.0)
+                            textColor("#ffffff"); textHaloColor("#1d2550"); textHaloWidth(0.0)
                             textEmissiveStrength(1.0)
                         })
                         // Negocios y lugares: letra sencilla y nítida, con un puntico
                         style.addLayer(circleLayer("joy-poi-dots", "joy-streets") {
                             sourceLayer("poi_label"); slot("top"); minZoom(15.5)
                             filter(Expression.fromRaw(POI_FILTER))
-                            circleRadius(3.0); circleColor("#8fb4ff"); circleStrokeColor("#1d2550"); circleStrokeWidth(1.0)
+                            circleRadius(3.0); circleColor("#8fb4ff"); circleStrokeWidth(0.0)
                             circlePitchAlignment(com.mapbox.maps.extension.style.layers.properties.generated.CirclePitchAlignment.VIEWPORT)
                             circleEmissiveStrength(1.0)
                         })
@@ -339,7 +339,7 @@ fun MapboxPanel(
                             textPitchAlignment(com.mapbox.maps.extension.style.layers.properties.generated.TextPitchAlignment.VIEWPORT)
                             textAnchor(com.mapbox.maps.extension.style.layers.properties.generated.TextAnchor.LEFT)
                             textOffset(listOf(0.7, 0.0)); textMaxWidth(10.0); textPadding(4.0)
-                            textColor("#d7defa"); textHaloColor("#1d2550"); textHaloWidth(1.0); textHaloBlur(0.0)
+                            textColor("#d7defa"); textHaloColor("#1d2550"); textHaloWidth(0.0)
                             textEmissiveStrength(1.0)
                         })
                         // Barrios: siempre visibles, aunque vayas con el mapa cerca
@@ -352,7 +352,7 @@ fun MapboxPanel(
                             textPitchAlignment(com.mapbox.maps.extension.style.layers.properties.generated.TextPitchAlignment.VIEWPORT)
                             textSize(Expression.fromRaw("""["interpolate",["linear"],["zoom"],12,13,16,16,19,19]"""))
                             textLetterSpacing(0.04); textMaxWidth(9.0); textPadding(20.0); textAllowOverlap(false); symbolSortKey(0.0)
-                            textColor("#c9d0ff"); textHaloColor("#1d2550"); textHaloWidth(1.0); textHaloBlur(0.0)
+                            textColor("#c9d0ff"); textHaloColor("#1d2550"); textHaloWidth(0.0)
                             textEmissiveStrength(1.0)
                         })
                     }

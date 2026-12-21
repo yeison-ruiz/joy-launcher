@@ -27,6 +27,8 @@ object Perf {
             p.wakeOn = false
             sp.edit().putBoolean("lite2_applied", true).commit()
         }
+        // Siempre en la pantalla del carro: modo rápido, sin edificios 3D y sin "Oye Joy"
+        if (lowRam(c)) { p.fastMode = true; p.buildingsMb = false; p.buildings3D = false; p.wakeOn = false }
         // Modo rápido: en la pantalla del carro arranca prendido y sin edificios 3D (una sola vez)
         if (!p.fastApplied) {
             p.fastMode = lowRam(c)

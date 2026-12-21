@@ -860,7 +860,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
     }
     var micTesting by remember { mutableStateOf(false) }
     LaunchedEffect(wakeOn, listening, appResumed, micGranted, micTesting) {
-        if (wakeOn && micGranted && appResumed && !listening && !micTesting) {
+        if (wakeOn && !com.yeison.joylauncher.data.Perf.lowRam(context) && micGranted && appResumed && !listening && !micTesting) {
             delay(1200) // dejamos terminar la voz del asistente antes de volver a escuchar
             wake.start { startListening() }
         } else {
@@ -2887,30 +2887,6 @@ private fun SettingsPanel(
                     color = JoyColors.TextDim, fontSize = 12.sp
                 )
             }
-            // Oye Joy
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .clickable(onClick = onToggleWake)
-                    .padding(vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("“Oye Joy”", color = JoyColors.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Activa el asistente sin tocar la pantalla", color = JoyColors.TextDim, fontSize = 13.sp)
-                }
-                Box(
-                    Modifier
-                        .size(width = 52.dp, height = 30.dp)
-                        .clip(Pill)
-                        .background(if (wakeOn) Color(0xFF2F7BF5) else JoyColors.Control)
-                        .padding(3.dp),
-                    contentAlignment = if (wakeOn) Alignment.CenterEnd else Alignment.CenterStart
-                ) {
-                    Box(Modifier.size(24.dp).clip(CircleShape).background(Color.White))
-                }
-            }
             SettingsButton(trafficLabel, Icons.Rounded.Traffic, primary = false, onClick = onTraffic)
             if (com.yeison.joylauncher.BuildConfig.MAPBOX_TOKEN.isNotBlank()) {
                 val ctxS = LocalContext.current
@@ -2924,8 +2900,6 @@ private fun SettingsPanel(
                 }
                 Text("Tamaño de la flecha en el mapa", color = JoyColors.TextDim, fontSize = 12.sp)
             }
-            SettingsButton(buildingsLabel, Icons.Rounded.LocationCity, primary = false, onClick = onBuildings)
-            Text("Si el mapa se pone lento, apaga los edificios 3D (la vista sigue inclinada)", color = JoyColors.TextDim, fontSize = 12.sp)
             SettingsButton(voiceChannelLabel, Icons.Rounded.VolumeUp, primary = false, onClick = onVoiceChannel)
             Text("Si no oyes la voz, toca este botón para cambiar el canal (y prueba)", color = JoyColors.TextDim, fontSize = 12.sp)
             // GPS
@@ -2952,15 +2926,7 @@ private fun SettingsPanel(
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Text("Diagnóstico de “Oye Joy”", color = JoyColors.TextDim, fontSize = 13.sp)
-                Text("Estado: $wakeStatus", color = JoyColors.Text, fontSize = 14.sp)
-                Text("Último que oyó: " + wakeHeard.ifBlank { "(nada todavía)" }, color = JoyColors.Text, fontSize = 14.sp)
-                micResult?.let { Text(it, color = Color(0xFF81C995), fontSize = 14.sp) }
-                Spacer(Modifier.height(4.dp))
-                SettingsButton("Sensibilidad: $sensLabel", Icons.Rounded.GraphicEq, primary = true, onClick = onSens)
-                SettingsButton("Probar y escoger micrófono", Icons.Rounded.Mic, primary = false, onClick = onMicTest)
-                Text("Si tienes que gritar, súbela a Máxima. Si se activa sola, bájala.", color = JoyColors.TextDim, fontSize = 12.sp)
-                Text("Carro 3D: modelo “Car Concept” de Khronos glTF Sample Assets (CC BY 4.0). Mapa © Mapbox © OpenStreetMap", color = JoyColors.TextDim, fontSize = 11.sp)
+                Text("Mapa © Mapbox © OpenStreetMap", color = JoyColors.TextDim, fontSize = 11.sp)
             }
         }
     }
@@ -3059,12 +3025,6 @@ private fun ExtrasSettings(here: LatLng?, streetName: String?, routePoints: List
             prefs.routeColor = routeColor
         }
         Text("Toca para probar otro color. Se cambia al instante en el mapa.", color = JoyColors.TextDim, fontSize = 12.sp)
-        var fast by remember { mutableStateOf(prefs.fastMode) }
-        SettingsButton(if (fast) "Modo rápido: prendido" else "Modo rápido: apagado", Icons.Rounded.Speed, primary = fast) {
-            fast = !fast; prefs.fastMode = fast
-            toast("Se aplica completo al volver a abrir la app")
-        }
-        Text("Prendido: mapa a 24 cuadros por segundo, sin edificios 3D y con menos trabajo por detrás. La pantalla del carro responde más rápido.", color = JoyColors.TextDim, fontSize = 12.sp)
     }
 
     Section("Mensajes y avisos") {

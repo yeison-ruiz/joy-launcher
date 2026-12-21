@@ -294,7 +294,7 @@ class WakeWord(private val context: Context) {
                     if (frames.size % 3 == 0) main.post { onLevel((rms / 3000.0).coerceIn(0.0, 1.0).toFloat()) }
                     if (now - t0 < 350) { noise += rms; noiseN++; continue }   // mide el ruido del carro
                     val floor = if (noiseN > 0) noise / noiseN else 200.0
-                    val loud = rms > maxOf(floor * 2.0, 120.0)
+                    val loud = rms > maxOf(floor * 1.7, 80.0)
                     if (loud) { lastLoud = now; if (speechAt == 0L) { speechAt = now; frames.addAll(pre) } }
                     if (speechAt != 0L) frames += f else { pre.addLast(f); if (pre.size > 4) pre.removeFirst() }
                 }
@@ -302,10 +302,11 @@ class WakeWord(private val context: Context) {
                     // Amplificación: lleva el pico de tu voz a un volumen fuerte (con tope para no saturar)
                     var peak = 1
                     for (fr in frames) for (v in fr) { val a = kotlin.math.abs(v.toInt()); if (a > peak) peak = a }
-                    val g = (26000.0 / peak).coerceIn(1.0, 16.0)
+                    // Volumen fuerte: hasta 30 veces (antes 16), con límite suave para que no se distorsione
+                    val g = (30000.0 / peak).coerceIn(2.0, 30.0)
                     for (fr in frames) for (v in fr) {
                         var y = v * g
-                        if (y > 30000) y = 30000 + (y - 30000) * 0.1 else if (y < -30000) y = -30000 + (y + 30000) * 0.1
+                        if (y > 28000) y = 28000 + (y - 28000) * 0.15 else if (y < -28000) y = -28000 + (y + 28000) * 0.15
                         val s = y.toInt().coerceIn(-32768, 32767)
                         pcm.write(s and 0xff); pcm.write((s shr 8) and 0xff)
                     }
