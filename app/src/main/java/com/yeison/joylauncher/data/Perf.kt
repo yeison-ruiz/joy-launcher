@@ -21,5 +21,11 @@ object Perf {
     fun applyDefaults(c: Context) {
         val p = Prefs(c)
         if (lowRam(c) && !p.liteApplied) { p.wakeOn = false; p.liteApplied = true }
+        // Modo rápido: en la pantalla del carro arranca prendido y sin edificios 3D (una sola vez)
+        if (!p.fastApplied) {
+            p.fastMode = lowRam(c)
+            if (lowRam(c)) { p.buildingsMb = false; p.buildings3D = false }
+            p.fastApplied = true
+        }
     }
 }

@@ -103,6 +103,14 @@ class Prefs(context: Context) {
         get() = sp.getString("map_theme", "auto") ?: "auto"
         set(v) { sp.edit().putString("map_theme", v).commit() }
 
+    /** Modo rápido: apaga lo que obliga al mapa a redibujarse sin parar (para pantallas de poca memoria). */
+    var fastMode: Boolean
+        get() = sp.getBoolean("fast_mode", true)
+        set(v) { sp.edit().putBoolean("fast_mode", v).commit() }
+    var fastApplied: Boolean
+        get() = sp.getBoolean("fast_applied", false)
+        set(v) { sp.edit().putBoolean("fast_applied", v).commit() }
+
     /** Color de la línea de la ruta: blue, violet, green, sky. */
     var routeColor: String
         get() = sp.getString("route_color3", "ice") ?: "ice"

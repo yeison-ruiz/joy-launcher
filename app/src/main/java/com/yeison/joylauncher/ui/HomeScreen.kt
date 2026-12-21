@@ -3059,6 +3059,12 @@ private fun ExtrasSettings(here: LatLng?, streetName: String?, routePoints: List
             prefs.routeColor = routeColor
         }
         Text("Toca para probar otro color. Se cambia al instante en el mapa.", color = JoyColors.TextDim, fontSize = 12.sp)
+        var fast by remember { mutableStateOf(prefs.fastMode) }
+        SettingsButton(if (fast) "Modo rápido: prendido" else "Modo rápido: apagado", Icons.Rounded.Speed, primary = fast) {
+            fast = !fast; prefs.fastMode = fast
+            toast("Se aplica completo al volver a abrir la app")
+        }
+        Text("Prendido: sin ondas en la flecha, sin letreros de negocios y el mapa a 24 cuadros por segundo. La pantalla del carro responde más rápido.", color = JoyColors.TextDim, fontSize = 12.sp)
     }
 
     Section("Mensajes y avisos") {

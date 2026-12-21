@@ -225,7 +225,9 @@ fun MapboxPanel(
         modifier = Modifier.fillMaxSize(),
         factory = { c ->
             MapView(c).also { mv ->
-                if (com.yeison.joylauncher.data.Perf.lowRam(c)) runCatching { mv.setMaximumFps(30) }
+                // Modo rápido: 24 cuadros por segundo (se ve fluido y deja procesador libre para el resto)
+                if (Prefs(c).fastMode) runCatching { mv.setMaximumFps(24) }
+                else if (com.yeison.joylauncher.data.Perf.lowRam(c)) runCatching { mv.setMaximumFps(30) }
                 mapView = mv
                 mv.scalebar.enabled = false
                 mv.compass.enabled = false
@@ -256,7 +258,7 @@ fun MapboxPanel(
                     val m = mv.mapboxMap
                     // Modo noche (se revisa que de verdad se aplique)
                     runCatching { m.setStyleImportConfigProperty("basemap", "theme", Value.valueOf("default")) }
-                    runCatching { m.setStyleImportConfigProperty("basemap", "showPointOfInterestLabels", Value.valueOf(true)) }
+                    runCatching { m.setStyleImportConfigProperty("basemap", "showPointOfInterestLabels", Value.valueOf(!prefs.fastMode)) }
                     runCatching { m.setStyleImportConfigProperty("basemap", "showTransitLabels", Value.valueOf(false)) }
                     applyTheme(m, isDay(prefs))
                     // Tráfico de todas las calles, con colores elegantes (fluido = verde agua suave)
@@ -274,6 +276,7 @@ fun MapboxPanel(
                     }
                     // Incidentes (accidentes, obras, vías cerradas) de Mapbox. Si no hay datos, no se ve nada.
                     runCatching {
+                        if (prefs.fastMode) error("modo rápido: sin capa de incidentes")
                         style.addSource(vectorSource("joy-incidents") { url("mapbox://mapbox.mapbox-incidents-v1") })
                         style.addLayer(lineLayer("joy-incident-lines", "joy-incidents") {
                             sourceLayer("incidents"); slot("middle")
@@ -387,7 +390,8 @@ fun MapboxPanel(
             puckBearingEnabled = true
             puckBearing = PuckBearing.HEADING
             // Latido: ondas azules que salen de la flecha (animación propia del mapa, liviana)
-            pulsingEnabled = true
+            // Las ondas obligan a redibujar el mapa 24-30 veces por segundo aunque estés quieto
+            pulsingEnabled = !prefs.fastMode
             pulsingColor = android.graphics.Color.parseColor("#4f9bff")
             pulsingMaxRadius = (44f * density * (carScale.value / 18f)).toFloat()
         }
@@ -457,6 +461,7 @@ fun MapboxPanel(
     }
 
     val lastCar = remember { mutableStateOf<Point?>(null) }
+    val lastQuery = remember { mutableStateOf<Triple<Long, Double, Double>?>(null) }
     // Posición del carro y cámara que lo sigue (carro siempre abajo, viendo el camino)
     LaunchedEffect(mapView, location, progress?.snapped, carSnap, follow, is3D) {
         val mv = mapView ?: return@LaunchedEffect
@@ -468,8 +473,14 @@ fun MapboxPanel(
             Point.fromLngLat(progress.snapped.longitude, progress.snapped.latitude)
         } else {
             // Sin ruta: calles del mapa a la memoria y se escoge la más lógica
-            if (styleReady) withTimeoutOrNull(350) { mapRoadsAround(mv, l.latitude, l.longitude) }
-                ?.let { RoadMatcher.addLines(it, l.latitude, l.longitude) }
+            val nowMs = System.currentTimeMillis()
+            val q = lastQuery.value
+            val far = q == null || run { val d = FloatArray(1); android.location.Location.distanceBetween(q.second, q.third, l.latitude, l.longitude, d); d[0] > 40f }
+            if (styleReady && (far || nowMs - (q?.first ?: 0L) > 3000)) {
+                lastQuery.value = Triple(nowMs, l.latitude, l.longitude)
+                withTimeoutOrNull(350) { mapRoadsAround(mv, l.latitude, l.longitude) }
+                    ?.let { RoadMatcher.addLines(it, l.latitude, l.longitude) }
+            }
             val m = RoadMatcher.match(l.latitude, l.longitude, if (l.hasAccuracy()) l.accuracy else 20f,
                 if (l.hasSpeed()) l.speed else 0f, if (moving && l.hasBearing()) l.bearing else null, System.currentTimeMillis())
             if (m != null) { matchedHeading = m.second; Point.fromLngLat(m.first.longitude, m.first.latitude) }
