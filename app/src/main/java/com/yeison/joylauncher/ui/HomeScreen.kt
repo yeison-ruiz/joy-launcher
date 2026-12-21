@@ -3099,6 +3099,17 @@ private fun ExtrasSettings(here: LatLng?, streetName: String?, routePoints: List
 
     Section("App") {
         Text("Versión ${BuildConfig.VERSION_NAME}", color = JoyColors.Text, fontSize = 14.sp)
+        // Datos reales del equipo (los lee del sistema, no de la página de "Información")
+        val hw = remember {
+            val am = ctx.getSystemService(android.content.Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+            val mi = android.app.ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
+            val total = mi.totalMem / 1_073_741_824.0
+            val free = mi.availMem / 1_073_741_824.0
+            val cores = Runtime.getRuntime().availableProcessors()
+            val chip = runCatching { if (android.os.Build.VERSION.SDK_INT >= 31) android.os.Build.SOC_MODEL else android.os.Build.HARDWARE }.getOrDefault(android.os.Build.HARDWARE)
+            "Memoria RAM real: %.1f GB (libre ahora: %.1f GB)\nProcesador: %s · %d núcleos · Android %s".format(total, free, chip, cores, android.os.Build.VERSION.RELEASE)
+        }
+        Text(hw, color = JoyColors.TextDim, fontSize = 13.sp)
         upd.error?.let { Text(it, color = Color(0xFF81C995), fontSize = 13.sp) }
         if (upd.available != null) {
             SettingsButton(if (upd.downloading) "Descargando ${upd.percent}%" else "Actualizar a ${upd.available!!.tag}", Icons.Rounded.SystemUpdate, primary = true) {
