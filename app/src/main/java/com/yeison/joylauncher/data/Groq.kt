@@ -50,6 +50,40 @@ Reglas:
 - Si no sabes algo que cambia con el tiempo (noticias, precios, resultados), dilo con honestidad.
 - Por seguridad, nunca animes a usar el celular manejando."""
 
+    /**
+     * Convierte tu voz en texto con Whisper (muy bueno con ruido de carro y acento colombiano).
+     * Devuelve null si no hay internet o no se entendió.
+     */
+    suspend fun transcribe(wav: ByteArray): String? = withContext(Dispatchers.IO) {
+        if (!configured) return@withContext null
+        runCatching {
+            val boundary = "joy" + System.nanoTime()
+            val c = (URL("https://api.groq.com/openai/v1/audio/transcriptions").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"; doOutput = true; connectTimeout = 8000; readTimeout = 15000
+                setRequestProperty("Authorization", "Bearer $key")
+                setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
+            }
+            c.outputStream.use { o ->
+                fun field(n: String, v: String) {
+                    o.write("--$boundary\r\nContent-Disposition: form-data; name=\"$n\"\r\n\r\n$v\r\n".toByteArray())
+                }
+                field("model", "whisper-large-v3-turbo")
+                field("language", "es")
+                field("temperature", "0")
+                field("response_format", "json")
+                field("prompt", "Órdenes de voz en un carro en Colombia: llévame a, la casa de mis papás, donde mi suegra, calle, carrera, Armenia, Quindío, pausa, siguiente, respóndele que voy en camino.")
+                o.write("--$boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"voz.wav\"\r\nContent-Type: audio/wav\r\n\r\n".toByteArray())
+                o.write(wav)
+                o.write("\r\n--$boundary--\r\n".toByteArray())
+            }
+            if (c.responseCode !in 200..299) { lastError = "Whisper ${c.responseCode}"; return@runCatching null }
+            val t = JSONObject(c.inputStream.bufferedReader().readText()).optString("text").trim().trimEnd('.', '!', '?')
+            // Frases que Whisper inventa cuando solo hay ruido
+            val junk = listOf("gracias por ver", "subtítulos", "suscríbete", "amara.org", "gracias.")
+            t.takeIf { it.length >= 2 && junk.none { j -> it.lowercase().contains(j) } }
+        }.getOrNull()
+    }
+
     /** Pregunta a la IA. [ctx] es el estado actual del carro en texto. */
     suspend fun ask(userText: String, ctx: String): AiAction? = withContext(Dispatchers.IO) {
         if (!configured) { lastError = "Falta la clave de Groq"; return@withContext null }

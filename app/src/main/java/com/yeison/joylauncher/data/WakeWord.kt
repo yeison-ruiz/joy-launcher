@@ -246,6 +246,89 @@ class WakeWord(private val context: Context) {
         }.apply { isDaemon = true; name = "JoyDictado"; start() }
     }
 
+    /**
+     * Graba lo que dices al oprimir el micrófono, con el volumen bien amplificado:
+     *  - quita el retumbo grave del motor (filtro de graves),
+     *  - empieza cuando hablas y para cuando te callas (máx. 9 s),
+     *  - sube tu voz hasta un volumen fuerte y parejo (hasta 16 veces).
+     * Devuelve un WAV listo para entender, o null si no hablaste.
+     */
+    fun captureVoice(onLevel: (Float) -> Unit, onResult: (ByteArray?) -> Unit) {
+        val prev = thread
+        running = false
+        Thread {
+            runCatching { prev?.join(4000) }
+            var audio: AudioRecord? = null
+            var wav: ByteArray? = null
+            try {
+                audio = createAudio() ?: return@Thread
+                val buf = ShortArray(1600)              // 100 ms
+                val pcm = java.io.ByteArrayOutputStream()
+                val pre = ArrayDeque<ShortArray>()      // lo que dijiste justo antes de detectar la voz
+                audio.startRecording()
+                val t0 = System.currentTimeMillis()
+                var noise = 0.0; var noiseN = 0
+                var speechAt = 0L; var lastLoud = 0L
+                var px = 0.0; var py = 0.0
+                val frames = ArrayList<ShortArray>()
+                while (true) {
+                    val now = System.currentTimeMillis()
+                    if (now - t0 > 9000) break
+                    if (speechAt == 0L && now - t0 > 6000) break          // no dijiste nada
+                    if (speechAt != 0L && now - lastLoud > 1100) break    // te callaste
+                    val n = audio.read(buf, 0, buf.size)
+                    if (n <= 0) continue
+                    val f = ShortArray(n)
+                    var sum = 0.0
+                    for (i in 0 until n) {
+                        // Filtro de graves: quita el ruido sordo del motor y la carretera
+                        val x = buf[i].toDouble()
+                        val y = x - px + 0.97 * py
+                        px = x; py = y
+                        f[i] = y.toInt().coerceIn(-32768, 32767).toShort()
+                        sum += y * y
+                    }
+                    val rms = kotlin.math.sqrt(sum / n)
+                    main.post { onLevel((rms / 3000.0).coerceIn(0.0, 1.0).toFloat()) }
+                    if (now - t0 < 350) { noise += rms; noiseN++; continue }   // mide el ruido del carro
+                    val floor = if (noiseN > 0) noise / noiseN else 200.0
+                    val loud = rms > maxOf(floor * 2.0, 120.0)
+                    if (loud) { lastLoud = now; if (speechAt == 0L) { speechAt = now; frames.addAll(pre) } }
+                    if (speechAt != 0L) frames += f else { pre.addLast(f); if (pre.size > 4) pre.removeFirst() }
+                }
+                if (speechAt != 0L && frames.isNotEmpty()) {
+                    // Amplificación: lleva el pico de tu voz a un volumen fuerte (con tope para no saturar)
+                    var peak = 1
+                    for (fr in frames) for (v in fr) { val a = kotlin.math.abs(v.toInt()); if (a > peak) peak = a }
+                    val g = (26000.0 / peak).coerceIn(1.0, 16.0)
+                    for (fr in frames) for (v in fr) {
+                        var y = v * g
+                        if (y > 30000) y = 30000 + (y - 30000) * 0.1 else if (y < -30000) y = -30000 + (y + 30000) * 0.1
+                        val s = y.toInt().coerceIn(-32768, 32767)
+                        pcm.write(s and 0xff); pcm.write((s shr 8) and 0xff)
+                    }
+                    wav = wavOf(pcm.toByteArray(), 16000)
+                }
+            } catch (_: Throwable) {
+            } finally {
+                runCatching { audio?.stop() }
+                runCatching { audio?.release() }
+                val r = wav
+                main.post { onResult(r) }
+            }
+        }.apply { isDaemon = true; name = "JoyGrabacion"; start() }
+    }
+
+    private fun wavOf(pcm: ByteArray, rate: Int): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        fun i32(v: Int) { out.write(v and 0xff); out.write((v shr 8) and 0xff); out.write((v shr 16) and 0xff); out.write((v shr 24) and 0xff) }
+        fun i16(v: Int) { out.write(v and 0xff); out.write((v shr 8) and 0xff) }
+        out.write("RIFF".toByteArray()); i32(36 + pcm.size); out.write("WAVE".toByteArray())
+        out.write("fmt ".toByteArray()); i32(16); i16(1); i16(1); i32(rate); i32(rate * 2); i16(2); i16(16)
+        out.write("data".toByteArray()); i32(pcm.size); out.write(pcm)
+        return out.toByteArray()
+    }
+
     fun stop() {
         wanted = false
         running = false   // el hilo termina solo y cierra todo de forma segura

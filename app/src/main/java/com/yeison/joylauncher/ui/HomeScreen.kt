@@ -725,11 +725,43 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
         )
     }
 
+    /** Micrófono amplificado + Whisper: entiende aunque no te acerques a la pantalla. */
+    fun listenCloud() {
+        heard = ""
+        listening = true
+        assistantMsg = "Te escucho…"
+        runCatching { ToneGenerator(AudioManager.STREAM_MUSIC, 70).startTone(ToneGenerator.TONE_PROP_BEEP, 120) }
+        MusicDuck.duck(context, 12_000)
+        wake.captureVoice(
+            onLevel = { lv -> if (listening && heard.isEmpty()) assistantMsg = "Te escucho" + "·".repeat((lv * 8).toInt().coerceIn(0, 8)) },
+            onResult = { wav ->
+                if (!listening) { MusicDuck.release(); return@captureVoice }   // lo cancelaste
+                if (wav == null) {
+                    listening = false; MusicDuck.release()
+                    assistantMsg = "No te escuché. Oprime el micrófono y habla normal"
+                    return@captureVoice
+                }
+                assistantMsg = "Entendiendo…"
+                scope.launch {
+                    val text = Groq.transcribe(wav)
+                    listening = false; MusicDuck.release()
+                    if (text == null) {
+                        // Sin internet: el reconocedor de siempre
+                        // Sin señal: el reconocedor que funciona sin internet
+                        assistantMsg = "Sin señal, dímelo otra vez…"; listenOffline(retry = true)
+                    } else { assistantMsg = null; handleSpoken(text) }
+                }
+            }
+        )
+    }
+
     fun startListening() {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             micLauncher.launch(Manifest.permission.RECORD_AUDIO)
             return
         }
+        // Con internet y la IA configurada: micrófono amplificado + Whisper (el que mejor entiende en el carro)
+        if (Groq.configured) { listenCloud(); return }
         // Sin Google, o si ya sabemos que Google no oye en esta pantalla: reconocedor propio
         if (!listener.available() || prefs.offlineCommands) { listenOffline(retry = false); return }
         heard = ""
