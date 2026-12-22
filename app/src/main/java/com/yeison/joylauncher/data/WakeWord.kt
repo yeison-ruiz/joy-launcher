@@ -311,7 +311,8 @@ class WakeWord(private val context: Context) {
                     var peak = 1
                     for (fr in frames) for (v in fr) { val a = kotlin.math.abs(v.toInt()); if (a > peak) peak = a }
                     // Volumen fuerte: hasta 30 veces (antes 16), con límite suave para que no se distorsione
-                    val g = (30000.0 / peak).coerceIn(2.0, 30.0)
+                    // Hasta 100 veces cuando tu voz llega débil (lejos del micrófono); si hablas fuerte, menos, para no distorsionar
+                    val g = (30000.0 / peak).coerceIn(2.0, 100.0)
                     for (fr in frames) for (v in fr) {
                         var y = v * g
                         if (y > 28000) y = 28000 + (y - 28000) * 0.15 else if (y < -28000) y = -28000 + (y + 28000) * 0.15
