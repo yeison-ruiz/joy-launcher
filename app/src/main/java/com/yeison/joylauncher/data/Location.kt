@@ -44,21 +44,20 @@ class LocationHub(context: Context) {
             lastRaw = loc
             // Velocidad: la del GPS, o calculada nosotros si la pantalla no la reporta
             val accNow = if (loc.hasAccuracy()) loc.accuracy else 50f
-            val speedMs = when {
-                loc.hasSpeed() && loc.speed > 0f -> loc.speed
-                // Calculada: solo con puntos precisos y si el salto es mayor que el error del GPS
-                // (antes, un salto de 100 m de la red en 1 s daba "300 km/h" estando quieto)
-                else -> {
-                    // Con los puntos de los últimos ~3–8 s del mismo GPS: distancia recorrida / tiempo
-                    val old = hist.firstOrNull { it.provider == loc.provider &&
-                        (loc.elapsedRealtimeNanos - it.elapsedRealtimeNanos) / 1e9f in 3f..8f }
-                    if (old != null && accNow <= 25f) {
-                        val dt = (loc.elapsedRealtimeNanos - old.elapsedRealtimeNanos) / 1e9f
-                        val d = old.distanceTo(loc)
-                        if (d > maxOf(accNow, 8f)) d / dt else 0f
-                    } else 0f
-                }
-            }.let { if (it > 55f) 0f else it }
+            // Velocidad calculada con el recorrido de los últimos 2–8 s del mismo GPS.
+            // (La pantalla del carro casi nunca reporta velocidad, o la reporta siempre en 0: por eso
+            //  la app creía que estabas quieto y la flecha se quedaba atrás.)
+            val computed = run {
+                val old = hist.firstOrNull { it.provider == loc.provider &&
+                    (loc.elapsedRealtimeNanos - it.elapsedRealtimeNanos) / 1e9f in 2f..8f }
+                if (old != null && accNow <= 60f) {
+                    val dt = (loc.elapsedRealtimeNanos - old.elapsedRealtimeNanos) / 1e9f
+                    val d = old.distanceTo(loc)
+                    if (d > maxOf(accNow * 0.7f, 6f)) d / dt else 0f
+                } else 0f
+            }
+            val reported = if (loc.hasSpeed()) loc.speed else 0f
+            val speedMs = maxOf(reported, computed).let { if (it > 55f) 0f else it }
             hist.addLast(Location(loc)); while (hist.size > 12) hist.removeFirst()   // más de 200 km/h en el carro: dato malo, se ignora
             _status.value = "Proveedor: ${loc.provider} · precisión: ${if (loc.hasAccuracy()) loc.accuracy.toInt().toString() + " m" else "?"} · " +
                 "velocidad: ${(speedMs * 3.6f).toInt()} km/h" + if (preciseDenied) " · ⚠ ubicación APROXIMADA" else ""
@@ -84,7 +83,7 @@ class LocationHub(context: Context) {
                 val acc = if (loc.hasAccuracy()) loc.accuracy else 15f
                 val jitter = acc.coerceIn(12f, 35f)
                 val d = prev.distanceTo(loc)
-                val stale = now - lastAcceptAt > 5000 && d > 8f
+                val stale = now - lastAcceptAt > 2500 && d > 6f
                 if (d < jitter && !stale) {
                     _speedKmh.value = 0
                     return
@@ -94,7 +93,9 @@ class LocationHub(context: Context) {
             if (prev != null) {
                 val dt = ((loc.elapsedRealtimeNanos - prev.elapsedRealtimeNanos) / 1e9f).coerceAtLeast(0.5f)
                 val prevSpeed = if (prev.hasSpeed()) prev.speed else 0f
-                val maxJump = maxOf(40f, maxOf(prevSpeed, speedMs) * dt * 1.8f + accNow + 15f)
+                // Si no sabemos la velocidad, se asume que puedes ir hasta ~120 km/h (no se bota un punto bueno)
+                val spd = maxOf(prevSpeed, speedMs).let { if (it < 1f) 33f else it * 1.8f }
+                val maxJump = maxOf(40f, spd * dt + accNow + 15f)
                 if (prev.distanceTo(loc) > maxJump && outliers < 2) { outliers++; return }
             }
             outliers = 0
