@@ -265,7 +265,16 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
         var lastEta = 0L
         var firstCalc = true   // la primera vez (o al recalcular porque te saliste) se usa la mejor ruta
         while (true) {
-            val l = location.location.value
+            var l = location.location.value
+            if (firstCalc) {
+                // Espera (máx. 8 s) una ubicación fresca y precisa: antes la ruta podía salir desde
+                // donde estuviste la última vez y dibujarse para otro lado
+                fun fresh(x: android.location.Location?) = x != null &&
+                    (android.os.SystemClock.elapsedRealtimeNanos() - x.elapsedRealtimeNanos) < 6_000_000_000L &&
+                    (!x.hasAccuracy() || x.accuracy <= 40f)
+                var waited = 0
+                while (!fresh(l) && waited < 16) { routeError = "Buscando tu ubicación exacta…"; delay(500); waited++; l = location.location.value }
+            }
             var ok = false
             if (l == null) {
                 routeError = "Esperando tu ubicación…"
@@ -360,8 +369,9 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
         // Fuera de la ruta: recalcular
         // Solo con buena señal y varias lecturas seguidas lejos de la ruta (un salto del GPS no cuenta)
         val goodFix = !l.hasAccuracy() || l.accuracy <= 30f
-        if (goodFix && pr.offRouteMeters > 55) offCount++ else if (pr.offRouteMeters < 35) offCount = 0
-        if (offCount >= 4 && System.currentTimeMillis() - lastReroute > 20_000) {
+        if (goodFix && pr.offRouteMeters > 55) offCount += if (pr.offRouteMeters > 120) 2 else 1
+        else if (pr.offRouteMeters < 35) offCount = 0
+        if (offCount >= 4 && System.currentTimeMillis() - lastReroute > 12_000) {
             offCount = 0
             lastReroute = System.currentTimeMillis()
             voice.say("Recalculando ruta")

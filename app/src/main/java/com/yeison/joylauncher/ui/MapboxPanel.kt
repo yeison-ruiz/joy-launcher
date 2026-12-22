@@ -502,7 +502,8 @@ fun MapboxPanel(
         val l = location ?: return@LaunchedEffect
         val moving = l.hasSpeed() && l.speed > 1.5f
         var matchedHeading: Double? = null
-        val car: Point = if (progress != null) {
+        val onRoute = progress != null && progress.offRouteMeters < 40
+        val car: Point = if (onRoute && progress != null) {
             RoadMatcher.reset()
             Point.fromLngLat(progress.snapped.longitude, progress.snapped.latitude)
         } else {
@@ -529,7 +530,7 @@ fun MapboxPanel(
         lastCar.value = car
         val cur = mv.mapboxMap.cameraState.bearing
         val heading = when {
-            progress != null -> progress.bearing.toDouble()
+            onRoute && progress != null -> progress.bearing.toDouble()
             moving && matchedHeading != null -> matchedHeading
             moving && l.hasBearing() -> l.bearing.toDouble()
             else -> cur
