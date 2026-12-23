@@ -152,7 +152,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
     var nearbyTitle by remember { mutableStateOf("") }
     var aiAnswer by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(aiAnswer) { if (aiAnswer != null) { delay(15_000); aiAnswer = null } }
-    LaunchedEffect(nearbyPlaces) { if (nearbyPlaces != null) { delay(90_000); if (destination == null) follow = true; nearbyPlaces = null } }
+    LaunchedEffect(nearbyPlaces) { if (nearbyPlaces != null) { delay(90_000); follow = true; nearbyPlaces = null } }
     var panelTab by remember { mutableStateOf(0) }
     var myPlaylists by remember { mutableStateOf<List<Spotify.SpPlaylist>?>(null) }
     var panelTouch by remember { mutableStateOf(0) }
