@@ -530,6 +530,7 @@ fun MapboxPanel(
     }
 
     val lastCar = remember { mutableStateOf<Point?>(null) }
+    val offStreak = remember { mutableStateOf(0) }
     val lastQuery = remember { mutableStateOf<Triple<Long, Double, Double>?>(null) }
     val bgScope = androidx.compose.runtime.rememberCoroutineScope()
     // Posición del carro y cámara que lo sigue (carro siempre abajo, viendo el camino)
@@ -538,7 +539,12 @@ fun MapboxPanel(
         val l = location ?: return@LaunchedEffect
         val moving = l.hasSpeed() && l.speed > 1.5f
         var matchedHeading: Double? = null
-        val onRoute = progress != null && progress.offRouteMeters < 40
+        // Con ruta: la flecha va pegada a la ruta. Solo se suelta si llevas 3 lecturas seguidas a más de 60 m
+        // (antes bastaba pasar de 40 m una vez y saltaba a la calle de al lado)
+        if (progress == null) offStreak.value = 0
+        else if (progress.offRouteMeters > 60) offStreak.value++
+        else if (progress.offRouteMeters < 35) offStreak.value = 0
+        val onRoute = progress != null && offStreak.value < 4
         val car: Point = if (onRoute && progress != null) {
             RoadMatcher.reset()
             Point.fromLngLat(progress.snapped.longitude, progress.snapped.latitude)

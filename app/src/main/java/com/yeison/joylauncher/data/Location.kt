@@ -81,9 +81,9 @@ class LocationHub(context: Context) {
             if (prev != null && !moving) {
                 // Anti-temblor estando quieto, pero con tope: nunca ignora más de 25 m
                 val acc = if (loc.hasAccuracy()) loc.accuracy else 15f
-                val jitter = acc.coerceIn(12f, 35f)
+                val jitter = (acc * 0.8f).coerceIn(5f, 15f)
                 val d = prev.distanceTo(loc)
-                val stale = now - lastAcceptAt > 2500 && d > 6f
+                val stale = now - lastAcceptAt > 1500 && d > 4f
                 if (d < jitter && !stale) {
                     _speedKmh.value = 0
                     return
@@ -101,7 +101,7 @@ class LocationHub(context: Context) {
             outliers = 0
             // Suavizado: andando, la flecha se mueve parejo en vez de a brincos (mezcla con la posición anterior)
             if (prev != null && moving && prev.distanceTo(loc) < 60f) {
-                val a = if (accNow <= 8f) 0.75 else 0.55
+                val a = if (accNow <= 8f) 0.85 else 0.65
                 loc.latitude = prev.latitude + (loc.latitude - prev.latitude) * a
                 loc.longitude = prev.longitude + (loc.longitude - prev.longitude) * a
             }

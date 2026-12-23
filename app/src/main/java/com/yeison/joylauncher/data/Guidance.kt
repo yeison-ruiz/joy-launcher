@@ -48,18 +48,25 @@ class RouteGeometry(val points: List<LatLng>, steps: List<Step>) {
     /** Metros desde el inicio de la ruta hasta el punto [idx]. */
     fun alongAt(idx: Int): Double = if (points.isEmpty()) 0.0 else cum[idx.coerceIn(0, points.size - 1)]
 
-    fun progress(p: LatLng, lastSeg: Int): Progress? {
+    fun progress(p: LatLng, lastSeg: Int, heading: Float? = null): Progress? {
         if (points.size < 2) return null
         var bestSeg = 0
         var bestD = Double.MAX_VALUE
         var bestT = 0.0
+        var bestScore = Double.MAX_VALUE
         // Buscamos cerca del último segmento conocido para no "saltar" a otra parte de la ruta
-        val from = (lastSeg - 10).coerceAtLeast(0)
+        val from = (lastSeg - 3).coerceAtLeast(0)
         // Solo un tramo adelante: si la ruta pasa cerca de sí misma, no salta a la otra parte
         val to = if (lastSeg == 0) points.size - 1 else minOf(points.size - 1, lastSeg + 120)
         for (i in from until to) {
             val (d, t) = segDist(p, points[i], points[i + 1])
-            if (d < bestD) { bestD = d; bestSeg = i; bestT = t }
+            // Tramo en sentido contrario a como vas (p. ej. la ruta vuelve por la calle de al lado): castigo
+            var score = d
+            if (heading != null) {
+                val diff = Math.abs(((bearing(points[i], points[i + 1]) - heading + 540f) % 360f) - 180f)
+                if (diff > 100f) score += 30.0
+            }
+            if (score < bestScore) { bestScore = score; bestD = d; bestSeg = i; bestT = t }
         }
         val a = points[bestSeg]
         val b = points[bestSeg + 1]

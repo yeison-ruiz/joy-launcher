@@ -274,7 +274,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                     (android.os.SystemClock.elapsedRealtimeNanos() - x.elapsedRealtimeNanos) < 6_000_000_000L &&
                     (!x.hasAccuracy() || x.accuracy <= 40f)
                 var waited = 0
-                while (!fresh(l) && waited < 16) { routeError = "Buscando tu ubicación exacta…"; delay(500); waited++; l = location.location.value }
+                while (!fresh(l) && waited < 8) { routeError = "Buscando tu ubicación exacta…"; delay(500); waited++; l = location.location.value }
             }
             var ok = false
             if (l == null) {
@@ -327,7 +327,8 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
     val spoken = remember(route) { mutableSetOf<String>() }
     var offCount by remember { mutableIntStateOf(0) }
     var lastReroute by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(route) { lastSeg = 0; progress = null }
+    // Ruta nueva o refrescada: se busca de nuevo el tramo, pero sin soltar la flecha (antes saltaba a otra calle)
+    LaunchedEffect(route) { lastSeg = 0; if (route == null) progress = null }
     // Total del viaje: se fija con la primera ruta y NO se reinicia cuando la ruta se recalcula en camino
     var tripTotal by remember(destination) { mutableStateOf(0.0) }
     LaunchedEffect(route) { route?.let { r -> if (r.meters > tripTotal) tripTotal = r.meters.toDouble() } }
@@ -342,7 +343,8 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
         val g = geo ?: run { progress = null; return@LaunchedEffect }
         val l = loc ?: return@LaunchedEffect
         val r = route ?: return@LaunchedEffect
-        val pr = g.progress(LatLng(l.latitude, l.longitude), lastSeg) ?: return@LaunchedEffect
+        val hd = if (l.hasSpeed() && l.speed > 2f && l.hasBearing()) l.bearing else null
+        val pr = g.progress(LatLng(l.latitude, l.longitude), lastSeg, hd) ?: return@LaunchedEffect
         lastSeg = pr.segIndex
         progress = pr
         // Trancón adelante en la ruta: aviso una vez por tramo, entre 150 m y 1,2 km antes
