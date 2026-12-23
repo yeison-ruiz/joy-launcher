@@ -98,8 +98,8 @@ object Nav {
 
     /** Lugares de un tipo cerca de ti ("gasolinera", "cancha sintética en el norte"). */
     suspend fun nearby(query: String, near: LatLng): List<Place> =
-        if (hasZone(query)) search(query, near, byDistance = false, radiusM = 30000.0)
-        else search(query, near, byDistance = true, radiusM = 8000.0)
+        if (hasZone(query)) search(query, near, byDistance = false, radiusM = 30000.0, max = 10)
+        else search(query, near, byDistance = true, radiusM = 8000.0, max = 10)
 
     suspend fun autocomplete(query: String, near: LatLng?): List<Suggestion> = withContext(Dispatchers.IO) {
         if (query.isBlank()) return@withContext emptyList()

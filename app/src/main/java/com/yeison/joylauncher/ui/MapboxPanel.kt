@@ -220,6 +220,7 @@ fun MapboxPanel(
     progress: Progress?,
     carSnap: com.google.android.gms.maps.model.LatLng? = null,
     onLongPress: ((com.google.android.gms.maps.model.LatLng) -> Unit)? = null,
+    picks: List<com.google.android.gms.maps.model.LatLng> = emptyList(),
 ) {
     val longPress = androidx.compose.runtime.rememberUpdatedState(onLongPress)
     val ctx = LocalContext.current
@@ -388,6 +389,20 @@ fun MapboxPanel(
                     style.addLayer(circleLayer("joy-dest-dot", "joy-dest") {
                         slot("top"); circleRadius(8.0); circleColor("#ff4d5e"); circleStrokeColor("#ffffff"); circleStrokeWidth(3.0); circleEmissiveStrength(1.0)
                     })
+                    // Lugares cercanos para escoger: círculo con su número
+                    style.addSource(geoJsonSource("joy-picks") { featureCollection(FeatureCollection.fromFeatures(emptyList())) })
+                    style.addLayer(circleLayer("joy-picks-dot", "joy-picks") {
+                        slot("top"); circleRadius(13.0); circleColor("#10141b")
+                        circleStrokeColor("#6ee7b7"); circleStrokeWidth(2.5); circleEmissiveStrength(1.0)
+                        circlePitchAlignment(com.mapbox.maps.extension.style.layers.properties.generated.CirclePitchAlignment.VIEWPORT)
+                    })
+                    style.addLayer(symbolLayer("joy-picks-num", "joy-picks") {
+                        slot("top"); textField(Expression.fromRaw("""["get","n"]"""))
+                        textFont(listOf("DIN Pro Medium", "Arial Unicode MS Regular")); textSize(13.0)
+                        textColor("#ffffff"); textAllowOverlap(true); textIgnorePlacement(true)
+                        textPitchAlignment(com.mapbox.maps.extension.style.layers.properties.generated.TextPitchAlignment.VIEWPORT)
+                        textEmissiveStrength(1.0)
+                    })
                     styleReady = true
                     mv.postDelayed({ applyTheme(m, isDay(prefs)) }, 1500)
                 }
@@ -491,6 +506,27 @@ fun MapboxPanel(
             if (d == null) FeatureCollection.fromFeatures(emptyList())
             else FeatureCollection.fromFeature(Feature.fromGeometry(Point.fromLngLat(d.latLng.longitude, d.latLng.latitude)))
         )
+    }
+
+    // Lugares cercanos: se marcan con su número y la cámara los encuadra todos
+    LaunchedEffect(styleReady, picks) {
+        if (!styleReady) return@LaunchedEffect
+        val mv = mapView ?: return@LaunchedEffect
+        val src = mv.mapboxMap.getStyle()?.getSourceAs<GeoJsonSource>("joy-picks") ?: return@LaunchedEffect
+        val pts = picks.map { Point.fromLngLat(it.longitude, it.latitude) }
+        src.featureCollection(FeatureCollection.fromFeatures(pts.mapIndexed { i, pt ->
+            Feature.fromGeometry(pt).also { it.addStringProperty("n", "${i + 1}") }
+        }))
+        if (pts.isNotEmpty()) runCatching {
+            val all = pts + listOfNotNull(location?.let { Point.fromLngLat(it.longitude, it.latitude) })
+            val d = mv.resources.displayMetrics.density.toDouble()
+            @Suppress("DEPRECATION")
+            val cam = mv.mapboxMap.cameraForCoordinates(
+                all, CameraOptions.Builder().pitch(0.0).bearing(0.0).build(),
+                EdgeInsets(90 * d, 60 * d, 110 * d, 340 * d), 16.5, null
+            )
+            mv.camera.easeTo(cam, MapAnimationOptions.mapAnimationOptions { duration(700) })
+        }
     }
 
     val lastCar = remember { mutableStateOf<Point?>(null) }

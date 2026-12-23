@@ -152,7 +152,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
     var nearbyTitle by remember { mutableStateOf("") }
     var aiAnswer by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(aiAnswer) { if (aiAnswer != null) { delay(15_000); aiAnswer = null } }
-    LaunchedEffect(nearbyPlaces) { if (nearbyPlaces != null) { delay(60_000); nearbyPlaces = null } }
+    LaunchedEffect(nearbyPlaces) { if (nearbyPlaces != null) { delay(90_000); if (destination == null) follow = true; nearbyPlaces = null } }
     var panelTab by remember { mutableStateOf(0) }
     var myPlaylists by remember { mutableStateOf<List<Spotify.SpPlaylist>?>(null) }
     var panelTouch by remember { mutableStateOf(0) }
@@ -477,6 +477,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
             return
         }
         nearbyTitle = what.replaceFirstChar { it.uppercase() }
+        follow = false
         nearbyPlaces = list
         val first = list.first()
         val dist = distanceTo(first)?.let { RouteGeometry.formatDistance(it.toDouble()) } ?: ""
@@ -924,6 +925,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                         progress = progress,
                         carSnap = roadPos,
                         onLongPress = { ll -> saveDraft = Place("", "", ll) to true },
+                        picks = nearbyPlaces.orEmpty().map { it.latLng },
                     )
                 } else {
                 MapPanel(
@@ -1114,6 +1116,8 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                             android.widget.Toast.makeText(context, if (wakeOn) "\"Oye Joy\" activado" else "\"Oye Joy\" apagado", android.widget.Toast.LENGTH_SHORT).show()
                         },
                         onMic = { if (listening) { listener.stop(); listening = false } else startListening() },
+                        onHome = { execute(Command.GoFavorite(Favorites.Kind.HOME)) },
+                        onNearby = { what -> scope.launch { findNearby(what) } },
                         // A la derecha del velocímetro y el clima, sin montarse encima
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
@@ -1125,7 +1129,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                     Row(
                         Modifier
                             .align(Alignment.BottomEnd)
-                            .padding(start = 270.dp, end = 14.dp, bottom = 86.dp)
+                            .padding(start = 270.dp, end = 14.dp, bottom = 146.dp)
                             .widthIn(max = 400.dp)
                             .clip(RoundedCornerShape(20.dp))
                             .background(Brush.linearGradient(listOf(Color(0xF52A2440), Color(0xF51B1D24))))
@@ -1188,7 +1192,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                 places = list,
                 distance = { p -> distanceTo(p)?.let { RouteGeometry.formatDistance(it.toDouble()) } },
                 onPick = { goTo(it) },
-                onClose = { nearbyPlaces = null }
+                onClose = { nearbyPlaces = null; follow = true }
             )
         }
 
@@ -1756,65 +1760,74 @@ private fun ordinalPick(text: String): Int? {
 
 @Composable
 private fun NearbyPanel(title: String, places: List<Place>, distance: (Place) -> String?, onPick: (Place) -> Unit, onClose: () -> Unit) {
-    val shape = RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp)
+    val shape = RoundedCornerShape(28.dp)
+    val mint = Color(0xFF6EE7B7)
     Column(
         Modifier
-            .padding(top = 74.dp, bottom = 88.dp)
-            .width(300.dp)
+            .padding(top = 74.dp, bottom = 14.dp, end = 14.dp)
+            .width(320.dp)
             .fillMaxHeight()
+            .shadow(24.dp, shape, ambientColor = Color(0x66000000), spotColor = Color(0x66000000))
             .clip(shape)
-            .background(Color(0xFA121317))
-            .border(1.dp, Color(0x22FFFFFF), shape)
+            .background(Color(0xFA0F1319))
+            .border(1.dp, Color(0xFF1B212B), shape)
             .clickable(enabled = false) {}
+            .padding(14.dp)
     ) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .background(Brush.linearGradient(listOf(Color(0xFF1B3B66), Color(0xFF2A2470))))
-                .padding(start = 16.dp, end = 10.dp, top = 12.dp, bottom = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(Modifier.size(40.dp).clip(CircleShape).background(Color(0x33FFFFFF)), contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.Place, null, tint = Color.White, modifier = Modifier.size(22.dp))
-            }
-            Spacer(Modifier.width(12.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 4.dp, bottom = 10.dp)) {
+            val t = title.lowercase()
+            Icon(
+                when {
+                    "gasol" in t || "bomba" in t -> Icons.Rounded.LocalGasStation
+                    "restaur" in t || "comer" in t || "comida" in t -> Icons.Rounded.Restaurant
+                    else -> Icons.Rounded.Place
+                },
+                null, tint = mint, modifier = Modifier.size(22.dp)
+            )
+            Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Text(title.ifBlank { "Cerca de ti" }, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("Toca uno para ir", color = Color(0xFFC9D7FF), fontSize = 12.sp)
+                Text("CERCA DE TI · ${places.size}", color = Color(0xFF56627A), fontSize = 11.sp, letterSpacing = 1.5.sp, lineHeight = 13.sp)
+                Text(title.ifBlank { "Lugares" }, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Medium,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Box(
-                Modifier.size(36.dp).clip(CircleShape).background(Color(0x33FFFFFF)).clickable(onClick = onClose),
+                Modifier.size(38.dp).clip(CircleShape).background(Color(0xFF151A22)).clickable(onClick = onClose),
                 contentAlignment = Alignment.Center
-            ) { Icon(Icons.Rounded.Close, "Cerrar", tint = Color.White, modifier = Modifier.size(18.dp)) }
+            ) { Icon(Icons.Rounded.Close, "Cerrar", tint = Color(0xFF8A96AC), modifier = Modifier.size(18.dp)) }
         }
-        LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = PaddingValues(vertical = 6.dp)) {
+        LazyColumn(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(places.size) { i ->
                 val p = places[i]
+                val first = i == 0
+                val rs = RoundedCornerShape(18.dp)
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 2.dp)
-                        .clip(RoundedCornerShape(14.dp))
+                        .clip(rs)
+                        .background(Color(0xFF151A22))
+                        .border(1.dp, if (first) Color(0xFF2A5A48) else Color.Transparent, rs)
                         .clickable { onPick(p) }
-                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                        .padding(horizontal = 12.dp, vertical = 11.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
-                        Modifier.size(30.dp).clip(CircleShape).background(if (i == 0) Color(0xFF4C8DF6) else Color(0xFF2A2C33)),
+                        Modifier.size(32.dp).clip(CircleShape).background(if (first) mint else Color(0xFF1F2631)),
                         contentAlignment = Alignment.Center
-                    ) { Text("${i + 1}", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
-                    Spacer(Modifier.width(10.dp))
+                    ) { Text("${i + 1}", color = if (first) Color(0xFF05070A) else Color(0xFFCFD6E3), fontSize = 14.sp, fontWeight = FontWeight.Medium) }
+                    Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(p.name, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(p.address, color = Color(0xFF9AA0A6), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(p.name, color = Color.White, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(p.address, color = Color(0xFF8A96AC), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     distance(p)?.let {
-                        Spacer(Modifier.width(6.dp))
-                        Text(it, color = Color(0xFF8AB4F8), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.width(8.dp))
+                        Text(it, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                     }
                 }
             }
         }
+        Text("Toca uno para marcar la ruta", color = Color(0xFF56627A), fontSize = 12.sp,
+            modifier = Modifier.fillMaxWidth().padding(top = 10.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     }
 }
 
@@ -2197,127 +2210,141 @@ private fun AssistantBar(
     wakeInfo: String?,
     onToggleWake: () -> Unit,
     onMic: () -> Unit,
+    onHome: () -> Unit,
+    onNearby: (String) -> Unit,
     modifier: Modifier,
 ) {
-    val title = when {
-        listening -> "Te escucho…"
-        message != null -> message
-        else -> "Asistente"
+    val blue = Color(0xFF3E7BFA)
+    val mint = Color(0xFF6EE7B7)
+    val dim = Color(0xFF56627A)
+    val label = when {
+        listening -> "TE ESCUCHO"
+        else -> "JOY"
     }
-    val subtitle = when {
-        listening -> heard.ifBlank { "Dime a dónde vamos o qué música poner" }
-        message != null -> if (heard.isNotBlank()) "“$heard”" else ""
+    val text = when {
+        listening -> heard.ifBlank { "Dime a dónde vamos…" }.let { if (heard.isNotBlank()) "“$it”" else it }
+        message != null -> message
         wakeOn && wakeInfo != null -> wakeInfo
-        wakeOn && wakeReady -> "Di “Oye Joy” o toca aquí"
-        wakeOn -> "Preparando “Oye Joy”…"
-        else -> "“Llévame a…”, “pon música”, “siguiente”"
+        else -> "¿A dónde vamos, Yeison?"
     }
     // Las animaciones solo corren mientras te escucha: en reposo no gasta procesador
-    var angle by remember { mutableStateOf(35f) }
     var pulse by remember { mutableStateOf(0f) }
+    var t by remember { mutableStateOf(0f) }
     LaunchedEffect(listening) {
-        if (!listening) { angle = 35f; pulse = 0f; return@LaunchedEffect }
+        if (!listening) { pulse = 0f; return@LaunchedEffect }
         val start = withFrameNanos { it }
         while (true) {
-            withFrameNanos { t ->
-                val ms = (t - start) / 1_000_000f
-                angle = (ms / 1600f * 360f) % 360f
+            withFrameNanos { n ->
+                val ms = (n - start) / 1_000_000f
+                t = ms / 1000f
                 val ph = (ms / 650f) % 2f
                 pulse = if (ph < 1f) ph else 2f - ph
             }
         }
     }
-    val glow = listOf(Color(0xFF4C8DF6), Color(0xFF9B72F2), Color(0xFFE26B9A), Color(0xFFF6B04C), Color(0xFF4C8DF6))
-    Box(
-        modifier
-            .widthIn(max = 400.dp)
-            .fillMaxWidth()
-            .height(64.dp)
-            .clip(Pill)
-            .combinedClickable(onClick = onMic, onLongClick = onToggleWake)
-    ) {
-        // Borde de colores que gira (rápido y brillante cuando te escucha)
-        Canvas(Modifier.matchParentSize()) {
-            val r = maxOf(size.width, size.height)
-            rotate(angle) {
-                drawCircle(
-                    Brush.sweepGradient(glow, center = center),
-                    radius = r, center = center,
-                    alpha = if (listening) 1f else 0.55f
-                )
-            }
-        }
+    val pill = RoundedCornerShape(34.dp)
+    Column(modifier.widthIn(max = 400.dp).fillMaxWidth()) {
         Row(
             Modifier
-                .matchParentSize()
-                .padding(if (listening) 2.dp else 1.5.dp)
-                .clip(Pill)
-                .background(Brush.horizontalGradient(listOf(Color(0xFA1B1D22), Color(0xFA24262C))))
-                .padding(start = 16.dp, end = 7.dp),
+                .fillMaxWidth()
+                .height(70.dp)
+                .shadow(20.dp, pill, ambientColor = Color(0x66000000), spotColor = Color(0x66000000))
+                .clip(pill)
+                .background(Color(0xFA0F1319))
+                .border(1.dp, if (listening) Color(0xFF2A4A8F) else Color(0xFF1B212B), pill)
+                .combinedClickable(onClick = onMic, onLongClick = onToggleWake)
+                .padding(start = 14.dp, end = 7.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-        Canvas(Modifier.size(30.dp).graphicsLayer { rotationZ = if (listening) angle else 0f; val k = if (listening) 0.85f + 0.2f * pulse else 1f; scaleX = k; scaleY = k }) {
-            val s = size.width / 24f
-            val p = Path().apply {
-                moveTo(12 * s, 1.5f * s)
-                cubicTo(12.6f * s, 7.4f * s, 16.6f * s, 11.4f * s, 22.5f * s, 12 * s)
-                cubicTo(16.6f * s, 12.6f * s, 12.6f * s, 16.6f * s, 12 * s, 22.5f * s)
-                cubicTo(11.4f * s, 16.6f * s, 7.4f * s, 12.6f * s, 1.5f * s, 12 * s)
-                cubicTo(7.4f * s, 11.4f * s, 11.4f * s, 7.4f * s, 12 * s, 1.5f * s)
-                close()
-            }
-            drawPath(
-                p,
-                Brush.linearGradient(
-                    listOf(Color(0xFF4C8DF6), Color(0xFF9B72F2), Color(0xFFE26B9A)),
-                    start = Offset.Zero,
-                    end = Offset(size.width, size.height)
-                )
-            )
-        }
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(title, color = JoyColors.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                if (wakeOn && wakeReady && !listening) {
-                    Spacer(Modifier.width(8.dp))
-                    Box(Modifier.size(8.dp).clip(CircleShape).background(Color(0xFF81C995)))
+            if (listening) {
+                // Ondas de voz de colores
+                val cols = listOf(blue, Color(0xFF5B8CFF), Color(0xFF8FB4FF), mint, Color(0xFF8FB4FF), Color(0xFF5B8CFF), blue)
+                Canvas(Modifier.size(width = 46.dp, height = 40.dp)) {
+                    val n = cols.size
+                    val w = size.width / (n * 2 - 1)
+                    for (i in 0 until n) {
+                        val wave = kotlin.math.abs(kotlin.math.sin(t * 6f + i * 0.9f))
+                        val h = size.height * (0.2f + 0.8f * wave)
+                        drawRoundRect(
+                            cols[i],
+                            topLeft = Offset(i * 2 * w, (size.height - h) / 2),
+                            size = androidx.compose.ui.geometry.Size(w, h),
+                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(w / 2, w / 2)
+                        )
+                    }
+                }
+            } else {
+                // Orbe de Joy: anillo azul con centro encendido
+                Canvas(Modifier.size(44.dp)) {
+                    val sw = 4.dp.toPx()
+                    val inset = sw / 2 + 1.dp.toPx()
+                    val arc = androidx.compose.ui.geometry.Size(size.width - inset * 2, size.height - inset * 2)
+                    drawArc(Color(0xFF161C25), 0f, 360f, false, Offset(inset, inset), arc,
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(sw))
+                    drawArc(Color(0xFF8FB4FF), -90f, 95f, false, Offset(inset, inset), arc,
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(sw, cap = androidx.compose.ui.graphics.StrokeCap.Round))
+                    drawCircle(blue, 9.dp.toPx(), center)
                 }
             }
-            if (subtitle.isNotBlank()) Text(subtitle, color = if (listening) Color(0xFFC9D7FF) else JoyColors.TextDim, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        if (listening) {
-            // Ondas de voz
-            Canvas(Modifier.size(width = 34.dp, height = 28.dp)) {
-                val bars = 5
-                val w = size.width / (bars * 2 - 1)
-                for (i in 0 until bars) {
-                    val phase = (pulse + i * 0.37f) % 1f
-                    val h = size.height * (0.25f + 0.75f * kotlin.math.abs(kotlin.math.sin(phase * Math.PI.toFloat())))
-                    drawRoundRect(
-                        Brush.verticalGradient(listOf(Color(0xFF9B72F2), Color(0xFF4C8DF6))),
-                        topLeft = Offset(i * 2 * w, (size.height - h) / 2),
-                        size = androidx.compose.ui.geometry.Size(w, h),
-                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(w / 2, w / 2)
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(label, color = if (listening) Color(0xFF8FB4FF) else dim, fontSize = 11.sp, letterSpacing = 1.5.sp, lineHeight = 13.sp)
+                    if (wakeOn && wakeReady && !listening) {
+                        Spacer(Modifier.width(6.dp))
+                        Box(Modifier.size(6.dp).clip(CircleShape).background(mint))
+                    }
+                }
+                Text(text, color = Color.White, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, lineHeight = 20.sp)
+            }
+            Spacer(Modifier.width(8.dp))
+            Box(Modifier.size(58.dp), contentAlignment = Alignment.Center) {
+                if (listening) {
+                    Box(
+                        Modifier.size(58.dp)
+                            .graphicsLayer { val k = 1f + 0.12f * pulse; scaleX = k; scaleY = k; alpha = 1f - 0.6f * pulse }
+                            .border(2.dp, Color(0xFF2A4A8F), CircleShape)
+                    )
+                }
+                Box(
+                    Modifier.size(52.dp).clip(CircleShape).background(if (listening) blue else Color.White),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        if (listening) Icons.Rounded.Stop else Icons.Rounded.Mic,
+                        if (listening) "Dejar de escuchar" else "Hablar",
+                        tint = if (listening) Color.White else Color(0xFF05070A),
+                        modifier = Modifier.size(25.dp)
                     )
                 }
             }
-            Spacer(Modifier.width(8.dp))
         }
-        Box(
-            Modifier
-                .size(50.dp)
-                .graphicsLayer { if (listening) { val k = 1f + 0.06f * pulse; scaleX = k; scaleY = k } }
-                .clip(CircleShape)
-                .background(
-                    if (listening) Brush.linearGradient(listOf(Color(0xFFE26B9A), Color(0xFF9B72F2)))
-                    else Brush.linearGradient(listOf(Color(0xFF5B9BFF), Color(0xFF2F6FE0)))
-                ),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(if (listening) Icons.Rounded.Stop else Icons.Rounded.Mic, if (listening) "Dejar de escuchar" else "Hablar", tint = Color.White, modifier = Modifier.size(24.dp))
+        Spacer(Modifier.height(8.dp))
+        // Accesos rápidos
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            QuickChip("Casa", Icons.Rounded.Home, Modifier.weight(1f), onHome)
+            QuickChip("Gasolina", Icons.Rounded.LocalGasStation, Modifier.weight(1f)) { onNearby("gasolineras") }
+            QuickChip("Comer", Icons.Rounded.Restaurant, Modifier.weight(1f)) { onNearby("restaurantes") }
         }
-        }
+    }
+}
+
+@Composable
+private fun QuickChip(label: String, icon: ImageVector, modifier: Modifier, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(16.dp)
+    Row(
+        modifier
+            .height(44.dp)
+            .clip(shape)
+            .background(Color(0xFA0F1319))
+            .border(1.dp, Color(0xFF1B212B), shape)
+            .clickable(onClick = onClick),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, null, tint = Color(0xFF6EE7B7), modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(7.dp))
+        Text(label, color = Color(0xFFCFD6E3), fontSize = 14.sp)
     }
 }
 
@@ -2699,122 +2726,135 @@ private fun TripBar(
     val distNum = distText?.substringBeforeLast(' ')
     val distUnit = distText?.substringAfterLast(' ', "")
 
-    // Diseño: vidrio oscuro sólido, número grande blanco, acento azul hielo (igual que la ruta)
-    val ice = Color(0xFF8FCBFF)
-    val iceDeep = Color(0xFF3E7BFA)
-    val shape = RoundedCornerShape(30.dp)
-    Box(
+    // Diseño: el tiempo que falta en grande dentro de un anillo que se llena con el viaje
+    val mint = Color(0xFF6EE7B7)
+    val dim = Color(0xFF56627A)
+    val sub = Color(0xFF8A96AC)
+    val shape = RoundedCornerShape(28.dp)
+    val ring by androidx.compose.animation.core.animateFloatAsState(
+        done, androidx.compose.animation.core.tween(900), label = "ring"
+    )
+    // En el último minuto el anillo late suavecito
+    var beat by remember { mutableStateOf(0f) }
+    val lastMin = minutes != null && minutes <= 1
+    LaunchedEffect(lastMin) {
+        if (!lastMin) { beat = 0f; return@LaunchedEffect }
+        val start = withFrameNanos { it }
+        while (true) withFrameNanos { t ->
+            val ph = ((t - start) / 1_000_000f / 700f) % 2f
+            beat = if (ph < 1f) ph else 2f - ph
+        }
+    }
+    Column(
         modifier
-            .width(320.dp)
+            .width(330.dp)
             .shadow(24.dp, shape, ambientColor = Color(0x66000000), spotColor = Color(0x66000000))
             .clip(shape)
-            .background(Brush.verticalGradient(listOf(Color(0xFF1A1F29), Color(0xFF0E1117))))
-            .border(1.dp, Brush.verticalGradient(listOf(Color(0x33FFFFFF), Color(0x08FFFFFF))), shape)
-            .padding(18.dp)
+            .background(Color(0xFA0F1319))
+            .border(1.dp, Color(0xFF1B212B), shape)
+            .padding(start = 18.dp, end = 18.dp, top = 18.dp, bottom = 12.dp)
     ) {
-        Column {
-            // Destino
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier.size(30.dp).clip(RoundedCornerShape(10.dp))
-                        .background(Brush.linearGradient(listOf(Color(0xFFFF6B7A), Color(0xFFE0405A)))),
-                    contentAlignment = Alignment.Center
-                ) { Icon(Icons.Rounded.Place, null, tint = Color.White, modifier = Modifier.size(18.dp)) }
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("Destino", color = Color(0xFF7D8799), fontSize = 11.sp, lineHeight = 12.sp)
-                    Text(place.name, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis, lineHeight = 18.sp)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(124.dp).graphicsLayer { val k = 1f + 0.035f * beat; scaleX = k; scaleY = k },
+                contentAlignment = Alignment.Center
+            ) {
+                Canvas(Modifier.matchParentSize()) {
+                    val sw = 10.dp.toPx()
+                    val inset = sw / 2 + 3.dp.toPx()
+                    val arc = androidx.compose.ui.geometry.Size(size.width - inset * 2, size.height - inset * 2)
+                    val tl = Offset(inset, inset)
+                    drawArc(Color(0xFF161C25), 0f, 360f, false, tl, arc,
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(sw))
+                    if (minutes != null) {
+                        val sweep = 360f * ring.coerceIn(0.01f, 1f)
+                        drawArc(mint, -90f, sweep, false, tl, arc,
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(sw, cap = androidx.compose.ui.graphics.StrokeCap.Round))
+                        val ang = Math.toRadians((-90f + sweep).toDouble())
+                        val r = arc.width / 2
+                        val c = Offset(center.x + (r * kotlin.math.cos(ang)).toFloat(), center.y + (r * kotlin.math.sin(ang)).toFloat())
+                        drawCircle(Color(0xFF05070A), 7.dp.toPx(), c)
+                        drawCircle(mint, 7.dp.toPx(), c, style = androidx.compose.ui.graphics.drawscope.Stroke(3.dp.toPx()))
+                    }
+                    drawCircle(Color(0xFF0A0D12), arc.width / 2 - sw / 2 - 4.dp.toPx(), center)
                 }
-                Icon(
-                    if (voiceOn) Icons.Rounded.VolumeUp else Icons.Rounded.VolumeOff,
-                    if (voiceOn) "Silenciar voz" else "Activar voz",
-                    tint = if (voiceOn) Color.White else Color(0xFF7A8494),
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .background(Color(0x14FFFFFF))
-                        .combinedClickable(onClick = onVoice, onLongClick = onNextVoice)
-                        .padding(9.dp)
-                )
-            }
-            Spacer(Modifier.height(14.dp))
-            if (minutes == null) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 14.dp)) {
-                    CircularProgressIndicator(color = ice, strokeWidth = 2.5.dp, modifier = Modifier.size(22.dp))
-                    Spacer(Modifier.width(12.dp))
-                    Text(status ?: "Calculando ruta…", color = Color(0xFFD4DBE6), fontSize = 16.sp, fontWeight = FontWeight.Medium)
-                }
-            } else {
-                // Tiempo que falta (grande) + hora de llegada y distancia
-                Row(verticalAlignment = Alignment.Bottom) {
-                    val h = minutes / 60; val m = minutes % 60
-                    Text(
-                        if (h > 0) "$h:${m.toString().padStart(2, '0')}" else "$minutes",
-                        style = TextStyle(
-                            brush = Brush.verticalGradient(listOf(Color.White, Color(0xFFDDEBFF))),
-                            fontSize = 58.sp, lineHeight = 58.sp, fontWeight = FontWeight.Bold, letterSpacing = (-2).sp
+                if (minutes == null) {
+                    CircularProgressIndicator(color = mint, strokeWidth = 2.5.dp, modifier = Modifier.size(28.dp))
+                } else {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        val h = minutes / 60; val m = minutes % 60
+                        Text(
+                            if (h > 0) "$h:${m.toString().padStart(2, '0')}" else "$minutes",
+                            color = Color.White,
+                            fontSize = if (h > 0) 36.sp else if (minutes >= 100) 42.sp else 56.sp,
+                            lineHeight = 56.sp, fontWeight = FontWeight.Medium, letterSpacing = (-2).sp
                         )
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(if (h > 0) "h" else "min", color = ice, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(bottom = 9.dp))
-                    Spacer(Modifier.weight(1f))
-                    Column(horizontalAlignment = Alignment.End, modifier = Modifier.padding(bottom = 6.dp)) {
-                        Row(verticalAlignment = Alignment.Bottom) {
-                            Text(etaClock ?: "--", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, lineHeight = 24.sp)
-                            Spacer(Modifier.width(3.dp))
-                            Text((etaAmPm ?: "").replace(".", "").replace(" ", "").lowercase(), color = Color(0xFF9AA3B2), fontSize = 12.sp,
-                                modifier = Modifier.padding(bottom = 2.dp))
-                        }
-                        Text("llegada · ${distNum ?: "--"} ${distUnit ?: ""}", color = Color(0xFF8B95A7), fontSize = 12.sp)
+                        Text(if (h > 0) "HORAS" else "MIN", color = mint, fontSize = 11.sp, letterSpacing = 2.5.sp, lineHeight = 12.sp)
                     }
                 }
             }
-            Spacer(Modifier.height(14.dp))
-            // Avance del viaje: línea azul con el carro y la meta
-            BoxWithConstraints(Modifier.fillMaxWidth().height(18.dp)) {
-                val w = maxWidth - 18.dp
-                Box(Modifier.align(Alignment.CenterStart).padding(end = 18.dp).fillMaxWidth().height(5.dp).clip(Pill).background(Color(0x1AFFFFFF)))
-                Box(
-                    Modifier.align(Alignment.CenterStart).width(w * done.coerceAtLeast(0.02f)).height(5.dp).clip(Pill)
-                        .background(Brush.horizontalGradient(listOf(iceDeep, ice)))
-                )
-                Box(
-                    Modifier
-                        .align(Alignment.CenterStart)
-                        .offset(x = (w - 14.dp) * done)
-                        .size(14.dp)
-                        .drawBehind { drawCircle(Brush.radialGradient(listOf(Color(0x998FCBFF), Color(0x008FCBFF))), radius = size.minDimension) }
-                        .clip(CircleShape)
-                        .background(Color.White)
-                        .border(3.dp, iceDeep, CircleShape)
-                )
-                Icon(Icons.Rounded.Flag, null, tint = Color(0xFFFF7A86),
-                    modifier = Modifier.align(Alignment.CenterEnd).size(18.dp))
+            Spacer(Modifier.width(18.dp))
+            Column(Modifier.weight(1f)) {
+                Text("LLEGADA", color = dim, fontSize = 11.sp, letterSpacing = 1.5.sp, lineHeight = 13.sp)
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(etaClock ?: "--", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Medium, lineHeight = 28.sp)
+                    Spacer(Modifier.width(4.dp))
+                    Text((etaAmPm ?: "").replace(".", "").replace(" ", "").lowercase(), color = sub, fontSize = 12.sp,
+                        modifier = Modifier.padding(bottom = 4.dp))
+                }
+                Spacer(Modifier.height(10.dp))
+                Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFF1B212B)))
+                Spacer(Modifier.height(10.dp))
+                Text("DISTANCIA", color = dim, fontSize = 11.sp, letterSpacing = 1.5.sp, lineHeight = 13.sp)
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(distNum ?: "--", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Medium, lineHeight = 28.sp)
+                    Spacer(Modifier.width(4.dp))
+                    Text(distUnit ?: "", color = sub, fontSize = 12.sp, modifier = Modifier.padding(bottom = 4.dp))
+                }
             }
-            Spacer(Modifier.height(16.dp))
-            // Acciones
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    Modifier.weight(1f).height(46.dp).clip(RoundedCornerShape(16.dp))
-                        .background(Color(0x14FFFFFF)).clickable(onClick = onSave),
-                    horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(Icons.Rounded.FavoriteBorder, null, tint = Color(0xFFFF8AA6), modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Guardar", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                }
-                Row(
-                    Modifier.weight(1f).height(46.dp).clip(RoundedCornerShape(16.dp))
-                        .background(Brush.horizontalGradient(listOf(Color(0xFFE0405A), Color(0xFFFF5E6E))))
-                        .clickable(onClick = onCancel),
-                    horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(Icons.Rounded.Close, null, tint = Color.White, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Terminar", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                }
+        }
+        Spacer(Modifier.height(14.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.Place, null, tint = Color(0xFFFF6B81), modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(
+                if (minutes == null) (status ?: "Calculando ruta…") else place.name,
+                color = Color(0xFFCFD6E3), fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            if (minutes != null) {
+                Spacer(Modifier.width(8.dp))
+                Text("${(done * 100).toInt()}%", color = dim, fontSize = 12.sp)
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        // Barra segmentada: voz · guardar · terminar
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color(0xFF151A22)).padding(4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                Modifier.weight(1f).height(46.dp).clip(RoundedCornerShape(14.dp))
+                    .combinedClickable(onClick = onVoice, onLongClick = onNextVoice),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(if (voiceOn) Icons.Rounded.VolumeUp else Icons.Rounded.VolumeOff,
+                    if (voiceOn) "Silenciar voz" else "Activar voz",
+                    tint = if (voiceOn) Color(0xFFCFD6E3) else Color(0xFF5F6B80), modifier = Modifier.size(22.dp))
+            }
+            Box(Modifier.width(1.dp).height(24.dp).background(Color(0xFF1F2631)))
+            Box(
+                Modifier.weight(1f).height(46.dp).clip(RoundedCornerShape(14.dp)).clickable(onClick = onSave),
+                contentAlignment = Alignment.Center
+            ) { Icon(Icons.Rounded.FavoriteBorder, "Guardar lugar", tint = Color(0xFFCFD6E3), modifier = Modifier.size(22.dp)) }
+            Box(Modifier.width(1.dp).height(24.dp).background(Color(0xFF1F2631)))
+            Row(
+                Modifier.weight(1.4f).height(46.dp).clip(RoundedCornerShape(14.dp)).clickable(onClick = onCancel),
+                horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Rounded.Close, null, tint = Color(0xFFFF6B81), modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Terminar", color = Color(0xFFFF6B81), fontSize = 15.sp, fontWeight = FontWeight.Medium)
             }
         }
     }
