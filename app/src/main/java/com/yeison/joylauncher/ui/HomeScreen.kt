@@ -3031,6 +3031,14 @@ private fun ExtrasSettings(here: LatLng?, streetName: String?, routePoints: List
         androidx.compose.material3.OutlinedTextField(
             value = newName, onValueChange = { newName = it }, singleLine = true,
             label = { Text("Nombre (ej: Casa de mis papás)") },
+            colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                focusedTextColor = Color.White, unfocusedTextColor = Color.White,
+                cursorColor = Color(0xFF7CC4FF),
+                focusedBorderColor = Color(0xFF7CC4FF), unfocusedBorderColor = Color(0xFF5A6272),
+                focusedLabelColor = Color(0xFF7CC4FF), unfocusedLabelColor = Color(0xFF9AA3B2),
+                focusedContainerColor = Color(0xFF14171C), unfocusedContainerColor = Color(0xFF14171C)
+            ),
+            textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 17.sp),
             modifier = Modifier.fillMaxWidth()
         )
         SettingsButton("Guardar mi ubicación con ese nombre", Icons.Rounded.AddLocationAlt, primary = true) {
@@ -3248,6 +3256,14 @@ private fun SavePlaceDialog(place: Place, fromMap: Boolean, onSave: (String) -> 
                 androidx.compose.material3.OutlinedTextField(
                     value = name, onValueChange = { name = it }, singleLine = true,
                     label = { Text("Nombre (ej: Casa de mis papás)") },
+                    colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = Color.White, unfocusedTextColor = Color.White,
+                        cursorColor = Color(0xFF7CC4FF),
+                        focusedBorderColor = Color(0xFF7CC4FF), unfocusedBorderColor = Color(0xFF5A6272),
+                        focusedLabelColor = Color(0xFF7CC4FF), unfocusedLabelColor = Color(0xFF9AA3B2),
+                        focusedContainerColor = Color(0xFF14171C), unfocusedContainerColor = Color(0xFF14171C)
+                    ),
+                    textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 17.sp),
                     modifier = Modifier.fillMaxWidth()
                 )
                 Text("Después solo di: “llévame a …” con ese nombre.", color = Color(0xFF9AA3B2), fontSize = 13.sp)
