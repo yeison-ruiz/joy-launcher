@@ -1071,6 +1071,8 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                     speed = speed,
                     limit = speedLimit,
                     weather = weather,
+                    now = now,
+                    tripMinutes = if (destination != null && tripStartAt > 0L) ((now.time - tripStartAt) / 60_000L).toInt().coerceAtLeast(0) else null,
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .padding(14.dp)
@@ -2071,8 +2073,12 @@ private fun UpdateCard(tag: String, downloading: Boolean, percent: Int, error: S
 }
 
 @Composable
-private fun SpeedWeather(speed: Int, limit: Int?, weather: Weather?, modifier: Modifier) {
+private fun SpeedWeather(speed: Int, limit: Int?, weather: Weather?, now: Date, tripMinutes: Int?, modifier: Modifier) {
     val over = limit != null && speed > limit + 5
+    val es = Locale("es", "CO")
+    val hora = remember(now.time / 1000) { SimpleDateFormat("h:mm", es).format(now) }
+    val ampm = remember(now.time / 60000) { SimpleDateFormat("a", es).format(now).replace(".", "").replace(" ", "").lowercase() }
+    val fecha = remember(now.time / 60000) { SimpleDateFormat("EEE d MMM", es).format(now).replace(".", "").replaceFirstChar { it.uppercase() } }
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom) {
         // Velocímetro con anillo
         Box {
@@ -2115,31 +2121,46 @@ private fun SpeedWeather(speed: Int, limit: Int?, weather: Weather?, modifier: M
             }
         }
         }
-        // Clima
-        if (weather != null) {
-            val (c1, c2) = weatherColors(weather)
-            Row(
-                Modifier
-                    .height(80.dp)
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(Color(0xF0202226))
-                    .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(24.dp))
-                    .padding(start = 12.dp, end = 16.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        .background(Brush.linearGradient(listOf(c1, c2))),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(weatherIcon(weather), null, tint = Color.White, modifier = Modifier.size(24.dp))
+        // Tablero: hora real · clima · tiempo del viaje, en una sola tarjeta de vidrio
+        Row(
+            Modifier
+                .height(80.dp)
+                .clip(RoundedCornerShape(24.dp))
+                .background(Brush.verticalGradient(listOf(Color(0xF2262A31), Color(0xF21A1D22))))
+                .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(24.dp))
+                .padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // Hora
+            Column(verticalArrangement = Arrangement.Center) {
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(hora, color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.SemiBold, lineHeight = 28.sp)
+                    Spacer(Modifier.width(3.dp))
+                    Text(ampm, color = Color(0xFF9FB8E8), fontSize = 12.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(bottom = 3.dp))
                 }
+                Text(fecha, color = JoyColors.TextDim, fontSize = 11.sp, maxLines = 1)
+            }
+            // Clima
+            if (weather != null) {
+                val (c1, c2) = weatherColors(weather)
+                DashDivider()
+                Box(
+                    Modifier.size(40.dp).clip(CircleShape).background(Brush.linearGradient(listOf(c1, c2))),
+                    contentAlignment = Alignment.Center
+                ) { Icon(weatherIcon(weather), null, tint = Color.White, modifier = Modifier.size(22.dp)) }
                 Spacer(Modifier.width(10.dp))
                 Column {
                     Text("${weather.tempC}°", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold, lineHeight = 26.sp)
                     Text(weather.label, color = JoyColors.TextDim, fontSize = 11.sp, maxLines = 1)
+                }
+            }
+            // Tiempo del viaje (solo cuando vas con ruta)
+            if (tripMinutes != null) {
+                DashDivider()
+                Column {
+                    val h = tripMinutes / 60; val m = tripMinutes % 60
+                    Text(if (h > 0) "${h}h ${m}m" else "$m min", color = Color(0xFF7FE0B0), fontSize = 22.sp, fontWeight = FontWeight.Bold, lineHeight = 24.sp)
+                    Text("de viaje", color = JoyColors.TextDim, fontSize = 11.sp)
                 }
             }
         }
@@ -3281,4 +3302,11 @@ private fun SavePlaceDialog(place: Place, fromMap: Boolean, onSave: (String) -> 
             }
         }
     )
+}
+
+@Composable
+private fun DashDivider() {
+    Spacer(Modifier.width(14.dp))
+    Box(Modifier.width(1.dp).height(40.dp).background(Color(0x26FFFFFF)))
+    Spacer(Modifier.width(14.dp))
 }
