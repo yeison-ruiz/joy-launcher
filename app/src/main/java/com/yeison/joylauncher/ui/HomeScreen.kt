@@ -216,8 +216,6 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
     // Es el launcher: atrás cierra el cajón de apps y nunca cierra la pantalla principal
     BackHandler { showDrawer = false; showSearch = false }
 
-    val nowPlaying by media.state.collectAsState()
-    val hasMediaAccess by media.hasAccess.collectAsState()
     val loc by location.location.collectAsState()
     val speed by location.speedKmh.collectAsState()
 
@@ -441,6 +439,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
             sb.append("Ruta activa hacia: ").append(d.name).append(" (").append(d.address).append("). Faltan ")
                 .append((sec + 59) / 60).append(" min y ").append(RouteGeometry.formatDistance(m)).append(", llegada ").append(eta).append('\n')
         } else sb.append("Sin ruta activa\n")
+        val nowPlaying = media.state.value
         if (nowPlaying.title.isNotBlank()) sb.append(if (nowPlaying.isPlaying) "Sonando: " else "En pausa: ")
             .append(nowPlaying.title).append(" - ").append(nowPlaying.artist).append('\n')
         nearbyPlaces?.let { list ->
@@ -458,7 +457,6 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
     }
 
     fun goTo(place: Place, say: Boolean = true) {
-        showMusic = false
         route = null
         destination = place
         follow = true
@@ -966,45 +964,44 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                         .background(Brush.verticalGradient(listOf(JoyColors.MapBg, Color.Transparent)))
                 )
 
-                Column(
-                    Modifier
-                        .align(Alignment.TopStart)
-                        .padding(14.dp)
-                        .width(340.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    val pr = progress
-                    val r = route
-                    if (destination != null && r != null && pr != null) {
-                        ManeuverBanner(step = r.steps.getOrNull(pr.nextStep), meters = pr.metersToNext)
+                // Giro, música y calle: se reparten el ancho para no taparse entre ellos ni tapar los botones
+                BoxWithConstraints(Modifier.matchParentSize()) {
+                    val navigating = destination != null
+                    val streetShown = street != null && !navigating
+                    val space = remember(maxWidth, maxHeight, navigating, streetShown, showMusic) {
+                        com.yeison.joylauncher.media.MusicBar.space(maxWidth.value, maxHeight.value, navigating, streetShown, showMusic)
                     }
-                    if (showMusic) {
-                        MediaCard(
-                            onLibrary = { musicPanelOpen = !musicPanelOpen; if (artistPanel == null) panelTab = 1 },
-                            np = nowPlaying,
-                            hasAccess = hasMediaAccess,
-                            media = media,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                }
-
-                // Calle actual (a la izquierda de los botones, nunca debajo de ellos)
-                if (street != null && destination == null) {
-                    Row(
-                        Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(top = 18.dp, end = 14.dp + 52.dp * 3 + 10.dp * 3)
-                            .widthIn(max = 240.dp)
-                            .height(44.dp)
-                            .clip(Pill)
-                            .background(JoyColors.Card)
-                            .padding(horizontal = 18.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    Column(
+                        Modifier.align(Alignment.TopStart).padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Icon(Icons.Rounded.Navigation, null, tint = JoyColors.Accent, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(street ?: "", color = JoyColors.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                        val pr = progress
+                        val r = route
+                        if (destination != null && r != null && pr != null) {
+                            Box(Modifier.width(340.dp)) {
+                                ManeuverBanner(step = r.steps.getOrNull(pr.nextStep), meters = pr.metersToNext)
+                            }
+                        }
+                        if (space.bar > 0f) MediaCard(media, navigating, space.bar.dp)
+                    }
+
+                    // Calle actual (a la izquierda de los botones, nunca debajo de ellos)
+                    if (streetShown && space.street > 0f) {
+                        Row(
+                            Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(top = 18.dp, end = 14.dp + 52.dp * 3 + 10.dp * 3)
+                                .widthIn(max = space.street.dp)
+                                .height(44.dp)
+                                .clip(Pill)
+                                .background(JoyColors.Card)
+                                .padding(horizontal = 18.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Rounded.Navigation, null, tint = JoyColors.Accent, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(street ?: "", color = JoyColors.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                        }
                     }
                 }
 
@@ -1331,7 +1328,6 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                 onClose = { showSearch = false },
                 onPicked = { place ->
                     showSearch = false
-                    showMusic = false
                     route = null
                     destination = place
                     follow = true
@@ -2371,110 +2367,112 @@ private fun RailAppTile(pkg: String, onRemove: () -> Unit) {
 
 // ============================== MÚSICA ==============================
 
+/**
+ * Barra de música: lee lo que suena en Spotify (o cualquier app) sin conectarse a ninguna cuenta.
+ * Escucha los cambios aquí adentro: cambiar de canción no vuelve a dibujar el mapa.
+ */
 @Composable
-private fun MediaCard(onLibrary: () -> Unit, np: NowPlaying, hasAccess: Boolean, media: MediaHub, modifier: Modifier) {
+private fun MediaCard(media: MediaHub, navigating: Boolean, width: Dp) {
     val context = LocalContext.current
-    val shape = RoundedCornerShape(20.dp)
-    Column(
-        modifier
-            .clip(shape)
-            .background(JoyColors.Card)
-            .padding(start = 12.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        if (!hasAccess) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clickable {
+    val np by media.state.collectAsState()
+    val hasAccess by media.hasAccess.collectAsState()
+    val mode = com.yeison.joylauncher.media.MusicBar.mode(hasAccess, np.title, navigating)
+    if (mode == com.yeison.joylauncher.media.MusicBar.Mode.HIDDEN) return
+    val shape = RoundedCornerShape(29.dp)
+    val base = Modifier.clip(shape).background(Color(0xFA0F1319)).border(1.dp, Color(0xFF1B212B), shape)
+
+    if (mode == com.yeison.joylauncher.media.MusicBar.Mode.ASK_ACCESS || mode == com.yeison.joylauncher.media.MusicBar.Mode.IDLE) {
+        Row(
+            Modifier
+                .widthIn(max = width)
+                .height(48.dp)
+                .then(base)
+                .clickable {
+                    if (hasAccess) Apps.launch(context, Apps.SPOTIFY)
+                    else runCatching {
                         context.startActivity(
                             android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
                                 .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
                         )
-                    },
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                MusicBadge()
-                Spacer(Modifier.width(10.dp))
-                Text("Toca para activar el control de música", color = JoyColors.TextDim, fontSize = 13.sp)
+                    }
+                }
+                .padding(start = 11.dp, end = 18.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            MusicBadge()
+            Spacer(Modifier.width(10.dp))
+            Text(
+                if (hasAccess) "Toca para poner música" else "Toca para activar la música",
+                color = Color(0xFFCFD6E3), fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
+        }
+        return
+    }
+
+    val compact = mode == com.yeison.joylauncher.media.MusicBar.Mode.COMPACT
+    var fraction by remember { mutableStateOf(0f) }
+    LaunchedEffect(np.title, np.isPlaying, np.durationMs) {
+        fun read() = if (np.durationMs > 0) (media.currentPosition().toFloat() / np.durationMs).coerceIn(0f, 1f) else 0f
+        fraction = read()
+        while (np.isPlaying && np.durationMs > 0) { delay(1000); fraction = read() }   // en pausa no gasta
+    }
+    Row(
+        Modifier
+            .width(width)
+            .height(if (compact) 50.dp else 58.dp)
+            .then(base)
+            .padding(start = 6.dp, end = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            Modifier
+                .size(if (compact) 38.dp else 46.dp)
+                .clip(CircleShape)
+                .background(Color(0xFF1F2631))
+                .clickable { Apps.launch(context, np.packageName.ifBlank { Apps.SPOTIFY }) },
+            contentAlignment = Alignment.Center
+        ) {
+            val art = np.art
+            if (art != null) {
+                val img = remember(art) { art.asImageBitmap() }
+                Image(img, "Abrir la app de música", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            } else BarsIcon(Color(0xFF8A96AC), 22.dp)
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(6.dp).clip(CircleShape).background(if (np.isPlaying) Color(0xFF1ED760) else Color(0xFF56627A)))
+                Spacer(Modifier.width(6.dp))
+                Text(np.title, color = Color.White, fontSize = 14.sp, lineHeight = 17.sp, fontWeight = FontWeight.Medium,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            return@Column
-        }
-
-        val appName = remember(np.packageName) {
-            if (np.packageName.isBlank()) "Música" else Apps.label(context, np.packageName)
-        }
-
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier
-                    .size(52.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(JoyColors.Control)
-                    .clickable { Apps.launch(context, np.packageName.ifBlank { Apps.SPOTIFY }) },
-                contentAlignment = Alignment.Center
-            ) {
-                val art = np.art
-                if (art != null) {
-                    Image(art.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-                } else {
-                    BarsIcon(JoyColors.TextDim, 24.dp)
+            if (np.artist.isNotBlank()) Text(np.artist, color = Color(0xFF8A96AC), fontSize = 12.sp, lineHeight = 15.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (!compact && np.durationMs > 0) {
+                Spacer(Modifier.height(4.dp))
+                // Se lee al pintar: cada segundo solo se repinta esta línea
+                Canvas(Modifier.fillMaxWidth().height(2.dp)) {
+                    drawRect(Color(0xFF1F2631))
+                    drawRect(Color(0xFFCFD6E3), size = Size(size.width * fraction, size.height))
                 }
             }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    np.title.ifBlank { "Nada sonando" }, color = JoyColors.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    if (np.title.isBlank()) "Toca para abrir Spotify" else (np.artist.ifBlank { appName }),
-                    color = JoyColors.TextDim, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
-                )
-            }
-            MediaButton(Icons.Rounded.SkipPrevious, "Anterior", 40.dp) { media.previous() }
-            Box(
-                Modifier
-                    .size(46.dp)
-                    .clip(CircleShape)
-                    .background(JoyColors.Text)
-                    .clickable { if (np.title.isBlank()) Apps.launch(context, Apps.SPOTIFY) else media.playPause() },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    if (np.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    "Reproducir o pausar", tint = Color(0xFF202124), modifier = Modifier.size(28.dp)
-                )
-            }
-            MediaButton(Icons.Rounded.SkipNext, "Siguiente", 40.dp) { media.next() }
         }
-
-        if (np.title.isNotBlank() && np.durationMs > 0) {
-            var position by remember { mutableLongStateOf(0L) }
-            LaunchedEffect(np.title, np.isPlaying) {
-                position = media.currentPosition()
-                // Solo se mueve la barrita mientras suena (en pausa no gasta)
-                while (np.isPlaying) {
-                    delay(1000); position = media.currentPosition()
-                }
-            }
-            val progress = (position.toFloat() / np.durationMs).coerceIn(0f, 1f)
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(end = 4.dp)
-                    .height(3.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(JoyColors.Track)
-            ) {
-                Box(
-                    Modifier
-                        .fillMaxWidth(progress)
-                        .fillMaxHeight()
-                        .background(JoyColors.Text)
-                )
-            }
+        Spacer(Modifier.width(4.dp))
+        if (width >= 280.dp) MediaButton(Icons.Rounded.SkipPrevious, "Anterior", 40.dp) { media.previous() }
+        Box(
+            Modifier
+                .size(if (compact) 38.dp else 42.dp)
+                .clip(CircleShape)
+                .background(Color.White)
+                .clickable { media.playPause() },
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                if (np.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                if (np.isPlaying) "Pausar" else "Reproducir", tint = Color(0xFF05070A), modifier = Modifier.size(25.dp)
+            )
         }
+        MediaButton(Icons.Rounded.SkipNext, "Siguiente", 40.dp) { media.next() }
     }
 }
 
