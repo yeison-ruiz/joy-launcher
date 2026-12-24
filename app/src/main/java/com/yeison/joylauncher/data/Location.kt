@@ -33,6 +33,9 @@ class LocationHub(context: Context) {
     private var lastRaw: Location? = null
     private var lastAcceptAt = 0L
     private var outliers = 0
+    private val hist = ArrayDeque<Location>()
+    @Volatile private var lastGpsAt = 0L
+    private var lastFineAt = 0L
     private var lastRawDist = 0f
     private var departStreak = 0
     // Velocidad del chip GPS (NMEA). Solo se confía en ella si alguna vez marcó que ibas andando:
@@ -59,9 +62,15 @@ class LocationHub(context: Context) {
 
     // internal: las pruebas unitarias le meten lecturas de GPS simuladas
     internal val listener = object : LocationListener {
-        private val hist = ArrayDeque<Location>()
         override fun onLocationChanged(loc: Location) {
             val now = android.os.SystemClock.elapsedRealtime()
+            // Preferimos el GPS puro: las otras fuentes solo si el GPS lleva 10 s sin MANDAR nada.
+            // (Antes se miraba hace cuánto se movió la flecha: parqueado no se mueve, y a los 10 s
+            //  dejaba entrar la ubicación por WiFi, que la hacía brincar.)
+            if (loc.provider == LocationManager.GPS_PROVIDER) lastGpsAt = now
+            else if (lastGpsAt > 0L && now - lastGpsAt < 10_000) return
+            if (loc.provider != LocationManager.NETWORK_PROVIDER) lastFineAt = now
+            else if (lastFineAt > 0L && now - lastFineAt < 10_000) return
             val raw = lastRaw
             lastRaw = loc
             // Velocidad: la del GPS, o calculada nosotros si la pantalla no la reporta
@@ -98,13 +107,11 @@ class LocationHub(context: Context) {
                 if (preciseDenied) " · ⚠ ubicación APROXIMADA" else ""
 
             val current = _location.value
-            // Preferimos el GPS puro: la ubicación "combinada" y la de red solo si el GPS lleva 10 s callado.
-            // (Mezclar las tres fuentes era lo que hacía saltar la flecha de un lado a otro.)
-            if (current != null && loc.provider != LocationManager.GPS_PROVIDER &&
-                current.provider == LocationManager.GPS_PROVIDER && ageSec(current) < 10
-            ) return
-            if (loc.provider == LocationManager.NETWORK_PROVIDER && current != null &&
-                current.provider != LocationManager.NETWORK_PROVIDER && ageSec(current) < 10
+            // Sin GPS por un rato (túnel, al volver de los ajustes) puede llegar una ubicación por WiFi con mucho
+            // error: no reemplaza la última buena, salvo que lleve más de un minuto sin GPS y estés claramente lejos.
+            if (current != null && loc.provider != LocationManager.GPS_PROVIDER && accNow > 50f &&
+                (!current.hasAccuracy() || current.accuracy < accNow) &&
+                (now - lastGpsAt < 60_000 || current.distanceTo(loc) < accNow * 2f + 50f)
             ) return
 
             // Llegan datos de 2 fuentes (GPS y combinado): no más de una posición cada ~0,8 s
@@ -202,6 +209,16 @@ class LocationHub(context: Context) {
         running = false
         runCatching { lm.removeUpdates(listener) }
         runCatching { lm.removeNmeaListener(nmeaListener) }
+    }
+
+    /**
+     * Al volver a la app (por ejemplo, de dar un permiso en los ajustes de Android): se vuelve a pedir el GPS.
+     * Mientras estás afuera Android puede soltarlo sin avisar. La última posición se conserva.
+     */
+    fun onAppResumed() {
+        stop()
+        hist.clear(); outliers = 0; departStreak = 0; lastRawDist = 0f; anchorOn = false; chipStuck = 0
+        start()
     }
 
     /** Vuelve a arrancar (por ejemplo después de dar el permiso). */

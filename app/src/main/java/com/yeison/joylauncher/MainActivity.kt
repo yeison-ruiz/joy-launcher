@@ -68,7 +68,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         hideBars()
         media.start()
-        if (hasLocationPermission()) location.start()
+        if (hasLocationPermission()) location.onAppResumed()
     }
 
     override fun onPause() {

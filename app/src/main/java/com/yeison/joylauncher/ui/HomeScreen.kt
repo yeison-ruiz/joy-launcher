@@ -206,7 +206,11 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val obs = LifecycleEventObserver { _, e ->
-            if (e == Lifecycle.Event.ON_RESUME) { media.checkAccess(); appResumed = true; permsTick++ }
+            if (e == Lifecycle.Event.ON_RESUME) {
+                media.checkAccess(); appResumed = true; permsTick++
+                hasLocation = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+                    ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+            }
             if (e == Lifecycle.Event.ON_PAUSE) appResumed = false
         }
         lifecycleOwner.lifecycle.addObserver(obs)
