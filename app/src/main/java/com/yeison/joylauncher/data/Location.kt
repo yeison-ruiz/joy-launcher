@@ -35,6 +35,21 @@ class LocationHub(context: Context) {
     private var outliers = 0
     private var lastRawDist = 0f
     private var departStreak = 0
+    // Velocidad del chip GPS (NMEA). Solo se confía en ella si alguna vez marcó que ibas andando:
+    // hay chips que la mandan siempre en 0 y ahí seguimos con la calculada.
+    @Volatile private var chipSpeed = -1f
+    @Volatile private var chipAt = 0L
+    @Volatile var chipTrusted = false
+        private set
+
+    /** Una frase NMEA del chip GPS (también la usan las pruebas). */
+    internal fun onNmea(sentence: String, nowElapsed: Long = android.os.SystemClock.elapsedRealtime()) {
+        val v = Nmea.speedMs(sentence) ?: return
+        chipSpeed = v; chipAt = nowElapsed
+        if (v > 2f) chipTrusted = true
+    }
+    private fun chipFresh(now: Long) = chipTrusted && chipSpeed >= 0f && now - chipAt < 2500
+    private val nmeaListener = android.location.OnNmeaMessageListener { msg, _ -> onNmea(msg) }
     private var anchorOn = false
     private var anchorLat = 0.0
     private var anchorLng = 0.0
@@ -68,10 +83,14 @@ class LocationHub(context: Context) {
                 } else 0f
             }
             val reported = if (loc.hasSpeed()) loc.speed else 0f
-            val speedMs = maxOf(reported, computed).let { if (it > 55f) 0f else it }
+            // Con la velocidad del chip (la de verdad) no hace falta adivinar: manda ella
+            val chip = chipFresh(now)
+            val speedMs = (if (chip) chipSpeed else maxOf(reported, computed)).let { if (it > 55f) 0f else it }
             hist.addLast(Location(loc)); while (hist.size > 12) hist.removeFirst()   // más de 200 km/h en el carro: dato malo, se ignora
             _status.value = "Proveedor: ${loc.provider} · precisión: ${if (loc.hasAccuracy()) loc.accuracy.toInt().toString() + " m" else "?"} · " +
-                "velocidad: ${(speedMs * 3.6f).toInt()} km/h" + if (preciseDenied) " · ⚠ ubicación APROXIMADA" else ""
+                "velocidad: ${(speedMs * 3.6f).toInt()} km/h" +
+                (if (chip) " (del chip GPS ✔)" else if (chipSpeed >= 0f) " (el chip la manda en 0)" else " (calculada)") +
+                if (preciseDenied) " · ⚠ ubicación APROXIMADA" else ""
 
             val current = _location.value
             // Preferimos el GPS puro: la ubicación "combinada" y la de red solo si el GPS lleva 10 s callado.
@@ -86,7 +105,8 @@ class LocationHub(context: Context) {
             // Llegan datos de 2 fuentes (GPS y combinado): no más de una posición cada ~0,8 s
             if (current != null && now - lastAcceptAt < 800 && loc.provider != current.provider) return
             val prev = current
-            val moving = speedMs >= 1.4f   // más de ~5 km/h
+            // Con el chip se nota hasta el trancón (~3 km/h); calculada, desde ~5 km/h
+            val moving = speedMs >= if (chip) 0.8f else 1.4f
             // Punto mucho menos preciso que el que ya tenemos (p. ej. de la red con 100 m de error): no mueve el carro
             if (prev != null && !moving && prev.hasAccuracy() && accNow > maxOf(30f, prev.accuracy * 2f) && ageSec(prev) < 60) return
             if (prev != null && !moving) {
@@ -165,6 +185,7 @@ class LocationHub(context: Context) {
         if (fine && android.os.Build.VERSION.SDK_INT >= 31 && lm.allProviders.contains(LocationManager.FUSED_PROVIDER)) {
             any = any or runCatching { lm.requestLocationUpdates(LocationManager.FUSED_PROVIDER, 1000L, 0f, listener, Looper.getMainLooper()) }.isSuccess
         }
+        if (fine) runCatching { lm.addNmeaListener(nmeaListener, android.os.Handler(Looper.getMainLooper())) }
         if (lm.allProviders.contains(LocationManager.NETWORK_PROVIDER)) {
             any = any or runCatching { lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 3000L, 0f, listener, Looper.getMainLooper()) }.isSuccess
         }
@@ -175,6 +196,7 @@ class LocationHub(context: Context) {
     fun stop() {
         running = false
         runCatching { lm.removeUpdates(listener) }
+        runCatching { lm.removeNmeaListener(nmeaListener) }
     }
 
     /** Vuelve a arrancar (por ejemplo después de dar el permiso). */
