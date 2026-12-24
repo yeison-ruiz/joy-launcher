@@ -50,13 +50,18 @@ class LocationHub(context: Context) {
             // Velocidad calculada con el recorrido de los últimos 2–8 s del mismo GPS.
             // (La pantalla del carro casi nunca reporta velocidad, o la reporta siempre en 0: por eso
             //  la app creía que estabas quieto y la flecha se quedaba atrás.)
+            // Solo cuenta si el recorrido de los últimos ~3–4 s va DERECHO hacia un lado: el "baile" del
+            // GPS quieto va y viene (camino largo, avance corto) y antes se confundía con ir a 5 km/h.
             val computed = run {
-                val old = hist.firstOrNull { it.provider == loc.provider &&
-                    (loc.elapsedRealtimeNanos - it.elapsedRealtimeNanos) / 1e9f in 2f..8f }
+                val age = { x: Location -> (loc.elapsedRealtimeNanos - x.elapsedRealtimeNanos) / 1e9f }
+                val win = hist.filter { it.provider == loc.provider && age(it) in 0.5f..4.5f }
+                val old = win.firstOrNull { age(it) >= 2.5f }
                 if (old != null && accNow <= 60f) {
-                    val dt = (loc.elapsedRealtimeNanos - old.elapsedRealtimeNanos) / 1e9f
-                    val d = old.distanceTo(loc)
-                    if (d > maxOf(accNow * 0.7f, 6f)) d / dt else 0f
+                    val seq = win.dropWhile { it !== old } + loc
+                    var path = 0f
+                    for (i in 1 until seq.size) path += seq[i - 1].distanceTo(seq[i])
+                    val net = old.distanceTo(loc)
+                    if (net > maxOf(accNow * 1.5f, 8f) && path > 0f && net / path > 0.75f) net / age(old) else 0f
                 } else 0f
             }
             val reported = if (loc.hasSpeed()) loc.speed else 0f
@@ -85,16 +90,15 @@ class LocationHub(context: Context) {
                 // Anti-temblor estando quieto, pero con tope: nunca ignora más de 25 m
                 val acc = if (loc.hasAccuracy()) loc.accuracy else 15f
                 // Quieto: el GPS "baila" 5–20 m solo. Se ignora ese baile (margen firme)...
-                val jitter = acc.coerceIn(12f, 30f)
+                val jitter = (acc * 3f).coerceIn(15f, 35f)
                 val d = prev.distanceTo(loc)
                 // ...pero si cada lectura se aleja MÁS que la anterior (2 seguidas), es que arrancaste:
                 // la flecha se mueve de una, sin esperar a que se pase el margen
-                val departing = d > 5f && d > lastRawDist + 1.5f
+                val departing = d > 8f && d > lastRawDist + 2f
                 departStreak = if (departing) departStreak + 1 else 0
                 lastRawDist = d
-                val started = departStreak >= 2
-                val stale = now - lastAcceptAt > 10_000 && d > 8f
-                if (d < jitter && !stale && !started) {
+                val started = departStreak >= 3
+                if (d < jitter && !started) {
                     _speedKmh.value = 0
                     return
                 }
