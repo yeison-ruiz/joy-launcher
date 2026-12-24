@@ -30,6 +30,9 @@ object RoadMatcher {
     private var rawLng = 0.0
     private var badCount = 0
 
+    /** Cuántas calles hay en memoria. */
+    val roadCount: Int @Synchronized get() = cache.size
+
     @Volatile var status: String = "Flecha: esperando GPS"
 
     /** Agrega calles del mapa a la memoria (se olvidan las lejanas). */

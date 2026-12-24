@@ -19,6 +19,8 @@ jobs:
           gradle-version: "8.11.1"
       - name: Pruebas unitarias
         run: gradle testDebugUnitTest --no-daemon
+      - name: Compila la app
+        run: gradle compileReleaseKotlin --no-daemon
       - name: Resultado
         if: always()
         run: |

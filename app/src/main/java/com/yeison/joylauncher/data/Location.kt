@@ -39,6 +39,7 @@ class LocationHub(context: Context) {
     // hay chips que la mandan siempre en 0 y ahí seguimos con la calculada.
     @Volatile private var chipSpeed = -1f
     @Volatile private var chipAt = 0L
+    private var chipStuck = 0
     @Volatile var chipTrusted = false
         private set
 
@@ -84,6 +85,10 @@ class LocationHub(context: Context) {
             }
             val reported = if (loc.hasSpeed()) loc.speed else 0f
             // Con la velocidad del chip (la de verdad) no hace falta adivinar: manda ella
+            // Seguro: si el chip se queda pegado en 0 pero el carro claramente avanza, se deja de creerle
+            // (6 lecturas: más que lo que tarda en bajar la calculada al frenar en un semáforo)
+            if (chipFresh(now) && chipSpeed < 0.8f && computed > 3f) chipStuck++ else chipStuck = 0
+            if (chipStuck >= 6) { chipTrusted = false; chipStuck = 0 }
             val chip = chipFresh(now)
             val speedMs = (if (chip) chipSpeed else maxOf(reported, computed)).let { if (it > 55f) 0f else it }
             hist.addLast(Location(loc)); while (hist.size > 12) hist.removeFirst()   // más de 200 km/h en el carro: dato malo, se ignora

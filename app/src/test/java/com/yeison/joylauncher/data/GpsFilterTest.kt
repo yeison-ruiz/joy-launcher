@@ -197,4 +197,20 @@ class GpsFilterTest {
         val lag = Sim.dist(p!!, Sim.ll(pos, 0.0))
         assertTrue("Sin chip, en trancón la flecha quedó ${lag.toInt()} m atrás (máximo 25)", lag < 25.0)
     }
+
+    @Test fun chipSeQuedaPegadoEnCero_laFlechaSigueAlCarro() {
+        warmChip()
+        var pos = -50.0; var p: LatLng? = null
+        for (t in 1..40) { pos += 10.0; p = feed(pos, 0.0, chip = 0f) }
+        val lag = Sim.dist(p!!, Sim.ll(pos, 0.0))
+        assertTrue("Chip pegado en 0: la flecha quedó ${lag.toInt()} m atrás (máximo 20)", lag < 20.0)
+    }
+
+    @Test fun alFrenar_seSigueConfiandoEnElChip() {
+        warmChip()
+        var pos = -50.0
+        for (t in 1..20) { pos += 12.0; feed(pos, 0.0, chip = 12f) }
+        repeat(30) { feed(pos, 0.0, chip = 0f) }
+        assertTrue("Una frenada normal hizo desconfiar del chip", hub.chipTrusted)
+    }
 }

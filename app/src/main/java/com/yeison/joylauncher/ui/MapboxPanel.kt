@@ -531,10 +531,33 @@ fun MapboxPanel(
 
     val lastCar = remember { mutableStateOf<Point?>(null) }
     val routeLock = remember { com.yeison.joylauncher.data.RouteLock() }
-    val lastQuery = remember { mutableStateOf<Triple<Long, Double, Double>?>(null) }
-    val bgScope = androidx.compose.runtime.rememberCoroutineScope()
+    // Calles del mapa a la memoria. Va en su propio ciclo: antes solo se pedían al llegar una ubicación nueva
+    // (parqueado no llegan) y se botaba la respuesta si tardaba más de 0,8 s (la pantalla del carro es lenta).
+    val roadsReady = remember { mutableStateOf(RoadMatcher.roadCount > 0) }
+    val curLoc = androidx.compose.runtime.rememberUpdatedState(location)
+    val curProgress = androidx.compose.runtime.rememberUpdatedState(progress)
+    LaunchedEffect(mapView, styleReady) {
+        val mv = mapView ?: return@LaunchedEffect
+        if (!styleReady) return@LaunchedEffect
+        val policy = com.yeison.joylauncher.data.RoadQueryPolicy()
+        while (true) {
+            val l = curLoc.value
+            val pr = curProgress.value
+            val now = android.os.SystemClock.elapsedRealtime()
+            val needed = pr == null || pr.offRouteMeters > 25   // pegado a la ruta no hacen falta
+            if (l != null && needed && policy.shouldQuery(now, l.latitude, l.longitude, RoadMatcher.roadCount)) {
+                policy.queried(now, l.latitude, l.longitude)
+                val lines = withTimeoutOrNull(6000) { mapRoadsAround(mv, l.latitude, l.longitude) }
+                if (!lines.isNullOrEmpty()) {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { RoadMatcher.addLines(lines, l.latitude, l.longitude) }
+                    roadsReady.value = true
+                }
+            }
+            kotlinx.coroutines.delay(500)
+        }
+    }
     // Posición del carro y cámara que lo sigue (carro siempre abajo, viendo el camino)
-    LaunchedEffect(mapView, location, progress?.snapped, carSnap, follow, is3D) {
+    LaunchedEffect(mapView, location, progress?.snapped, carSnap, follow, is3D, roadsReady.value) {
         val mv = mapView ?: return@LaunchedEffect
         val l = location ?: return@LaunchedEffect
         val moving = l.hasSpeed() && l.speed > 1.5f
@@ -546,20 +569,6 @@ fun MapboxPanel(
             RoadMatcher.reset()
             Point.fromLngLat(progress.snapped.longitude, progress.snapped.latitude)
         } else {
-            // Sin ruta: calles del mapa a la memoria y se escoge la más lógica
-            val nowMs = System.currentTimeMillis()
-            val q = lastQuery.value
-            val far = q == null || run { val d = FloatArray(1); android.location.Location.distanceBetween(q.second, q.third, l.latitude, l.longitude, d); d[0] > 40f }
-            if (styleReady && (far || nowMs - (q?.first ?: 0L) > 3000)) {
-                lastQuery.value = Triple(nowMs, l.latitude, l.longitude)
-                // Las calles se piden aparte: aunque llegue otra ubicación, la flecha no espera por esto
-                val qLat = l.latitude; val qLng = l.longitude
-                bgScope.launch {
-                    withTimeoutOrNull(800) { mapRoadsAround(mv, qLat, qLng) }?.let { lines ->
-                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { RoadMatcher.addLines(lines, qLat, qLng) }
-                    }
-                }
-            }
             // Cálculo rápido con las calles que ya están en memoria (siempre termina: la flecha siempre se mueve)
             val m = RoadMatcher.match(l.latitude, l.longitude, if (l.hasAccuracy()) l.accuracy else 20f,
                 if (l.hasSpeed()) l.speed else 0f, if (moving && l.hasBearing()) l.bearing else null, System.currentTimeMillis())
