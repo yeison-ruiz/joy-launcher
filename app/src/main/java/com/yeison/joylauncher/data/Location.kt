@@ -33,6 +33,8 @@ class LocationHub(context: Context) {
     private var lastRaw: Location? = null
     private var lastAcceptAt = 0L
     private var outliers = 0
+    private var lastRawDist = 0f
+    private var departStreak = 0
 
     private fun ageSec(l: Location) = (android.os.SystemClock.elapsedRealtimeNanos() - l.elapsedRealtimeNanos) / 1_000_000_000L
 
@@ -81,10 +83,17 @@ class LocationHub(context: Context) {
             if (prev != null && !moving) {
                 // Anti-temblor estando quieto, pero con tope: nunca ignora más de 25 m
                 val acc = if (loc.hasAccuracy()) loc.accuracy else 15f
-                val jitter = (acc * 0.8f).coerceIn(5f, 15f)
+                // Quieto: el GPS "baila" 5–20 m solo. Se ignora ese baile (margen firme)...
+                val jitter = acc.coerceIn(12f, 30f)
                 val d = prev.distanceTo(loc)
-                val stale = now - lastAcceptAt > 1500 && d > 4f
-                if (d < jitter && !stale) {
+                // ...pero si cada lectura se aleja MÁS que la anterior (2 seguidas), es que arrancaste:
+                // la flecha se mueve de una, sin esperar a que se pase el margen
+                val departing = d > 5f && d > lastRawDist + 1.5f
+                departStreak = if (departing) departStreak + 1 else 0
+                lastRawDist = d
+                val started = departStreak >= 2
+                val stale = now - lastAcceptAt > 10_000 && d > 8f
+                if (d < jitter && !stale && !started) {
                     _speedKmh.value = 0
                     return
                 }
@@ -108,6 +117,7 @@ class LocationHub(context: Context) {
             if (!moving && prev != null && prev.hasBearing()) loc.bearing = prev.bearing
             else if (moving && !loc.hasBearing() && prev != null && prev.distanceTo(loc) > 3f) loc.bearing = prev.bearingTo(loc)
             lastAcceptAt = now
+            lastRawDist = 0f; departStreak = 0
             loc.speed = if (moving) speedMs else 0f
             _location.value = loc
             _speedKmh.value = if (moving) (speedMs * 3.6f).toInt() else 0
