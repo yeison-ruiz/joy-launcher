@@ -38,7 +38,8 @@ class LocationHub(context: Context) {
 
     private fun ageSec(l: Location) = (android.os.SystemClock.elapsedRealtimeNanos() - l.elapsedRealtimeNanos) / 1_000_000_000L
 
-    private val listener = object : LocationListener {
+    // internal: las pruebas unitarias le meten lecturas de GPS simuladas
+    internal val listener = object : LocationListener {
         private val hist = ArrayDeque<Location>()
         override fun onLocationChanged(loc: Location) {
             val now = android.os.SystemClock.elapsedRealtime()

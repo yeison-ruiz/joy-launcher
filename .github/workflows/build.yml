@@ -39,6 +39,9 @@ jobs:
           mv vosk-model-small-es-0.42 app/src/main/assets/model-es
           echo "es-0.42" > app/src/main/assets/model-es/uuid
 
+      - name: Pruebas unitarias (si fallan, no se publica)
+        run: gradle testDebugUnitTest --no-daemon
+
       - name: Compilar
         env:
           MAPS_API_KEY: ${{ secrets.MAPS_API_KEY }}

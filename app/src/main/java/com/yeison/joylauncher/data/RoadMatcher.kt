@@ -130,6 +130,9 @@ object RoadMatcher {
 
     fun reset() { hasSnap = false; badCount = 0 }
 
+    /** Solo para pruebas: olvida todas las calles. */
+    @Synchronized internal fun clearAll() { cache.clear(); reset() }
+
     private class Near(val lat: Double, val lng: Double, val dist: Double, val heading: Double)
 
     private fun nearest(pts: List<DoubleArray>, lat: Double, lng: Double): Near? {
