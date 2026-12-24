@@ -35,6 +35,9 @@ class LocationHub(context: Context) {
     private var outliers = 0
     private var lastRawDist = 0f
     private var departStreak = 0
+    private var anchorOn = false
+    private var anchorLat = 0.0
+    private var anchorLng = 0.0
 
     private fun ageSec(l: Location) = (android.os.SystemClock.elapsedRealtimeNanos() - l.elapsedRealtimeNanos) / 1_000_000_000L
 
@@ -61,7 +64,7 @@ class LocationHub(context: Context) {
                     var path = 0f
                     for (i in 1 until seq.size) path += seq[i - 1].distanceTo(seq[i])
                     val net = old.distanceTo(loc)
-                    if (net > maxOf(accNow * 1.5f, 8f) && path > 0f && net / path > 0.75f) net / age(old) else 0f
+                    if (net > maxOf(accNow * 2f, 12f) && path > 0f && net / path > 0.75f) net / age(old) else 0f
                 } else 0f
             }
             val reported = if (loc.hasSpeed()) loc.speed else 0f
@@ -91,7 +94,13 @@ class LocationHub(context: Context) {
                 val acc = if (loc.hasAccuracy()) loc.accuracy else 15f
                 // Quieto: el GPS "baila" 5–20 m solo. Se ignora ese baile (margen firme)...
                 val jitter = (acc * 3f).coerceIn(15f, 35f)
-                val d = prev.distanceTo(loc)
+                // Se compara con el PROMEDIO de las lecturas estando quieto (no con una sola, que también baila)
+                if (!anchorOn) { anchorLat = prev.latitude; anchorLng = prev.longitude; anchorOn = true }
+                anchorLat += (loc.latitude - anchorLat) * 0.1
+                anchorLng += (loc.longitude - anchorLng) * 0.1
+                val out = FloatArray(1)
+                Location.distanceBetween(anchorLat, anchorLng, loc.latitude, loc.longitude, out)
+                val d = out[0]
                 // ...pero si cada lectura se aleja MÁS que la anterior (2 seguidas), es que arrancaste:
                 // la flecha se mueve de una, sin esperar a que se pase el margen
                 val departing = d > 8f && d > lastRawDist + 2f
@@ -122,7 +131,7 @@ class LocationHub(context: Context) {
             if (!moving && prev != null && prev.hasBearing()) loc.bearing = prev.bearing
             else if (moving && !loc.hasBearing() && prev != null && prev.distanceTo(loc) > 3f) loc.bearing = prev.bearingTo(loc)
             lastAcceptAt = now
-            lastRawDist = 0f; departStreak = 0
+            lastRawDist = 0f; departStreak = 0; anchorOn = false
             loc.speed = if (moving) speedMs else 0f
             _location.value = loc
             _speedKmh.value = if (moving) (speedMs * 3.6f).toInt() else 0
