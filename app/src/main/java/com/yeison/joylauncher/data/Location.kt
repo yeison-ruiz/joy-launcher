@@ -10,8 +10,11 @@ import android.os.Looper
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
-/** GPS directo del sistema (no depende de Google Play Services). */
-class LocationHub(context: Context) {
+/**
+ * Ubicación del carro. Principal: el servicio de Google (como Google Maps). Respaldo: el GPS directo de Android,
+ * si no hay servicio de Google o si se queda callado.
+ */
+class LocationHub(context: Context, private val google: LocationSource = PlayLocation(context.applicationContext)) {
     private val appContext = context.applicationContext
     private val lm = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
 
@@ -150,6 +153,8 @@ class LocationHub(context: Context) {
             if (!running) return
             val now = android.os.SystemClock.elapsedRealtime()
             val noFix = noFixMs(now)
+            // Google callado: entra también el GPS directo
+            if (!directOn && noFix > 10_000) startDirect(!preciseDenied)
             when (GpsHealth.action(health(now), noFix, now - actedAt)) {
                 GpsHealth.Action.RESTART -> {
                     actedAt = now; restarts++
@@ -180,6 +185,29 @@ class LocationHub(context: Context) {
     internal val listener = object : LocationListener {
         override fun onLocationChanged(loc: Location) {
             val now = android.os.SystemClock.elapsedRealtime()
+            // Mientras Google esté mandando, el directo no se mezcla (dos fuentes intercaladas hacen temblar la flecha)
+            if (googleFineAt > 0L && now - googleFineAt < 4000) return
+            received(loc, now)
+        }
+        @Deprecated("Deprecated in Java")
+        override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
+        override fun onProviderEnabled(provider: String) {}
+        override fun onProviderDisabled(provider: String) {}
+    }
+
+    private var googleFineAt = 0L
+    private var directOn = false
+
+    /** Ubicación del servicio de Google. Precisa = vale como GPS; imprecisa (WiFi o antenas) = como red. */
+    private fun onGoogle(loc: Location) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        val fine = loc.hasAccuracy() && loc.accuracy <= 35f
+        val l = Location(loc).apply { provider = if (fine) LocationManager.GPS_PROVIDER else LocationManager.NETWORK_PROVIDER }
+        if (fine) googleFineAt = now
+        received(l, now)
+    }
+
+    private fun received(loc: Location, now: Long) {
             if (loc.provider == LocationManager.GPS_PROVIDER) {
                 if (cbAt == 0L || metersBetween(cbLat, cbLng, loc.latitude, loc.longitude) > 1f) {
                     cbMovedAt = now; usingChip = false
@@ -190,11 +218,6 @@ class LocationHub(context: Context) {
                 if (usingChip) return   // Android repite la misma: manda la del chip
             }
             process(loc, now)
-        }
-        @Deprecated("Deprecated in Java")
-        override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
-        override fun onProviderEnabled(provider: String) {}
-        override fun onProviderDisabled(provider: String) {}
     }
 
     private fun process(loc: Location, now: Long) {
@@ -237,7 +260,7 @@ class LocationHub(context: Context) {
             val chip = chipFresh(now)
             val speedMs = (if (chip) chipSpeed else maxOf(reported, computed)).let { if (it > 55f) 0f else it }
             hist.addLast(Location(loc)); while (hist.size > 12) hist.removeFirst()   // más de 200 km/h en el carro: dato malo, se ignora
-            summary = "Proveedor: ${loc.provider} · precisión: ${if (loc.hasAccuracy()) loc.accuracy.toInt().toString() + " m" else "?"} · " +
+            summary = "Fuente: ${if (googleFineAt > 0L && now - googleFineAt < 4000) "Google" else if (loc.provider == LocationManager.GPS_PROVIDER) "GPS directo" else "red"} · precisión: ${if (loc.hasAccuracy()) loc.accuracy.toInt().toString() + " m" else "?"} · " +
                 "velocidad: ${(speedMs * 3.6f).toInt()} km/h" +
                 (if (chip) " (del chip GPS ✔)" else if (chipSpeed >= 0f) " (el chip la manda en 0)" else " (calculada)") +
                 if (preciseDenied) " · ⚠ ubicación APROXIMADA" else ""
@@ -323,6 +346,19 @@ class LocationHub(context: Context) {
             ).maxByOrNull { it.elapsedRealtimeNanos }
             if (last != null && _location.value == null) _location.value = last
         }
+        if (fine) runCatching { lm.addNmeaListener(nmeaListener, android.os.Handler(Looper.getMainLooper())) }
+        if (fine) runCatching { lm.registerGnssStatusCallback(gnss, android.os.Handler(Looper.getMainLooper())) }
+        googleFineAt = 0L
+        val withGoogle = fine && google.start(::onGoogle) { if (running) startDirect(true) }
+        if (!withGoogle) startDirect(fine)
+        if (running && !fine) _status.value = "⚠ La ubicación está en APROXIMADA: cámbiala a PRECISA"
+    }
+
+    /** GPS directo de Android (respaldo). */
+    @SuppressLint("MissingPermission")
+    private fun startDirect(fine: Boolean) {
+        if (directOn) return
+        directOn = true
         // Cada proveedor por separado: si uno falla, los otros siguen funcionando
         var any = false
         if (fine && lm.allProviders.contains(LocationManager.GPS_PROVIDER)) {
@@ -331,18 +367,17 @@ class LocationHub(context: Context) {
         if (fine && android.os.Build.VERSION.SDK_INT >= 31 && lm.allProviders.contains(LocationManager.FUSED_PROVIDER)) {
             any = any or runCatching { lm.requestLocationUpdates(LocationManager.FUSED_PROVIDER, 1000L, 0f, listener, Looper.getMainLooper()) }.isSuccess
         }
-        if (fine) runCatching { lm.addNmeaListener(nmeaListener, android.os.Handler(Looper.getMainLooper())) }
-        if (fine) runCatching { lm.registerGnssStatusCallback(gnss, android.os.Handler(Looper.getMainLooper())) }
         if (lm.allProviders.contains(LocationManager.NETWORK_PROVIDER)) {
             any = any or runCatching { lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 3000L, 0f, listener, Looper.getMainLooper()) }.isSuccess
         }
-        if (!any) { running = false; _status.value = "No hay permiso de ubicación" }
-        else if (!fine) _status.value = "⚠ La ubicación está en APROXIMADA: cámbiala a PRECISA"
+        if (!any) { running = false; directOn = false; _status.value = "No hay permiso de ubicación" }
     }
 
     fun stop() {
         running = false
         ticker.removeCallbacks(tick)
+        directOn = false
+        google.stop()
         runCatching { lm.removeUpdates(listener) }
         runCatching { lm.removeNmeaListener(nmeaListener) }
         runCatching { lm.unregisterGnssStatusCallback(gnss) }
