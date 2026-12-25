@@ -109,7 +109,7 @@ object RoadMatcher {
             if (hasSnap) {
                 val jump = meters(b[0], b[1], snapLat, snapLng)
                 val allowed = speed * dt * 2.0 + 20.0
-                if (jump > allowed && badCount < (if (moving) 3 else 1)) { badCount++; return keepGoing(pred, now, "Flecha: ignoré un brinco del GPS") }
+                if (jump > allowed && badCount < 3) { badCount++; return keepGoing(pred, now, "Flecha: ignoré un brinco del GPS") }
             }
             badCount = 0
             snapLat = b[0]; snapLng = b[1]; snapHeading = bestHeading; snapAt = now; hasSnap = true
