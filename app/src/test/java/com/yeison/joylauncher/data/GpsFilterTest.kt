@@ -33,7 +33,7 @@ class GpsFilterTest {
     private fun feed(n: Double, e: Double, acc: Float = 5f, speed: Float? = null, chip: Float? = null): LatLng? {
         ShadowSystemClock.advanceBy(Duration.ofMillis(1000))
         // Velocidad del chip GPS, como llega en los datos crudos (en nudos)
-        if (chip != null) hub.onNmea("\$GPRMC,000000,A,0432.03,N,07540.86,W,%.3f,,231226,,,A".format(java.util.Locale.US, chip / 0.514444f))
+        if (chip != null) hub.onNmea(Sim.rmc(n, e, chip))
         val ll = Sim.ll(n, e)
         val loc = Location(LocationManager.GPS_PROVIDER).apply {
             latitude = ll.latitude; longitude = ll.longitude; accuracy = acc

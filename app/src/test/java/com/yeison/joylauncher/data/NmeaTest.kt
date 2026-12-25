@@ -24,4 +24,13 @@ class NmeaTest {
         assertNull(Nmea.speedMs("basura"))
         assertNull(Nmea.speedMs(""))
     }
+
+    @Test fun rmc_posicion() {
+        val p = Nmea.position(Sim.rmc(120.0, -80.0, 5f))!!
+        val w = Sim.ll(120.0, -80.0)
+        assertEquals(w.latitude, p.first, 1e-6); assertEquals(w.longitude, p.second, 1e-6)
+        assertNull(Nmea.position("\$GPRMC,123519,V,,,,,,,230394,,,N*53"))
+        assertNull(Nmea.position("\$GPVTG,054.7,T,034.4,M,005.5,N,036.0,K,A*48"))
+        assertNull(Nmea.position(""))
+    }
 }

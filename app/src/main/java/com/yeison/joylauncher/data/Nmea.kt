@@ -27,4 +27,22 @@ object Nmea {
             else -> null
         }?.takeIf { it in 0f..70f }
     }
+
+    /** Latitud y longitud de una frase $..RMC válida; null si no trae posición. */
+    fun position(sentence: String): Pair<Double, Double>? {
+        val f = sentence.trim().substringBefore('*').split(',')
+        if (!f[0].startsWith("$") || !f[0].endsWith("RMC") || f.getOrNull(2) != "A") return null
+        val lat = degrees(f.getOrNull(3), f.getOrNull(4) == "S") ?: return null
+        val lng = degrees(f.getOrNull(5), f.getOrNull(6) == "W") ?: return null
+        if (lat !in -90.0..90.0 || lng !in -180.0..180.0 || (lat == 0.0 && lng == 0.0)) return null
+        return lat to lng
+    }
+
+    /** "0432.0340" (grados y minutos) → 4.5339 */
+    private fun degrees(v: String?, negative: Boolean): Double? {
+        val n = v?.toDoubleOrNull() ?: return null
+        val deg = (n / 100).toInt()
+        val r = deg + (n - deg * 100) / 60.0
+        return if (negative) -r else r
+    }
 }

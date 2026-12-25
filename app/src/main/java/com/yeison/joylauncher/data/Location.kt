@@ -30,7 +30,6 @@ class LocationHub(context: Context) {
     @Volatile var preciseDenied = false
         private set
 
-    private var lastRaw: Location? = null
     private var lastAcceptAt = 0L
     private var outliers = 0
     private val hist = ArrayDeque<Location>()
@@ -48,10 +47,85 @@ class LocationHub(context: Context) {
 
     /** Una frase NMEA del chip GPS (también la usan las pruebas). */
     internal fun onNmea(sentence: String, nowElapsed: Long = android.os.SystemClock.elapsedRealtime()) {
+        nmeaRawAt = nowElapsed
         val v = Nmea.speedMs(sentence) ?: return
         chipSpeed = v; chipAt = nowElapsed
         if (v > 2f) chipTrusted = true
+        onNmeaPosition(sentence, v, nowElapsed)
     }
+
+    // ---- Respaldo: posición directa del chip ----
+    // Si Android deja de entregar ubicaciones, o entrega siempre la misma mientras el chip dice que avanzas,
+    // la flecha sigue con la posición que manda el chip.
+    private var cbAt = 0L            // última ubicación entregada por Android
+    private var cbMovedAt = 0L       // última vez que esa ubicación cambió
+    private var cbLat = 0.0
+    private var cbLng = 0.0
+    private var cbAcc = 8f
+    private var nmeaAt = 0L
+    private var startedAt = 0L
+    private var resubscribedAt = 0L
+
+    private fun callbackFrozen(now: Long, lat: Double, lng: Double): Boolean =
+        cbAt > 0L && now - cbMovedAt > 3000 && metersBetween(cbLat, cbLng, lat, lng) > 30f
+
+    private fun onNmeaPosition(sentence: String, speed: Float, now: Long) {
+        val (lat, lng) = Nmea.position(sentence) ?: return
+        nmeaAt = now
+        val silent = now - maxOf(cbAt, startedAt) > 2500
+        if (!silent && !callbackFrozen(now, lat, lng)) return
+        usingChip = true
+        process(Location(LocationManager.GPS_PROVIDER).apply {
+            latitude = lat; longitude = lng; accuracy = cbAcc.coerceIn(3f, 15f); this.speed = speed
+            time = System.currentTimeMillis(); elapsedRealtimeNanos = now * 1_000_000L
+        }, now)
+    }
+    @Volatile private var usingChip = false
+
+    private fun metersBetween(aLat: Double, aLng: Double, bLat: Double, bLng: Double): Float {
+        val out = FloatArray(1); Location.distanceBetween(aLat, aLng, bLat, bLng, out); return out[0]
+    }
+
+    // Hora de cada lectura. Algunas pantallas la mandan en 0 o repetida: ahí se usa la hora en que llegó.
+    private var lastStamp = 0L
+    private fun stamp(loc: Location, now: Long): Long {
+        val e = loc.elapsedRealtimeNanos / 1_000_000L
+        val t = if (e > lastStamp && now - e in -1000L..10_000L) e else maxOf(now, lastStamp)
+        lastStamp = t
+        return t
+    }
+
+    /** Lo que se movió el GPS en los últimos 30 s, sin filtros: dice de una si la pantalla está mandando datos vivos. */
+    private val trail = ArrayDeque<Triple<Long, Double, Double>>()
+    private var summary = ""
+    private fun publishStatus(now: Long) {
+        if (summary.isEmpty()) return
+        while (trail.isNotEmpty() && now - trail.first().first > 30_000) trail.removeFirst()
+        val far = trail.lastOrNull()?.let { b -> trail.maxOf { metersBetween(it.second, it.third, b.second, b.third) } } ?: 0f
+        val age = (now - lastGpsAt) / 1000
+        _status.value = (if (lastGpsAt > 0L && age >= 5) "⚠ El GPS no manda datos hace $age s\n" else "") + summary +
+            "\nÚltima lectura: hace ${if (lastGpsAt > 0L) "$age s" else "?"} · en 30 s se movió ${far.toInt()} m · chip: " +
+            (if (chipSpeed >= 0f && now - chipAt < 5000) "${(chipSpeed * 3.6f).toInt()} km/h" else "sin datos") +
+            (if (usingChip) " · posición directa del chip" else "")
+    }
+
+    private val ticker = android.os.Handler(Looper.getMainLooper())
+    private val tick = object : Runnable {
+        override fun run() {
+            if (!running) return
+            val now = android.os.SystemClock.elapsedRealtime()
+            // Vigilante: si no llega NADA por 20 s se vuelve a pedir el GPS (máximo una vez por minuto,
+            // para no cortarle la búsqueda de satélites). Si el chip habla, está vivo y no se toca.
+            if (now - maxOf(cbAt, nmeaRawAt, startedAt) > 20_000 && now - resubscribedAt > 60_000) {
+                resubscribedAt = now
+                stop(); start()
+                return
+            }
+            publishStatus(now)
+            ticker.postDelayed(this, 3000)
+        }
+    }
+    @Volatile private var nmeaRawAt = 0L
     private fun chipFresh(now: Long) = chipTrusted && chipSpeed >= 0f && now - chipAt < 2500
     private val nmeaListener = android.location.OnNmeaMessageListener { msg, _ -> onNmea(msg) }
     private var anchorOn = false
@@ -64,6 +138,24 @@ class LocationHub(context: Context) {
     internal val listener = object : LocationListener {
         override fun onLocationChanged(loc: Location) {
             val now = android.os.SystemClock.elapsedRealtime()
+            if (loc.provider == LocationManager.GPS_PROVIDER) {
+                if (cbAt == 0L || metersBetween(cbLat, cbLng, loc.latitude, loc.longitude) > 1f) {
+                    cbMovedAt = now; usingChip = false
+                    cbLat = loc.latitude; cbLng = loc.longitude
+                }
+                cbAt = now
+                if (loc.hasAccuracy()) cbAcc = loc.accuracy
+                if (usingChip) return   // Android repite la misma: manda la del chip
+            }
+            process(loc, now)
+        }
+        @Deprecated("Deprecated in Java")
+        override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
+        override fun onProviderEnabled(provider: String) {}
+        override fun onProviderDisabled(provider: String) {}
+    }
+
+    private fun process(loc: Location, now: Long) {
             // Preferimos el GPS puro: las otras fuentes solo si el GPS lleva 10 s sin MANDAR nada.
             // (Antes se miraba hace cuánto se movió la flecha: parqueado no se mueve, y a los 10 s
             //  dejaba entrar la ubicación por WiFi, que la hacía brincar.)
@@ -71,8 +163,9 @@ class LocationHub(context: Context) {
             else if (lastGpsAt > 0L && now - lastGpsAt < 10_000) return
             if (loc.provider != LocationManager.NETWORK_PROVIDER) lastFineAt = now
             else if (lastFineAt > 0L && now - lastFineAt < 10_000) return
-            val raw = lastRaw
-            lastRaw = loc
+            // Desde aquí la hora de la lectura es confiable
+            loc.elapsedRealtimeNanos = stamp(loc, now) * 1_000_000L
+            trail.addLast(Triple(now, loc.latitude, loc.longitude))
             // Velocidad: la del GPS, o calculada nosotros si la pantalla no la reporta
             val accNow = if (loc.hasAccuracy()) loc.accuracy else 50f
             // Velocidad calculada con el recorrido de los últimos 2–8 s del mismo GPS.
@@ -82,8 +175,9 @@ class LocationHub(context: Context) {
             // GPS quieto va y viene (camino largo, avance corto) y antes se confundía con ir a 5 km/h.
             val computed = run {
                 val age = { x: Location -> (loc.elapsedRealtimeNanos - x.elapsedRealtimeNanos) / 1e9f }
-                val win = hist.filter { it.provider == loc.provider && age(it) in 0.5f..4.5f }
-                val old = win.firstOrNull { age(it) >= 2.5f }
+                // Normal: una lectura por segundo. Si la pantalla manda una cada varios segundos, se usa la más reciente.
+                val win = hist.filter { it.provider == loc.provider && age(it) in 0.5f..12f }
+                val old = win.firstOrNull { age(it) in 2.5f..4.5f } ?: win.lastOrNull { age(it) >= 2.5f }
                 if (old != null && accNow <= 60f) {
                     val seq = win.dropWhile { it !== old } + loc
                     var path = 0f
@@ -101,10 +195,11 @@ class LocationHub(context: Context) {
             val chip = chipFresh(now)
             val speedMs = (if (chip) chipSpeed else maxOf(reported, computed)).let { if (it > 55f) 0f else it }
             hist.addLast(Location(loc)); while (hist.size > 12) hist.removeFirst()   // más de 200 km/h en el carro: dato malo, se ignora
-            _status.value = "Proveedor: ${loc.provider} · precisión: ${if (loc.hasAccuracy()) loc.accuracy.toInt().toString() + " m" else "?"} · " +
+            summary = "Proveedor: ${loc.provider} · precisión: ${if (loc.hasAccuracy()) loc.accuracy.toInt().toString() + " m" else "?"} · " +
                 "velocidad: ${(speedMs * 3.6f).toInt()} km/h" +
                 (if (chip) " (del chip GPS ✔)" else if (chipSpeed >= 0f) " (el chip la manda en 0)" else " (calculada)") +
                 if (preciseDenied) " · ⚠ ubicación APROXIMADA" else ""
+            publishStatus(now)
 
             val current = _location.value
             // Sin GPS por un rato (túnel, al volver de los ajustes) puede llegar una ubicación por WiFi con mucho
@@ -167,17 +262,14 @@ class LocationHub(context: Context) {
             loc.speed = if (moving) speedMs else 0f
             _location.value = loc
             _speedKmh.value = if (moving) (speedMs * 3.6f).toInt() else 0
-        }
-        @Deprecated("Deprecated in Java")
-        override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
-        override fun onProviderEnabled(provider: String) {}
-        override fun onProviderDisabled(provider: String) {}
     }
 
     @SuppressLint("MissingPermission")
     fun start() {
         if (running) return
         running = true
+        startedAt = android.os.SystemClock.elapsedRealtime()
+        ticker.removeCallbacks(tick); ticker.postDelayed(tick, 3000)
         val ctx = appContext
         val fine = androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.ACCESS_FINE_LOCATION) ==
             android.content.pm.PackageManager.PERMISSION_GRANTED
@@ -207,6 +299,7 @@ class LocationHub(context: Context) {
 
     fun stop() {
         running = false
+        ticker.removeCallbacks(tick)
         runCatching { lm.removeUpdates(listener) }
         runCatching { lm.removeNmeaListener(nmeaListener) }
     }
@@ -216,6 +309,8 @@ class LocationHub(context: Context) {
      * Mientras estás afuera Android puede soltarlo sin avisar. La última posición se conserva.
      */
     fun onAppResumed() {
+        // Si está llegando bien no se toca: reiniciarlo a cada rato lo demora
+        if (running && cbAt > 0L && android.os.SystemClock.elapsedRealtime() - cbAt < 3000) return
         stop()
         hist.clear(); outliers = 0; departStreak = 0; lastRawDist = 0f; anchorOn = false; chipStuck = 0
         start()
