@@ -106,4 +106,26 @@ class GpsMovingTest {
         for (t in 1..300) { pass(1000); val n = r.nextGaussian() * 2; chip(n, 0f); android(n); worst = maxOf(worst, lag(0.0)) }
         assertTrue("Parqueado se movió ${worst.toInt()} m", worst < 12)
     }
+
+    private fun tick(seconds: Int, each: () -> Unit = {}) = repeat(seconds) { pass(1000); each(); shadowOf(Looper.getMainLooper()).idle() }
+
+    @Test fun trabadoConSatelites_seReiniciaYVuelve() {
+        hub.start()
+        shadowOf(lm).simulateLocation(fix(0.0)); shadowOf(Looper.getMainLooper()).idle()
+        lm.removeUpdates(hub.listener)
+        // El chip sigue hablando (sin posición) y ve 9 satélites: el vigilante viejo creía que todo iba bien
+        tick(45) { hub.onNmea("\$GPRMC,000000,V,,,,,,,231226,,,N"); hub.onSatellites(14, 9) }
+        for (i in 0..5) { pass(1000); shadowOf(lm).simulateLocation(fix(500.0 + i * 10)); shadowOf(Looper.getMainLooper()).idle() }
+        check("Después de reiniciar el GPS trabado", 550.0, 40.0)
+    }
+
+    @Test fun sinGps_avisaEnElMapa_yElAvisoSeQuita() {
+        hub.start()
+        shadowOf(lm).simulateLocation(fix(0.0)); shadowOf(Looper.getMainLooper()).idle()
+        org.junit.Assert.assertNull(hub.notice.value)
+        tick(14) { hub.onSatellites(10, 1) }
+        assertTrue("No avisó: ${hub.notice.value}", hub.notice.value?.contains("satélites") == true)
+        shadowOf(lm).simulateLocation(fix(20.0)); shadowOf(Looper.getMainLooper()).idle()
+        org.junit.Assert.assertNull("Volvió el GPS y el aviso sigue", hub.notice.value)
+    }
 }

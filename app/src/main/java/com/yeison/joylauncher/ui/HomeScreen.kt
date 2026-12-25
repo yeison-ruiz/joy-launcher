@@ -1084,6 +1084,26 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                         .padding(14.dp)
                 )
 
+                // Sin GPS se avisa, en vez de dejar la flecha quieta como si nada
+                val gpsNotice by location.notice.collectAsState()
+                gpsNotice?.let { msg ->
+                    Row(
+                        Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(start = 14.dp, bottom = 142.dp)
+                            .height(38.dp)
+                            .clip(Pill)
+                            .background(Color(0xFA2A1F10))
+                            .border(1.dp, Color(0xFF6B4E1E), Pill)
+                            .padding(horizontal = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Rounded.MyLocation, null, tint = Color(0xFFFFC466), modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(msg, color = Color(0xFFFFE2B0), fontSize = 14.sp, maxLines = 1)
+                    }
+                }
+
                 val dest = destination
                 if (dest != null) {
                     TripBar(
@@ -1274,7 +1294,8 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                     voice.navChannel = voiceNavCh
                     voice.test()
                 },
-                gpsStatus = gpsStatus + "\n" + com.yeison.joylauncher.data.RoadMatcher.status,
+                gpsStatus = gpsStatus + "\n" +
+                    if (gpsStatus.contains("no manda datos")) "Flecha: esperando que vuelva el GPS" else com.yeison.joylauncher.data.RoadMatcher.status,
                 onGpsFix = {
                     // Abre los permisos de la app para cambiar la ubicación a "precisa"
                     runCatching {

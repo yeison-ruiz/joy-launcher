@@ -64,7 +64,36 @@ class LocationHub(context: Context) {
     private var cbAcc = 8f
     private var nmeaAt = 0L
     private var startedAt = 0L
-    private var resubscribedAt = 0L
+    private var actedAt = -1_000_000L
+    private var restarts = 0
+    private var satSeen = 0
+    private var satStrong = 0
+    private var satAt = 0L
+
+    /** Aviso para mostrar sobre el mapa cuando no hay GPS (null = todo bien). */
+    private val _notice = MutableStateFlow<String?>(null)
+    val notice: StateFlow<String?> = _notice
+
+    private fun noFixMs(now: Long) = now - maxOf(lastGpsAt, startedAt)
+    private fun health(now: Long): GpsHealth.State =
+        GpsHealth.state(noFixMs(now), now - maxOf(nmeaRawAt, satAt, cbAt, startedAt), if (now - satAt < 10_000) satStrong else 0)
+
+    internal fun onSatellites(seen: Int, strong: Int, now: Long = android.os.SystemClock.elapsedRealtime()) {
+        satSeen = seen; satStrong = strong; satAt = now
+    }
+    private val gnss = object : android.location.GnssStatus.Callback() {
+        override fun onSatelliteStatusChanged(st: android.location.GnssStatus) {
+            var strong = 0
+            for (i in 0 until st.satelliteCount) if (st.getCn0DbHz(i) >= GpsHealth.GOOD_SIGNAL) strong++
+            onSatellites(st.satelliteCount, strong)
+        }
+    }
+
+    /** Con internet, la hora y las órbitas de los satélites le ayudan al chip a ubicarse más rápido. */
+    private fun assist() {
+        val cmds = if (android.os.Build.VERSION.SDK_INT >= 31) listOf("force_time_injection", "force_psds_injection") else listOf("force_time_injection", "force_xtra_injection")
+        for (c in cmds) runCatching { lm.sendExtraCommand(LocationManager.GPS_PROVIDER, c, Bundle()) }
+    }
 
     private fun callbackFrozen(now: Long, lat: Double, lng: Double): Boolean =
         cbAt > 0L && now - cbMovedAt > 3000 && metersBetween(cbLat, cbLng, lat, lng) > 30f
@@ -99,14 +128,20 @@ class LocationHub(context: Context) {
     private val trail = ArrayDeque<Triple<Long, Double, Double>>()
     private var summary = ""
     private fun publishStatus(now: Long) {
-        if (summary.isEmpty()) return
+        val state = health(now)
+        _notice.value = GpsHealth.notice(state, noFixMs(now))
+        val sats = GpsHealth.text(state, satSeen, satStrong) + if (restarts > 0) " · reinicios: $restarts" else ""
+        if (summary.isEmpty()) {
+            if (state != GpsHealth.State.OK && !preciseDenied) _status.value = "⚠ El GPS aún no da posición (${noFixMs(now) / 1000} s)\nSeñal: $sats"
+            return
+        }
         while (trail.isNotEmpty() && now - trail.first().first > 30_000) trail.removeFirst()
         val far = trail.lastOrNull()?.let { b -> trail.maxOf { metersBetween(it.second, it.third, b.second, b.third) } } ?: 0f
         val age = (now - lastGpsAt) / 1000
         _status.value = (if (lastGpsAt > 0L && age >= 5) "⚠ El GPS no manda datos hace $age s\n" else "") + summary +
             "\nÚltima lectura: hace ${if (lastGpsAt > 0L) "$age s" else "?"} · en 30 s se movió ${far.toInt()} m · chip: " +
             (if (chipSpeed >= 0f && now - chipAt < 5000) "${(chipSpeed * 3.6f).toInt()} km/h" else "sin datos") +
-            (if (usingChip) " · posición directa del chip" else "")
+            (if (usingChip) " · posición directa del chip" else "") + "\nSeñal: $sats"
     }
 
     private val ticker = android.os.Handler(Looper.getMainLooper())
@@ -114,12 +149,19 @@ class LocationHub(context: Context) {
         override fun run() {
             if (!running) return
             val now = android.os.SystemClock.elapsedRealtime()
-            // Vigilante: si no llega NADA por 20 s se vuelve a pedir el GPS (máximo una vez por minuto,
-            // para no cortarle la búsqueda de satélites). Si el chip habla, está vivo y no se toca.
-            if (now - maxOf(cbAt, nmeaRawAt, startedAt) > 20_000 && now - resubscribedAt > 60_000) {
-                resubscribedAt = now
-                stop(); start()
-                return
+            val noFix = noFixMs(now)
+            when (GpsHealth.action(health(now), noFix, now - actedAt)) {
+                GpsHealth.Action.RESTART -> {
+                    actedAt = now; restarts++
+                    // Se apaga, se deja descansar 1,5 s y se prende: de inmediato el chip ni se entera
+                    stop()
+                    running = true
+                    ticker.postDelayed({ if (running) { running = false; start() } }, 1500)
+                    publishStatus(now)
+                    return
+                }
+                GpsHealth.Action.ASSIST -> { actedAt = now; assist() }
+                GpsHealth.Action.NONE -> {}
             }
             publishStatus(now)
             ticker.postDelayed(this, 3000)
@@ -290,6 +332,7 @@ class LocationHub(context: Context) {
             any = any or runCatching { lm.requestLocationUpdates(LocationManager.FUSED_PROVIDER, 1000L, 0f, listener, Looper.getMainLooper()) }.isSuccess
         }
         if (fine) runCatching { lm.addNmeaListener(nmeaListener, android.os.Handler(Looper.getMainLooper())) }
+        if (fine) runCatching { lm.registerGnssStatusCallback(gnss, android.os.Handler(Looper.getMainLooper())) }
         if (lm.allProviders.contains(LocationManager.NETWORK_PROVIDER)) {
             any = any or runCatching { lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 3000L, 0f, listener, Looper.getMainLooper()) }.isSuccess
         }
@@ -302,6 +345,7 @@ class LocationHub(context: Context) {
         ticker.removeCallbacks(tick)
         runCatching { lm.removeUpdates(listener) }
         runCatching { lm.removeNmeaListener(nmeaListener) }
+        runCatching { lm.unregisterGnssStatusCallback(gnss) }
     }
 
     /**
