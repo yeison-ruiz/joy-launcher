@@ -350,7 +350,8 @@ class LocationHub(context: Context, private val google: LocationSource = PlayLoc
         if (fine) runCatching { lm.registerGnssStatusCallback(gnss, android.os.Handler(Looper.getMainLooper())) }
         googleFineAt = 0L
         val withGoogle = fine && google.start(::onGoogle) { if (running) startDirect(true) }
-        if (!withGoogle) startDirect(fine)
+        // Si ya hubo un silencio, las dos quedan pedidas de una vez (no se mezclan: manda Google mientras hable)
+        if (!withGoogle || restarts > 0) startDirect(fine)
         if (running && !fine) _status.value = "⚠ La ubicación está en APROXIMADA: cámbiala a PRECISA"
     }
 
