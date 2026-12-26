@@ -129,9 +129,10 @@ class GpsLossTest {
 
     @Test fun siFrenasConGpsImpreciso_laFlechaPara() {
         for (reports in listOf(true, false)) {
-            setUp(); val r = Random(8); var n = 0.0
-            for (t in 1..20) { second(); n += 11; g(n, 0.0, 6f, if (reports) 11f else null) }
-            for (t in 1..40) { second(); g(n + r.nextGaussian() * 6, r.nextGaussian() * 6, 45f, if (reports) 0f else null) }
+            setUp(); val r = Random(8); var n = 0.0; val log = StringBuilder("OK? flecha DBG ")
+            for (t in 1..20) { second(); n += 11; g(n, 0.0, 6f, if (reports) 11f else null); log.append("$t:${hub.location.value?.let { "${Sim.north(LatLng(it.latitude, it.longitude)).toInt()}/${it.provider}/${it.speed}" }}|${hub.speedKmh.value} ") }
+            for (t in 1..40) { second(); if (t < 14) log.append("${hub.location.value?.let { "${Sim.north(LatLng(it.latitude, it.longitude)).toInt()}/${it.provider}/${it.speed}" }}|${hub.speedKmh.value} "); g(n + r.nextGaussian() * 6, r.nextGaussian() * 6, 45f, if (reports) 0f else null) }
+            println(log)
             assertTrue("Frenaste y la flecha quedó a ${off(n).toInt()} m (velocidad reportada: $reports)", off(n) < 35)
         }
     }
