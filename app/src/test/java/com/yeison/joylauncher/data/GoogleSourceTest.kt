@@ -76,7 +76,7 @@ class GoogleSourceTest {
     @Test fun siGoogleSeCalla_entraElGpsDirecto() {
         hub.start()
         for (t in 1..5) { second(); g(t * 10.0) }
-        repeat(16) { second() }
+        repeat(28) { second() }
         var n = 200.0
         for (t in 1..12) { second(); n += 10; direct(n) }
         assertTrue("El respaldo no entró: ${off(n).toInt()} m atrás", off(n) < 25)
@@ -111,5 +111,48 @@ class GoogleSourceTest {
         for (t in 1..60) { second(); g(0.0, speed = 0f); assertTrue("Parqueado, segundo $t: creyó que no había GPS", hub.hasLiveFix()) }
         repeat(8) { second() }
         org.junit.Assert.assertFalse("Con el GPS callado dijo que estaba vivo", hub.hasLiveFix())
+    }
+
+    private fun listeners() = shadowOf(lm).getLocationUpdateListeners(LocationManager.GPS_PROVIDER).size
+
+    @Test fun conGoogle_noSeTocaElChip() {
+        hub.start()
+        for (t in 1..60) { second(); g(t * 10.0, speed = 10f) }
+        assertEquals("Con Google respondiendo pidió además el GPS directo", 0, listeners())
+        assertEquals(1, google.starts)
+    }
+
+    @Test fun conGoogleDemorado_noSeLeQuitaLaBusqueda() {
+        hub.start()
+        repeat(55) { second() }
+        assertTrue("Canceló a Google mientras buscaba", google.on != null)
+        assertEquals("Lo volvió a pedir demasiado pronto", 1, google.starts)
+        assertEquals("El respaldo no entró", 1, listeners())
+        repeat(10) { second() }
+        assertEquals("No lo volvió a pedir al minuto", 2, google.starts)
+        g(0.0); assertTrue(hub.location.value != null)
+    }
+
+    @Test fun alPrender_muestraDondeQuedoElCarro_yElGpsMandaApenasLlega() {
+        hub.start(); for (t in 1..30) { second(); g(1000.0 + t * 10, speed = 10f) }
+        hub.stop()
+        val again = LocationHub(ApplicationProvider.getApplicationContext(), google).also { hub = it }
+        again.start()
+        assertTrue("Al prender no mostró la última posición", again.location.value != null && off(1300.0) < 150)
+        org.junit.Assert.assertFalse("La guardada no es GPS vivo", again.hasLiveFix())
+        second(); g(5000.0)
+        assertTrue("El GPS llegó y la flecha quedó a ${off(5000.0).toInt()} m", off(5000.0) < 1)
+    }
+
+    @Test fun conPosicionGuardada_elWifiNoLaDana() {
+        hub.start(); for (t in 1..15) { second(); g(0.0) }
+        hub.stop(); hub = LocationHub(ApplicationProvider.getApplicationContext(), google); hub.start()
+        second(); g(80.0, 60.0, acc = 120f)
+        assertTrue("El WiFi la movió ${off(0.0).toInt()} m", off(0.0) < 1)
+    }
+
+    @Test fun soloWifiYNadaGuardado_almenosMuestraLaZona() {
+        hub.start(); second(); g(50.0, acc = 90f)
+        assertTrue("Dejó el planeta", hub.location.value != null)
     }
 }

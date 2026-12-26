@@ -92,12 +92,6 @@ class LocationHub(context: Context, private val google: LocationSource = PlayLoc
         }
     }
 
-    /** Con internet, la hora y las órbitas de los satélites le ayudan al chip a ubicarse más rápido. */
-    private fun assist() {
-        val cmds = if (android.os.Build.VERSION.SDK_INT >= 31) listOf("force_time_injection", "force_psds_injection") else listOf("force_time_injection", "force_xtra_injection")
-        for (c in cmds) runCatching { lm.sendExtraCommand(LocationManager.GPS_PROVIDER, c, Bundle()) }
-    }
-
     private fun callbackFrozen(now: Long, lat: Double, lng: Double): Boolean =
         cbAt > 0L && now - cbMovedAt > 3000 && metersBetween(cbLat, cbLng, lat, lng) > 30f
 
@@ -135,7 +129,7 @@ class LocationHub(context: Context, private val google: LocationSource = PlayLoc
         _notice.value = GpsHealth.notice(state, noFixMs(now))
         val sats = GpsHealth.text(state, satSeen, satStrong) + if (restarts > 0) " · reinicios: $restarts" else ""
         if (summary.isEmpty()) {
-            if (state != GpsHealth.State.OK && !preciseDenied) _status.value = "⚠ El GPS aún no da posición (${noFixMs(now) / 1000} s)\nSeñal: $sats"
+            if (state != GpsHealth.State.OK && !preciseDenied) _status.value = "⚠ El GPS aún no da posición (${noFixMs(now) / 1000} s)\nSeñal: $sats\nServicio de Google: ${google.info}"
             return
         }
         while (trail.isNotEmpty() && now - trail.first().first > 30_000) trail.removeFirst()
@@ -144,7 +138,7 @@ class LocationHub(context: Context, private val google: LocationSource = PlayLoc
         _status.value = (if (lastGpsAt > 0L && age >= 5) "⚠ El GPS no manda datos hace $age s\n" else "") + summary +
             "\nÚltima lectura: hace ${if (lastGpsAt > 0L) "$age s" else "?"} · en 30 s se movió ${far.toInt()} m · chip: " +
             (if (chipSpeed >= 0f && now - chipAt < 5000) "${(chipSpeed * 3.6f).toInt()} km/h" else "sin datos") +
-            (if (usingChip) " · posición directa del chip" else "") + "\nSeñal: $sats"
+            (if (usingChip) " · posición directa del chip" else "") + (if (directOn) "\nSeñal: $sats" else "") + "\nServicio de Google: ${google.info}"
     }
 
     private val ticker = android.os.Handler(Looper.getMainLooper())
@@ -153,9 +147,12 @@ class LocationHub(context: Context, private val google: LocationSource = PlayLoc
             if (!running) return
             val now = android.os.SystemClock.elapsedRealtime()
             val noFix = noFixMs(now)
-            // Google callado: entra también el GPS directo
-            if (!directOn && noFix > 10_000) startDirect(!preciseDenied)
-            when (GpsHealth.action(health(now), noFix, now - actedAt)) {
+            if (googleOn) {
+                // Con el servicio de Google no se toca el chip, igual que Google Maps. Si no responde en 25 s
+                // entra además el GPS directo; y cada minuto se le vuelve a pedir a Google.
+                if (!directOn && noFix > 25_000) startDirect(!preciseDenied)
+                if (noFix > 60_000 && now - actedAt > 60_000) { actedAt = now; askGoogle() }
+            } else when (GpsHealth.action(health(now), noFix, now - actedAt)) {
                 GpsHealth.Action.RESTART -> {
                     actedAt = now; restarts++
                     // Se apaga, se deja descansar 1,5 s y se prende: de inmediato el chip ni se entera
@@ -165,7 +162,6 @@ class LocationHub(context: Context, private val google: LocationSource = PlayLoc
                     publishStatus(now)
                     return
                 }
-                GpsHealth.Action.ASSIST -> { actedAt = now; assist() }
                 GpsHealth.Action.NONE -> {}
             }
             publishStatus(now)
@@ -270,7 +266,12 @@ class LocationHub(context: Context, private val google: LocationSource = PlayLoc
                 if (preciseDenied) " · ⚠ ubicación APROXIMADA" else ""
             publishStatus(now)
 
-            val current = _location.value
+            val shown = _location.value
+            // Posición guardada en pantalla: la primera lectura buena manda sin filtros. Una por WiFi que
+            // coincide con ella no aporta nada y se deja la guardada.
+            if (seeded && shown != null && accNow > 50f && shown.distanceTo(loc) < accNow * 2f) return
+            val current = if (seeded) null else shown
+            seeded = false
             // Sin GPS por un rato (túnel, al volver de los ajustes) puede llegar una ubicación por WiFi con mucho
             // error: no reemplaza la última buena, salvo que lleve más de un minuto sin GPS y estés claramente lejos.
             if (current != null && loc.provider != LocationManager.GPS_PROVIDER && accNow > 50f &&
@@ -330,6 +331,7 @@ class LocationHub(context: Context, private val google: LocationSource = PlayLoc
             lastRawDist = 0f; departStreak = 0; anchorOn = false
             loc.speed = if (moving) speedMs else 0f
             _location.value = loc
+            if (loc.provider == LocationManager.GPS_PROVIDER) saveLast(loc, now)
             _speedKmh.value = if (moving) (speedMs * 3.6f).toInt() else 0
     }
 
@@ -349,28 +351,49 @@ class LocationHub(context: Context, private val google: LocationSource = PlayLoc
                 runCatching { lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER) }.getOrNull(),
             ).maxByOrNull { it.elapsedRealtimeNanos }
             if (last != null && _location.value == null) _location.value = last
+            // Mientras llega el GPS se muestra dónde quedó el carro, no el planeta
+            if (_location.value == null) loadLast()?.let { _location.value = it; seeded = true }
         }
-        if (fine) runCatching { lm.addNmeaListener(nmeaListener, android.os.Handler(Looper.getMainLooper())) }
-        if (fine) runCatching { lm.registerGnssStatusCallback(gnss, android.os.Handler(Looper.getMainLooper())) }
         googleFineAt = 0L
-        val withGoogle = fine && google.start(::onGoogle) { if (running) startDirect(true) }
-        // Si ya hubo un silencio, las dos quedan pedidas de una vez (no se mezclan: manda Google mientras hable)
-        if (!withGoogle || restarts > 0) startDirect(fine)
+        googleOn = fine && askGoogle()
+        if (!googleOn) startDirect(fine)
         if (running && !fine) _status.value = "⚠ La ubicación está en APROXIMADA: cámbiala a PRECISA"
     }
+
+    private var googleOn = false
+    private val store = appContext.getSharedPreferences("joy_last_pos", Context.MODE_PRIVATE)
+    private var savedAt = 0L
+    private var seeded = false   // lo que se ve es la posición guardada, no una lectura
+
+    private fun saveLast(l: Location, now: Long) {
+        if (savedAt != 0L && now - savedAt < 10_000) return
+        savedAt = now
+        store.edit().putString("lat", l.latitude.toString()).putString("lng", l.longitude.toString())
+            .putFloat("dir", if (l.hasBearing()) l.bearing else -1f).apply()
+    }
+    private fun loadLast(): Location? {
+        val lat = store.getString("lat", null)?.toDoubleOrNull() ?: return null
+        val lng = store.getString("lng", null)?.toDoubleOrNull() ?: return null
+        return Location("guardada").apply {
+            latitude = lat; longitude = lng; accuracy = 100f
+            val d = store.getFloat("dir", -1f); if (d >= 0f) bearing = d
+        }
+    }
+
+    private fun askGoogle(): Boolean = google.start(::onGoogle) { if (running) { googleOn = false; startDirect(!preciseDenied) } }
 
     /** GPS directo de Android (respaldo). */
     @SuppressLint("MissingPermission")
     private fun startDirect(fine: Boolean) {
         if (directOn) return
         directOn = true
+        // Datos crudos del chip: solo con el GPS directo
+        if (fine) runCatching { lm.addNmeaListener(nmeaListener, android.os.Handler(Looper.getMainLooper())) }
+        if (fine) runCatching { lm.registerGnssStatusCallback(gnss, android.os.Handler(Looper.getMainLooper())) }
         // Cada proveedor por separado: si uno falla, los otros siguen funcionando
         var any = false
         if (fine && lm.allProviders.contains(LocationManager.GPS_PROVIDER)) {
             any = any or runCatching { lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, listener, Looper.getMainLooper()) }.isSuccess
-        }
-        if (fine && android.os.Build.VERSION.SDK_INT >= 31 && lm.allProviders.contains(LocationManager.FUSED_PROVIDER)) {
-            any = any or runCatching { lm.requestLocationUpdates(LocationManager.FUSED_PROVIDER, 1000L, 0f, listener, Looper.getMainLooper()) }.isSuccess
         }
         if (lm.allProviders.contains(LocationManager.NETWORK_PROVIDER)) {
             any = any or runCatching { lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 3000L, 0f, listener, Looper.getMainLooper()) }.isSuccess

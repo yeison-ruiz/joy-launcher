@@ -24,8 +24,7 @@ class GpsHealthTest {
     }
 
     @Test fun conPocaSenal_nuncaSeReinicia() {
-        for (t in 0L..600_000L step 5000) assert(GpsHealth.action(State.WEAK, t, 999_999) != Action.RESTART)
-        assertEquals(Action.ASSIST, GpsHealth.action(State.WEAK, 20_000, 999_999))
+        for (t in 0L..600_000L step 5000) assert(GpsHealth.action(State.WEAK, t, 999_999) == Action.NONE)
     }
 
     @Test fun avisoEnElMapa() {
