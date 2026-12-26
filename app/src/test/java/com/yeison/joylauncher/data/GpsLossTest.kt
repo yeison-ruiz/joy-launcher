@@ -153,7 +153,8 @@ class GpsLossTest {
         val pts = ArrayList<Pair<Double, Double>>()
         for (i in 0 until c.size - 1) { val (a, b) = c[i] to c[i + 1]; val d = Math.hypot(b.first - a.first, b.second - a.second); var s = 0.0
             while (s < d) { pts += (a.first + (b.first - a.first) * s / d) to (a.second + (b.second - a.second) * s / d); s += 1.0 } }
-        for (seed in 1L..12L) {
+        var worst = 0.0; var sum = 0.0; var cnt = 0
+        for (seed in 1L..40L) {
             setUp(); val r = Random(seed); val t = tracker(pts.filterIndexed { i, _ -> i % 10 == 0 }.map { Sim.ll(it.first, it.second) })
             var i = 0; var last: Location? = null; var sec = 0
             var badUntil = 0; var mode = 0
@@ -171,10 +172,14 @@ class GpsLossTest {
                 if (l !== last) {
                     last = l
                     val hd = if (l.speed > 2f && l.hasBearing()) l.bearing else null
-                    assertFalse("Viaje $seed, segundo $sec (falla $mode): cambió de ruta sin haberte salido",
-                        t.update(LatLng(l.latitude, l.longitude), hd, l.accuracy)!!.leftRoute)
+                    // Igual que en la app: con la hora y la velocidad de cada lectura
+                    val res = t.update(LatLng(l.latitude, l.longitude), hd, l.accuracy, l.elapsedRealtimeNanos / 1_000_000L, l.speed)!!
+                    assertFalse("Viaje $seed, segundo $sec (falla $mode): cambió de ruta sin haberte salido", res.leftRoute)
+                    val gap = Sim.dist(res.progress.snapped, Sim.ll(n, e)); worst = maxOf(worst, gap); sum += gap; cnt++
                 }
             }
         }
+        println("OK? flecha: 40 viajes con fallas del GPS: promedio ${"%.1f".format(sum / cnt)} m, peor ${"%.0f".format(worst)} m")
+        assertTrue("Promedio ${sum / cnt} m, peor $worst m", sum / cnt < 12 && worst < 130)
     }
 }
