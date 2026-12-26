@@ -51,9 +51,9 @@ class RoutePlanTest {
         // Puntos cada 5 m: 120 tramos son solo 600 m; el corte fue de 1,2 km
         val pts = (0..3000 step 5).map { Sim.ll(it.toDouble(), 0.0) }
         val t = RouteTracker(RouteGeometry(pts, emptyList()))
-        for (n in 10..300 step 10) t.update(Sim.ll(n.toDouble(), 0.0), 0f, 5f)
+        for (n in 10..300 step 10) t.update(Sim.ll(n.toDouble(), 0.0), 0f, 5f, n * 100L)
         for (n in 1500..1700 step 10) {
-            val res = t.update(Sim.ll(n.toDouble(), 3.0), 0f, 5f)!!
+            val res = t.update(Sim.ll(n.toDouble(), 3.0), 0f, 5f, n * 100L)!!   // a 10 m/s, el corte duró 2 minutos
             assertFalse("Después del corte recalculó estando en la ruta", res.leftRoute)
             assertTrue(res.progress.offRouteMeters < 10)
         }

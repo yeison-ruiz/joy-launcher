@@ -69,6 +69,7 @@ class RouteTracker(private val geo: RouteGeometry) {
     private var goodAt = 0L
     private var grace = 0             // lecturas buenas que aún no cuentan, justo después de un hueco
     private var elsewhere = 0
+    private var leaps = 0
     private var off = 0
     private var offFrom: LatLng? = null
     private var offAt = 0L
@@ -81,6 +82,15 @@ class RouteTracker(private val geo: RouteGeometry) {
         lastAt = now
         val m = if (!joined) geo.progress(p, 0, heading) ?: return null else locate(p, heading, dt, speed)
         val expected = (along + (speed?.toDouble() ?: pace) * dt).coerceAtMost(geo.total)
+
+        // Un salto por la ruta que no alcanzarías a andar (brinco cerca de una esquina) debe repetirse para creerle.
+        // Después de un hueco sí se acepta de una: ahí de verdad avanzaste sin que el GPS te viera.
+        val gap = goodAt == 0L || now - goodAt > 2500
+        if (joined && good && !gap && m.offRouteMeters <= LEFT && Math.abs(m.along - expected) > 60 && ++leaps < 3) {
+            goodAt = now; along = expected
+            return Result(geo.at(along, m.offRouteMeters).copy(doubtful = true), false)
+        }
+        if (good) leaps = 0
 
         if (good) { if (goodAt > 0L && now - goodAt > 3500) grace = 2; goodAt = now }
 
