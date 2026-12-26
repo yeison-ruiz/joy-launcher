@@ -261,11 +261,16 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
     var rerouteTick by remember { mutableIntStateOf(0) }
     // Tráfico: ruta más rápida ofrecida y avisos por voz (se dicen más abajo, cuando la voz está lista)
     var fasterAlt by remember { mutableStateOf<RouteInfo?>(null) }
+    // ¿Vas sobre la ruta con GPS bueno? Ahí queda tu punto exacto en ella
+    var onRouteAt by remember { mutableStateOf<Progress?>(null) }
+    var handledReroute by remember { mutableIntStateOf(0) }
     var trafficSay by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(destination, rerouteTick) {
         val dest = destination ?: run { route = null; routeError = null; fasterAlt = null; return@LaunchedEffect }
         routeError = null
         var lastEta = 0L
+        val leaving = rerouteTick != handledReroute   // se recalcula porque te saliste (no es un destino nuevo)
+        handledReroute = rerouteTick
         var firstCalc = true   // la primera vez (o al recalcular porque te saliste) se usa la mejor ruta
         while (true) {
             var l = location.location.value
@@ -277,14 +282,21 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                 while (!(l != null && location.hasLiveFix()) && waited < 8) { routeError = "Buscando tu ubicación exacta…"; delay(500); waited++; l = location.location.value }
             }
             var ok = false
+            val on = onRouteAt
+            // Tráfico al día solo si vas bien ubicado en tu ruta: con el GPS perdido la ruta saldría de otra calle
+            if (!firstCalc && on == null) { delay(5_000); continue }
             if (l == null) {
                 routeError = "Esperando tu ubicación…"
             } else {
-                val list = runCatching { Nav.routes(LatLng(l.latitude, l.longitude), dest.latLng, heading = if (l.hasSpeed() && l.speed > 3f && l.hasBearing()) l.bearing else null) }.getOrDefault(emptyList())
+                val list = runCatching { if (!firstCalc && on != null) Nav.routes(on.snapped, dest.latLng, heading = on.bearing)
+                    else Nav.routes(LatLng(l.latitude, l.longitude), dest.latLng,
+                        heading = if (l.hasSpeed() && l.speed > 3f && l.hasBearing() && (!l.hasAccuracy() || l.accuracy <= 20f)) l.bearing else null) }.getOrDefault(emptyList())
                 val cur = route
                 // Mientras vas bien NO se cambia el camino: solo se actualiza el tráfico de TU misma ruta.
                 // Otra ruta solo si te sales, o si tú dices "cámbiala".
-                val r = com.yeison.joylauncher.data.RoutePlan.choose(list, cur, mustReplace = firstCalc)
+                // Mientras respondía el internet volviste a tu ruta: se queda la que traías
+                val back = leaving && firstCalc && cur != null && onRouteAt != null
+                val r = if (back) cur else com.yeison.joylauncher.data.RoutePlan.choose(list, if (firstCalc && !leaving) null else cur, mustReplace = firstCalc)
                 if (r != null) {
                     if (r !== cur) route = r
                     routeError = null; ok = true; firstCalc = false
@@ -328,7 +340,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
     val spoken = remember(destination) { mutableSetOf<String>() }
     var lastReroute by remember { mutableLongStateOf(0L) }
     // Ruta nueva o refrescada: se busca de nuevo el tramo, pero sin soltar la flecha (antes saltaba a otra calle)
-    LaunchedEffect(route) { if (route == null) progress = null }
+    LaunchedEffect(route) { onRouteAt = null; if (route == null) progress = null }
     // Total del viaje: se fija con la primera ruta y NO se reinicia cuando la ruta se recalcula en camino
     var tripTotal by remember(destination) { mutableStateOf(0.0) }
     LaunchedEffect(route) { route?.let { r -> if (r.meters > tripTotal) tripTotal = r.meters.toDouble() } }
@@ -344,8 +356,10 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
         val l = loc ?: return@LaunchedEffect
         val r = route ?: return@LaunchedEffect
         val hd = if (l.hasSpeed() && l.speed > 2f && l.hasBearing()) l.bearing else null
-        val tr = tracker?.update(LatLng(l.latitude, l.longitude), hd, if (l.hasAccuracy()) l.accuracy else null) ?: return@LaunchedEffect
+        val tr = tracker?.update(LatLng(l.latitude, l.longitude), hd, if (l.hasAccuracy()) l.accuracy else null,
+            l.elapsedRealtimeNanos / 1_000_000L, if (l.hasSpeed()) l.speed else null) ?: return@LaunchedEffect
         val pr = tr.progress
+        onRouteAt = if (!pr.doubtful && pr.offRouteMeters < 35) pr else null
         progressAt = l.elapsedRealtimeNanos
         progress = pr
         // Trancón adelante en la ruta: aviso una vez por tramo, entre 150 m y 1,2 km antes
@@ -360,7 +374,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
         }
 
         // Llegada
-        if (pr.remainingMeters < 30) {
+        if (pr.remainingMeters < 30 && !pr.doubtful && pr.offRouteMeters < 60) {
             if (spoken.add("arrive")) {
                 val d = destination
                 val mins = ((System.currentTimeMillis() - tripStartAt) / 60_000L).toInt().coerceAtLeast(1)

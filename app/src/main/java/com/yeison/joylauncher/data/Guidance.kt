@@ -21,6 +21,8 @@ data class Progress(
     val nextStep: Int,          // índice del próximo paso (maniobra), -1 si no hay
     val metersToNext: Double,
     val bearing: Float,         // dirección de la ruta en tu posición
+    val along: Double = 0.0,    // metros recorridos desde el inicio de la ruta
+    val doubtful: Boolean = false, // GPS dudoso: posición calculada con tu velocidad, no sirve para decir que te saliste
 )
 
 /** Cálculos sobre la polilínea (aproximación plana, precisa a escala de ciudad). */
@@ -68,6 +70,40 @@ class RouteGeometry(val points: List<LatLng>, steps: List<Step>) {
             }
             if (score < bestScore) { bestScore = score; bestD = d; bestSeg = i; bestT = t }
         }
+        return build(bestSeg, bestT, bestD)
+    }
+
+    /**
+     * Dónde vas, buscando solo entre los metros [lo] y [hi] de la ruta y prefiriendo lo cercano a [expected]
+     * (donde deberías ir según tu velocidad). Así un cruce o una calle de regreso no se roban la flecha.
+     */
+    fun near(p: LatLng, lo: Double, hi: Double, expected: Double, heading: Float?): Progress? {
+        var seg = -1; var bt = 0.0; var bd = 0.0; var bs = Double.MAX_VALUE
+        for (i in segAt(lo) until points.size - 1) {
+            if (cum[i] > hi) break
+            val (d, t) = segDist(p, points[i], points[i + 1])
+            var score = d + minOf(30.0, 0.15 * Math.abs(cum[i] + t * (cum[i + 1] - cum[i]) - expected))
+            if (heading != null && Math.abs(((bearing(points[i], points[i + 1]) - heading + 540f) % 360f) - 180f) > 100f) score += 30.0
+            if (score < bs) { bs = score; bd = d; seg = i; bt = t }
+        }
+        return if (seg < 0) null else build(seg, bt, bd)
+    }
+
+    /** El punto de la ruta que está a [meters] del inicio. */
+    fun at(meters: Double, off: Double): Progress {
+        val m = meters.coerceIn(0.0, total)
+        val i = segAt(m)
+        val len = cum[i + 1] - cum[i]
+        return build(i, if (len > 0) ((m - cum[i]) / len).coerceIn(0.0, 1.0) else 0.0, off)
+    }
+
+    private fun segAt(m: Double): Int {
+        var a = 0; var b = points.size - 2
+        while (a < b) { val c = (a + b + 1) / 2; if (cum[c] <= m) a = c else b = c - 1 }
+        return a
+    }
+
+    private fun build(bestSeg: Int, bestT: Double, bestD: Double): Progress {
         val a = points[bestSeg]
         val b = points[bestSeg + 1]
         val snapped = LatLng(a.latitude + (b.latitude - a.latitude) * bestT, a.longitude + (b.longitude - a.longitude) * bestT)
@@ -83,6 +119,7 @@ class RouteGeometry(val points: List<LatLng>, steps: List<Step>) {
             nextStep = next,
             metersToNext = toNext,
             bearing = bearing(a, b),
+            along = along,
         )
     }
 

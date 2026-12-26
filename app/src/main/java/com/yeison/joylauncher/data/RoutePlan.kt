@@ -21,43 +21,108 @@ object RoutePlan {
                 if (d < best) best = d
                 if (best < 30.0) break
             }
+            if (best > 60.0) return false   // ni una cuadra distinta: eso ya es otro camino
             if (best < 30.0) near++
             total++; i += step
         }
         return near.toDouble() / total >= 0.97
     }
 
-    /** [mustReplace]: primera vez o te saliste. Si no, solo se acepta la misma ruta con el tráfico al día. */
-    fun choose(options: List<RouteInfo>, current: RouteInfo?, mustReplace: Boolean): RouteInfo? =
-        if (mustReplace || current == null) options.firstOrNull()
-        else options.firstOrNull { samePath(it, current) } ?: current
+    /**
+     * [mustReplace]: primera vez o te saliste. Si no, solo se acepta la misma ruta con el tráfico al día.
+     * Si te saliste y traías ruta, entre las que se demoran casi lo mismo (1 min) gana la que más vuelve a la tuya.
+     */
+    fun choose(options: List<RouteInfo>, current: RouteInfo?, mustReplace: Boolean): RouteInfo? = when {
+        current == null -> options.firstOrNull()
+        !mustReplace -> options.firstOrNull { samePath(it, current) } ?: current
+        else -> {
+            val best = options.firstOrNull()?.seconds ?: 0
+            options.filter { it.seconds <= best + 60 }.maxByOrNull { overlap(it, current) }
+        }
+    }
+
+    /** Qué parte de [fresh] va por encima de [current] (0 a 1). */
+    private fun overlap(fresh: RouteInfo, current: RouteInfo): Double {
+        if (fresh.points.isEmpty() || current.points.size < 2) return 0.0
+        val step = maxOf(1, fresh.points.size / 60)
+        val sample = fresh.points.indices step step
+        return sample.count { i ->
+            (0 until current.points.size - 1).any { k -> RouteGeometry.segDist(fresh.points[i], current.points[k], current.points[k + 1]).first < 30.0 }
+        }.toDouble() / sample.count()
+    }
 
     /** Nombre fijo de una maniobra: no cambia al refrescar el tráfico, así no se repite el aviso por voz. */
     fun stepKey(s: Step): String = "%.4f,%.4f,%s".format(java.util.Locale.US, s.start.latitude, s.start.longitude, s.maneuver)
 }
 
-/** Sigue el avance por la ruta y decide cuándo de verdad te saliste. */
+/**
+ * Sigue el avance por la ruta y decide cuándo de verdad te saliste.
+ *  - GPS bueno sobre la ruta: manda el GPS.
+ *  - GPS dudoso o que brinca: la flecha sigue por la ruta a la velocidad que traías, y eso NO cuenta como salirse.
+ *  - Te saliste solo si varias lecturas buenas y seguidas lo dicen Y el carro avanzó de verdad por otro lado.
+ */
 class RouteTracker(private val geo: RouteGeometry) {
-    private var lastSeg = 0
+    private var along = 0.0
+    private var joined = false        // ¿ya estuviste sobre la ruta?
+    private var pace = 0.0            // m/s por la ruta, si el GPS no reporta velocidad
+    private var lastAt = 0L
+    private var goodAt = 0L
+    private var grace = 0             // lecturas buenas que aún no cuentan, justo después de un hueco
+    private var elsewhere = 0
     private var off = 0
+    private var offFrom: LatLng? = null
+    private var offAt = 0L
 
     data class Result(val progress: Progress, val leftRoute: Boolean)
 
-    fun update(p: LatLng, heading: Float?, accuracy: Float?): Result? {
-        var pr = geo.progress(p, lastSeg, heading) ?: return null
-        // ¿Lejos del tramo esperado? Tras un corte del GPS puedes ir más adelante EN la misma ruta:
-        // se busca en toda antes de decir que te saliste.
-        if (pr.offRouteMeters > 55 && lastSeg > 0) {
-            val all = geo.progress(p, 0, heading)
-            if (all != null && all.offRouteMeters < 30 && all.segIndex >= lastSeg) pr = all
-        }
-        lastSeg = pr.segIndex
-        // Solo cuentan lecturas buenas y seguidas: un salto del GPS no cambia la ruta
+    fun update(p: LatLng, heading: Float?, accuracy: Float?, now: Long = lastAt + 1000, speed: Float? = null): Result? {
         val good = accuracy == null || accuracy <= 30f
-        if (good && pr.offRouteMeters > 55) off += if (pr.offRouteMeters > 120) 2 else 1
-        else if (pr.offRouteMeters < 35) off = 0
-        return Result(pr, off >= 4)
+        val dt = ((now - lastAt) / 1000.0).coerceIn(0.0, 30.0)
+        lastAt = now
+        val m = if (!joined) geo.progress(p, 0, heading) ?: return null else locate(p, heading, dt, speed)
+        val expected = (along + (speed?.toDouble() ?: pace) * dt).coerceAtMost(geo.total)
+
+        if (good) { if (goodAt > 0L && now - goodAt > 3500) grace = 2; goodAt = now }
+
+        if (m.offRouteMeters <= LEFT) {
+            val to = if (good || !joined) m.along else expected + 0.3 * (m.along - expected)
+            if (joined && dt > 0.2 && good) pace = 0.7 * pace + 0.3 * ((to - along) / dt).coerceIn(0.0, 45.0)
+            if (m.offRouteMeters < 35) { clearOff(); if (good) { joined = true; grace = 0 } }
+            along = to
+            return Result(geo.at(along, m.offRouteMeters).copy(doubtful = !good), false)
+        }
+        // Lejos de la ruta: mientras no sea seguro que te saliste, la flecha sigue por la ruta
+        along = if (joined) expected else m.along
+        val here = geo.at(along, m.offRouteMeters)
+        if (!good) return Result(here.copy(doubtful = true), false)
+        if (grace > 0) { grace--; return Result(here.copy(doubtful = true), false) }
+        val from = offFrom ?: p.also { offFrom = p; offAt = now }
+        off++
+        val moved = RouteGeometry.dist(from, p)
+        // ¿Vas para otro lado que la ruta? Se nota pronto. Si vas paralelo puede ser el GPS corrido: se espera más.
+        val dir = heading ?: if (moved > 25) RouteGeometry.bearing(from, p) else here.bearing
+        val turned = angle(dir, here.bearing) > 35f
+        val left = moved >= 25 && now - offAt >= 2900 && off >= (if (turned) 4 else 9)
+        return Result(here, left)
     }
 
-    fun rerouted() { off = 0 }
+    /** Busca cerca de donde deberías ir; si ahí no estás, en toda la ruta (tras un hueco puedes ir más adelante). */
+    private fun locate(p: LatLng, heading: Float?, dt: Double, speed: Float?): Progress {
+        val v = speed?.toDouble() ?: pace
+        val expected = along + v * dt
+        val n = geo.near(p, along - 200, expected + 150 + v * dt, expected, heading)
+        if (n != null && n.offRouteMeters <= 45) { elsewhere = 0; return n }
+        val all = geo.progress(p, 0, heading)
+        if (all != null && all.offRouteMeters < 30) {
+            // Más adelante: puede ser. Más atrás: solo si insiste (una ruta que se cruza consigo misma engaña)
+            if (all.along >= along || ++elsewhere >= 3) { elsewhere = 0; return all }
+        } else elsewhere = 0
+        return n ?: all ?: geo.at(along, 0.0)
+    }
+
+    private fun angle(a: Float, b: Float) = Math.abs(((a - b + 540f) % 360f) - 180f)
+    private fun clearOff() { off = 0; offFrom = null }
+    fun rerouted() { clearOff() }
+
+    private companion object { const val LEFT = 55.0 }
 }

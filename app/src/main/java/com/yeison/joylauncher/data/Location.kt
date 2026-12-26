@@ -34,6 +34,64 @@ class LocationHub(context: Context, private val google: LocationSource = PlayLoc
         private set
 
     private var lastAcceptAt = 0L
+
+    // ---- Huecos del GPS ----
+    // Si el GPS se pone impreciso o se calla mientras vas andando, la flecha sigue con la velocidad y el rumbo
+    // que traías (como Waze en un túnel). Antes se botaban esas lecturas y quedaba congelada hasta 10 s.
+    private var real: Location? = null     // última posición buena de verdad
+    private var estimating = false         // lo que se ve ahora es calculado
+    private var estAt = 0L
+    private var hintAt = 0L
+    private var directAt = 0L
+
+    /** @param hint lectura imprecisa: no manda, pero corrige de a poco. */
+    private fun estimate(now: Long, hint: Location?) {
+        val base = _location.value ?: return
+        val dt = ((now - maxOf(lastAcceptAt, estAt)) / 1000.0).coerceIn(0.0, 5.0)
+        if (dt < 0.5 || !base.hasBearing()) return
+        var v = if (hint != null && hint.hasSpeed() && hint.speed <= 55f && hint.speed > 0f) hint.speed.toDouble()
+                else if (_speedKmh.value > 0) base.speed.toDouble() else 0.0
+        val h = Math.toRadians(base.bearing.toDouble())
+        val kx = 111_320.0 * Math.cos(Math.toRadians(base.latitude))
+        var n = v * dt * Math.cos(h); var e = v * dt * Math.sin(h)
+        if (hint != null) {
+            hintAt = now
+            val rn = (hint.latitude - base.latitude) * 110_540.0 - n
+            val re = (hint.longitude - base.longitude) * kx - e
+            // Sin velocidad reportada (o siempre en 0) se deduce de si la flecha se va quedando o adelantando
+            if (!hint.hasSpeed() || hint.speed <= 0f) v = (v + 0.12 * (rn * Math.cos(h) + re * Math.sin(h))).coerceIn(0.0, 45.0)
+            n += 0.3 * rn; e += 0.3 * re
+        } else if (now - lastGpsAt > 6_000) v *= Math.pow(0.92, dt)   // mucho rato a ciegas: va soltando
+        if (v < 0.8) v = 0.0
+        val dir = if (hint != null && hint.hasBearing() && v > 2) hint.bearing
+                  else if (hint != null && v > 2 && Math.hypot(n, e) > 5) ((Math.toDegrees(Math.atan2(e, n)) + 360) % 360).toFloat()
+                  else base.bearing
+        estimating = true; estAt = now
+        _speedKmh.value = (v * 3.6).toInt()
+        _location.value = Location("calculada").apply {
+            latitude = base.latitude + n / 110_540.0; longitude = base.longitude + e / kx
+            // Siempre "imprecisa": así nadie decide con ella que te saliste de la ruta
+            accuracy = maxOf(36f, hint?.accuracy ?: (40f + (now - lastGpsAt) / 1000f))
+            speed = v.toFloat(); bearing = dir
+            time = System.currentTimeMillis(); elapsedRealtimeNanos = now * 1_000_000L
+        }
+    }
+
+    private val coaster = object : Runnable {
+        override fun run() {
+            if (!running) return
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (real != null && lastGpsAt > 0L && _speedKmh.value > 0 && now - maxOf(lastGpsAt, hintAt) > 2200) {
+                if (now - lastGpsAt < 15_000) { if (_speedKmh.value > 7) estimate(now, null) }
+                else {
+                    // Más de 15 s a ciegas: no se inventa más, espera quieta
+                    _speedKmh.value = 0
+                    _location.value?.let { l -> _location.value = Location(l).apply { speed = 0f; elapsedRealtimeNanos = now * 1_000_000L } }
+                }
+            }
+            ticker.postDelayed(this, 1000)
+        }
+    }
     private var outliers = 0
     private val hist = ArrayDeque<Location>()
     @Volatile private var lastGpsAt = 0L
@@ -186,6 +244,7 @@ class LocationHub(context: Context, private val google: LocationSource = PlayLoc
             val now = android.os.SystemClock.elapsedRealtime()
             // Mientras Google esté mandando, el directo no se mezcla (dos fuentes intercaladas hacen temblar la flecha)
             if (googleFineAt > 0L && now - googleFineAt < 4000) return
+            if (loc.provider == LocationManager.GPS_PROVIDER) directAt = now
             received(loc, now)
         }
         @Deprecated("Deprecated in Java")
@@ -207,6 +266,12 @@ class LocationHub(context: Context, private val google: LocationSource = PlayLoc
         val fine = loc.hasAccuracy() && loc.accuracy <= 35f
         val l = Location(loc).apply { provider = if (fine) LocationManager.GPS_PROVIDER else LocationManager.NETWORK_PROVIDER }
         if (fine) googleFineAt = now
+        else if (loc.hasAccuracy() && loc.accuracy <= 100f && real != null && lastGpsAt > 0L && now - lastGpsAt < 60_000 &&
+            (_speedKmh.value > 0 || (loc.hasSpeed() && loc.speed > 2.5f))) {
+            // Impreciso pero andando: corrige de a poco (si el GPS directo está dando bueno, manda ese)
+            if (directAt == 0L || now - directAt > 2500) estimate(now, loc)
+            return
+        }
         received(l, now)
     }
 
@@ -274,7 +339,7 @@ class LocationHub(context: Context, private val google: LocationSource = PlayLoc
                 if (preciseDenied) " · ⚠ ubicación APROXIMADA" else ""
             publishStatus(now)
 
-            val shown = _location.value
+            val shown = if (estimating) real else _location.value
             // Posición guardada en pantalla: la primera lectura buena manda sin filtros. Una por WiFi que
             // coincide con ella no aporta nada y se deja la guardada.
             if (seeded && shown != null && accNow > 50f && shown.distanceTo(loc) < accNow * 2f) return
@@ -314,6 +379,11 @@ class LocationHub(context: Context, private val google: LocationSource = PlayLoc
                 val started = departStreak >= 3
                 if (d < jitter && !started) {
                     _speedKmh.value = 0
+                    // Se había calculado de más y resulta que estás quieto: vuelve a la posición buena
+                    if (estimating) {
+                        estimating = false
+                        _location.value = Location(prev).apply { speed = 0f; elapsedRealtimeNanos = loc.elapsedRealtimeNanos }
+                    }
                     return
                 }
             }
@@ -328,7 +398,7 @@ class LocationHub(context: Context, private val google: LocationSource = PlayLoc
             }
             outliers = 0
             // Suavizado: andando, la flecha se mueve parejo en vez de a brincos (mezcla con la posición anterior)
-            if (prev != null && moving && prev.distanceTo(loc) < 60f) {
+            if (prev != null && moving && prev.distanceTo(loc) < 60f && now - lastAcceptAt < 2500) {
                 val a = if (accNow <= 12f) 0.95 else 0.8   // poco suavizado: cada punto de suavizado es atraso
                 loc.latitude = prev.latitude + (loc.latitude - prev.latitude) * a
                 loc.longitude = prev.longitude + (loc.longitude - prev.longitude) * a
@@ -338,6 +408,7 @@ class LocationHub(context: Context, private val google: LocationSource = PlayLoc
             lastAcceptAt = now
             lastRawDist = 0f; departStreak = 0; anchorOn = false
             loc.speed = if (moving) speedMs else 0f
+            estimating = false; real = loc
             _location.value = loc
             if (loc.provider == LocationManager.GPS_PROVIDER) saveLast(loc, now)
             _speedKmh.value = if (moving) (speedMs * 3.6f).toInt() else 0
@@ -349,6 +420,7 @@ class LocationHub(context: Context, private val google: LocationSource = PlayLoc
         running = true
         startedAt = android.os.SystemClock.elapsedRealtime()
         ticker.removeCallbacks(tick); ticker.postDelayed(tick, 3000)
+        ticker.removeCallbacks(coaster); ticker.postDelayed(coaster, 1000)
         val ctx = appContext
         val fine = androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.ACCESS_FINE_LOCATION) ==
             android.content.pm.PackageManager.PERMISSION_GRANTED
@@ -418,7 +490,7 @@ class LocationHub(context: Context, private val google: LocationSource = PlayLoc
 
     fun stop() {
         running = false
-        ticker.removeCallbacks(tick)
+        ticker.removeCallbacks(tick); ticker.removeCallbacks(coaster)
         directOn = false
         google.stop()
         runCatching { lm.removeUpdates(listener) }

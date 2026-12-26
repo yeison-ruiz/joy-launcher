@@ -14,6 +14,7 @@ class RouteLock {
         if (p == null) { streak = 0; last = null; lastResult = false; return false }
         if (p === last) return lastResult   // misma lectura: no se cuenta dos veces
         last = p
+        if (p.doubtful) { lastResult = lastResult || streak < 4; return lastResult }   // GPS dudoso: no decide nada
         if (p.offRouteMeters > 60) streak++ else if (p.offRouteMeters < 35) streak = 0
         lastResult = streak < 4
         return lastResult
