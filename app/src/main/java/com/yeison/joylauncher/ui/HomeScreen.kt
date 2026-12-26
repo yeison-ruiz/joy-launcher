@@ -272,22 +272,19 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
             if (firstCalc) {
                 // Espera (máx. 8 s) una ubicación fresca y precisa: antes la ruta podía salir desde
                 // donde estuviste la última vez y dibujarse para otro lado
-                fun fresh(x: android.location.Location?) = x != null &&
-                    (android.os.SystemClock.elapsedRealtimeNanos() - x.elapsedRealtimeNanos) < 6_000_000_000L &&
-                    (!x.hasAccuracy() || x.accuracy <= 40f)
+                // (Parqueado la flecha no se mueve pero el GPS sí está vivo: ahí no se espera nada)
                 var waited = 0
-                while (!fresh(l) && waited < 8) { routeError = "Buscando tu ubicación exacta…"; delay(500); waited++; l = location.location.value }
+                while (!(l != null && location.hasLiveFix()) && waited < 8) { routeError = "Buscando tu ubicación exacta…"; delay(500); waited++; l = location.location.value }
             }
             var ok = false
             if (l == null) {
                 routeError = "Esperando tu ubicación…"
             } else {
-                val list = runCatching { Nav.routes(LatLng(l.latitude, l.longitude), dest.latLng) }.getOrDefault(emptyList())
+                val list = runCatching { Nav.routes(LatLng(l.latitude, l.longitude), dest.latLng, heading = if (l.hasSpeed() && l.speed > 3f && l.hasBearing()) l.bearing else null) }.getOrDefault(emptyList())
                 val cur = route
                 // Mientras vas bien NO se cambia el camino: solo se actualiza el tráfico de TU misma ruta.
                 // Otra ruta solo si te sales, o si tú dices "cámbiala".
-                val r = if (firstCalc || cur == null) list.firstOrNull()
-                        else list.firstOrNull { samePath(it, cur) } ?: cur
+                val r = com.yeison.joylauncher.data.RoutePlan.choose(list, cur, mustReplace = firstCalc)
                 if (r != null) {
                     if (r !== cur) route = r
                     routeError = null; ok = true; firstCalc = false
@@ -300,7 +297,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                     }
                     lastEta = eta
                     // ¿Hay otra ruta al menos 4 minutos más rápida?
-                    val alt = list.filter { !samePath(it, r) }.minByOrNull { it.seconds }
+                    val alt = list.filter { !com.yeison.joylauncher.data.RoutePlan.samePath(it, r) }.minByOrNull { it.seconds }
                     val saved = alt?.let { (r.seconds - it.seconds) / 60 } ?: 0
                     if (alt != null && saved >= 4 && r.meters > 1500) {
                         if (fasterAlt == null) trafficSay = "Encontré una ruta $saved minutos más rápida. Di: Oye Joy, cámbiala."
@@ -325,12 +322,12 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
     voice.enabled = voiceOn
     val geo = remember(route) { route?.let { RouteGeometry(it.points, it.steps) } }
     var progress by remember { mutableStateOf<Progress?>(null) }
-    var lastSeg by remember { mutableIntStateOf(0) }
-    val spoken = remember(route) { mutableSetOf<String>() }
-    var offCount by remember { mutableIntStateOf(0) }
+    val tracker = remember(geo) { geo?.let { com.yeison.joylauncher.data.RouteTracker(it) } }
+    // Lo ya dicho dura todo el viaje: antes, al refrescar el tráfico cada 2 min, volvía a decir "Ruta lista" y los giros
+    val spoken = remember(destination) { mutableSetOf<String>() }
     var lastReroute by remember { mutableLongStateOf(0L) }
     // Ruta nueva o refrescada: se busca de nuevo el tramo, pero sin soltar la flecha (antes saltaba a otra calle)
-    LaunchedEffect(route) { lastSeg = 0; if (route == null) progress = null }
+    LaunchedEffect(route) { if (route == null) progress = null }
     // Total del viaje: se fija con la primera ruta y NO se reinicia cuando la ruta se recalcula en camino
     var tripTotal by remember(destination) { mutableStateOf(0.0) }
     LaunchedEffect(route) { route?.let { r -> if (r.meters > tripTotal) tripTotal = r.meters.toDouble() } }
@@ -346,15 +343,15 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
         val l = loc ?: return@LaunchedEffect
         val r = route ?: return@LaunchedEffect
         val hd = if (l.hasSpeed() && l.speed > 2f && l.hasBearing()) l.bearing else null
-        val pr = g.progress(LatLng(l.latitude, l.longitude), lastSeg, hd) ?: return@LaunchedEffect
-        lastSeg = pr.segIndex
+        val tr = tracker?.update(LatLng(l.latitude, l.longitude), hd, if (l.hasAccuracy()) l.accuracy else null) ?: return@LaunchedEffect
+        val pr = tr.progress
         progress = pr
         // Trancón adelante en la ruta: aviso una vez por tramo, entre 150 m y 1,2 km antes
         for (sp in r.traffic) {
             if (sp.speed != "TRAFFIC_JAM" || sp.startIdx <= pr.segIndex) continue
             val d = g.alongAt(sp.startIdx) - g.alongAt(pr.segIndex)
             if (d > 1200) break
-            if (d >= 150 && spoken.add("jam-${sp.startIdx}")) {
+            if (d >= 150 && spoken.add(r.points.getOrNull(sp.startIdx).let { "jam-%.3f,%.3f".format(it?.latitude ?: 0.0, it?.longitude ?: 0.0) })) {
                 voice.say("Ojo, trancón adelante en " + (if (d >= 1000) "un kilómetro" else "${((d / 50).toInt() * 50)} metros"))
             }
             break
@@ -373,11 +370,8 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
         }
         // Fuera de la ruta: recalcular
         // Solo con buena señal y varias lecturas seguidas lejos de la ruta (un salto del GPS no cuenta)
-        val goodFix = !l.hasAccuracy() || l.accuracy <= 30f
-        if (goodFix && pr.offRouteMeters > 55) offCount += if (pr.offRouteMeters > 120) 2 else 1
-        else if (pr.offRouteMeters < 35) offCount = 0
-        if (offCount >= 4 && System.currentTimeMillis() - lastReroute > 12_000) {
-            offCount = 0
+        if (tr.leftRoute && System.currentTimeMillis() - lastReroute > 12_000) {
+            tracker.rerouted()
             lastReroute = System.currentTimeMillis()
             voice.say("Recalculando ruta")
             rerouteTick++
@@ -393,7 +387,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
         } else if (pr.nextStep >= 0) {
             val st = r.steps[pr.nextStep]
             val d = pr.metersToNext
-            val key = pr.nextStep.toString()
+            val key = com.yeison.joylauncher.data.RoutePlan.stepKey(st)
             when {
                 d < 40 && spoken.add("$key-now") -> voice.say(st.instruction)
                 d in 40.0..200.0 && spoken.add("$key-near") ->
@@ -3233,26 +3227,6 @@ private fun SettingsButton(label: String, icon: ImageVector, primary: Boolean, o
         Spacer(Modifier.width(8.dp))
         Text(label, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
     }
-}
-
-/** ¿Las dos rutas van por el mismo camino? (casi todos sus puntos a menos de 35 m de la otra) */
-private fun samePath(a: RouteInfo, b: RouteInfo): Boolean {
-    if (a.points.size < 2 || b.points.size < 2) return false
-    val step = maxOf(1, a.points.size / 25)
-    var near = 0; var total = 0
-    var i = 0
-    while (i < a.points.size) {
-        val p = a.points[i]
-        var best = Double.MAX_VALUE
-        for (k in 0 until b.points.size - 1) {
-            val d = RouteGeometry.segDist(p, b.points[k], b.points[k + 1]).first
-            if (d < best) best = d
-            if (best < 35.0) break
-        }
-        if (best < 35.0) near++
-        total++; i += step
-    }
-    return total > 0 && near.toDouble() / total >= 0.85
 }
 
 data class Arrival(val name: String, val minutes: Int, val meters: Double)

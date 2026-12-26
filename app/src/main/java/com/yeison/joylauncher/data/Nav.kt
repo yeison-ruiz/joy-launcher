@@ -148,14 +148,14 @@ object Nav {
     suspend fun route(from: LatLng, to: LatLng): RouteInfo? = routes(from, to, false).firstOrNull()
 
     /** Ruta principal (la primera) y, si [alternatives], otras opciones para comparar con el tráfico. */
-    suspend fun routes(from: LatLng, to: LatLng, alternatives: Boolean = true): List<RouteInfo> = withContext(Dispatchers.IO) {
-        fun wp(p: LatLng) = JSONObject().put(
+    suspend fun routes(from: LatLng, to: LatLng, alternatives: Boolean = true, heading: Float? = null): List<RouteInfo> = withContext(Dispatchers.IO) {
+        fun wp(p: LatLng, dir: Float? = null) = JSONObject().put(
             "location", JSONObject().put(
                 "latLng", JSONObject().put("latitude", p.latitude).put("longitude", p.longitude)
-            )
+            ).apply { if (dir != null) put("heading", ((dir.toInt() % 360) + 360) % 360) }
         )
         val body = JSONObject()
-            .put("origin", wp(from))
+            .put("origin", wp(from, heading))   // andando: la ruta sale para donde vas, no te devuelve
             .put("destination", wp(to))
             .put("travelMode", "DRIVE")
             .put("routingPreference", "TRAFFIC_AWARE")

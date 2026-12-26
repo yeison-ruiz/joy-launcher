@@ -196,6 +196,10 @@ class LocationHub(context: Context, private val google: LocationSource = PlayLoc
     }
 
     private var googleFineAt = 0L
+
+    /** ¿Está llegando GPS bueno ahora mismo? (aunque estés parqueado y la flecha no se mueva) */
+    fun hasLiveFix(): Boolean = _location.value != null && lastGpsAt > 0L &&
+        android.os.SystemClock.elapsedRealtime() - lastGpsAt < 6000 && cbAcc <= 40f
     private var directOn = false
 
     /** Ubicación del servicio de Google. Precisa = vale como GPS; imprecisa (WiFi o antenas) = como red. */

@@ -105,4 +105,11 @@ class GoogleSourceTest {
         repeat(5) { second() }
         hub.onAppResumed(); assertEquals(2, google.starts)
     }
+
+    @Test fun parqueado_laRutaArrancaSinEsperar() {
+        hub.start()
+        for (t in 1..60) { second(); g(0.0, speed = 0f); assertTrue("Parqueado, segundo $t: creyó que no había GPS", hub.hasLiveFix()) }
+        repeat(8) { second() }
+        org.junit.Assert.assertFalse("Con el GPS callado dijo que estaba vivo", hub.hasLiveFix())
+    }
 }
