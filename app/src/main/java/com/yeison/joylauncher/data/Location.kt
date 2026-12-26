@@ -41,6 +41,8 @@ class LocationHub(context: Context, private val google: LocationSource = PlayLoc
     private var real: Location? = null     // última posición buena de verdad
     private var estimating = false         // lo que se ve ahora es calculado
     private var estAt = 0L
+    private var velN = 0.0                 // velocidad calculada, m/s al norte y al oriente
+    private var velE = 0.0
     private var hintAt = 0L
     private var directAt = 0L
 
@@ -48,24 +50,34 @@ class LocationHub(context: Context, private val google: LocationSource = PlayLoc
     private fun estimate(now: Long, hint: Location?) {
         val base = _location.value ?: return
         val dt = ((now - maxOf(lastAcceptAt, estAt)) / 1000.0).coerceIn(0.0, 5.0)
-        if (dt < 0.5 || !base.hasBearing()) return
-        var v = if (hint != null && hint.hasSpeed() && hint.speed <= 55f && hint.speed > 0f) hint.speed.toDouble()
-                else if (_speedKmh.value > 0) base.speed.toDouble() else 0.0
-        val h = Math.toRadians(base.bearing.toDouble())
+        if (dt < 0.5) return
+        if (!estimating) {
+            val v0 = if (_speedKmh.value > 0) base.speed.toDouble() else 0.0
+            if (v0 > 0 && !base.hasBearing()) return
+            val h = Math.toRadians(base.bearing.toDouble()); velN = v0 * Math.cos(h); velE = v0 * Math.sin(h)
+        }
         val kx = 111_320.0 * Math.cos(Math.toRadians(base.latitude))
-        var n = v * dt * Math.cos(h); var e = v * dt * Math.sin(h)
+        var n = velN * dt; var e = velE * dt
+        var hold = false
         if (hint != null) {
             hintAt = now
+            // Diferencia entre lo calculado y lo que dice la lectura: corrige un poco la posición y un poco la velocidad
             val rn = (hint.latitude - base.latitude) * 110_540.0 - n
             val re = (hint.longitude - base.longitude) * kx - e
-            // Sin velocidad reportada (o siempre en 0) se deduce de si la flecha se va quedando o adelantando
-            if (!hint.hasSpeed() || hint.speed <= 0f) v = (v + 0.12 * (rn * Math.cos(h) + re * Math.sin(h))).coerceIn(0.0, 45.0)
-            n += 0.3 * rn; e += 0.3 * re
-        } else if (now - lastGpsAt > 6_000) v *= Math.pow(0.92, dt)   // mucho rato a ciegas: va soltando
-        if (v < 0.8) v = 0.0
-        val dir = if (hint != null && hint.hasBearing() && v > 2) hint.bearing
-                  else if (hint != null && v > 2 && Math.hypot(n, e) > 5) ((Math.toDegrees(Math.atan2(e, n)) + 360) % 360).toFloat()
-                  else base.bearing
+            velN += 0.09 * rn / dt; velE += 0.09 * re / dt
+            n += 0.35 * rn; e += 0.35 * re
+            val said = if (hint.hasSpeed() && hint.speed > 0f && hint.speed <= 55f) hint.speed.toDouble() else 0.0
+            val mag = Math.hypot(velN, velE)
+            if (said > 0) {
+                if (hint.hasBearing()) { val h = Math.toRadians(hint.bearing.toDouble()); velN = said * Math.cos(h); velE = said * Math.sin(h) }
+                else if (mag > 0.5) { velN *= said / mag; velE *= said / mag }
+            }
+            hold = Math.hypot(velN, velE) < 1.5 && Math.hypot(rn, re) < 20   // casi quieto: no baila
+        } else if (now - lastGpsAt > 6_000) { val k = Math.pow(0.92, dt); velN *= k; velE *= k }   // mucho rato a ciegas: va soltando
+        if (hold) { n = 0.0; e = 0.0 }
+        val mag = Math.hypot(velN, velE)
+        val v = if (hold || mag < 0.8) 0.0 else mag
+        val dir = if (v > 1.5) ((Math.toDegrees(Math.atan2(velE, velN)) + 360) % 360).toFloat() else base.bearing
         estimating = true; estAt = now
         _speedKmh.value = (v * 3.6).toInt()
         _location.value = Location("calculada").apply {
@@ -267,7 +279,7 @@ class LocationHub(context: Context, private val google: LocationSource = PlayLoc
         val l = Location(loc).apply { provider = if (fine) LocationManager.GPS_PROVIDER else LocationManager.NETWORK_PROVIDER }
         if (fine) googleFineAt = now
         else if (loc.hasAccuracy() && loc.accuracy <= 100f && real != null && lastGpsAt > 0L && now - lastGpsAt < 60_000 &&
-            (_speedKmh.value > 0 || (loc.hasSpeed() && loc.speed > 2.5f))) {
+            (estimating || _speedKmh.value > 0 || (loc.hasSpeed() && loc.speed > 2.5f))) {
             // Impreciso pero andando: corrige de a poco (si el GPS directo está dando bueno, manda ese)
             if (directAt == 0L || now - directAt > 2500) estimate(now, loc)
             return
