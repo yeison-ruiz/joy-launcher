@@ -17,6 +17,11 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.11.1"
+      - name: Guardar herramienta de pruebas
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-4.14.1-31-34
       - name: Pruebas unitarias
         run: gradle testDebugUnitTest --no-daemon
       - name: Compila la app

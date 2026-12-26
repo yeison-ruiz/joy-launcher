@@ -39,6 +39,11 @@ jobs:
           mv vosk-model-small-es-0.42 app/src/main/assets/model-es
           echo "es-0.42" > app/src/main/assets/model-es/uuid
 
+      - name: Guardar herramienta de pruebas
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-4.14.1-31-34
       - name: Pruebas unitarias (si fallan, no se publica)
         run: gradle testDebugUnitTest --no-daemon
 
