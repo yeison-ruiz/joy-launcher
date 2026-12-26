@@ -322,6 +322,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
     voice.enabled = voiceOn
     val geo = remember(route) { route?.let { RouteGeometry(it.points, it.steps) } }
     var progress by remember { mutableStateOf<Progress?>(null) }
+    var progressAt by remember { mutableLongStateOf(0L) }
     val tracker = remember(geo) { geo?.let { com.yeison.joylauncher.data.RouteTracker(it) } }
     // Lo ya dicho dura todo el viaje: antes, al refrescar el tráfico cada 2 min, volvía a decir "Ruta lista" y los giros
     val spoken = remember(destination) { mutableSetOf<String>() }
@@ -345,6 +346,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
         val hd = if (l.hasSpeed() && l.speed > 2f && l.hasBearing()) l.bearing else null
         val tr = tracker?.update(LatLng(l.latitude, l.longitude), hd, if (l.hasAccuracy()) l.accuracy else null) ?: return@LaunchedEffect
         val pr = tr.progress
+        progressAt = l.elapsedRealtimeNanos
         progress = pr
         // Trancón adelante en la ruta: aviso una vez por tramo, entre 150 m y 1,2 km antes
         for (sp in r.traffic) {
@@ -924,6 +926,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                         carSnap = roadPos,
                         onLongPress = { ll -> saveDraft = Place("", "", ll) to true },
                         picks = nearbyPlaces.orEmpty().map { it.latLng },
+                        progressAt = progressAt,
                     )
                 } else {
                 MapPanel(

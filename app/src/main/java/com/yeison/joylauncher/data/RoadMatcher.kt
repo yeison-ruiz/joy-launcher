@@ -29,6 +29,7 @@ object RoadMatcher {
     private var rawLat = 0.0
     private var rawLng = 0.0
     private var badCount = 0
+    private var snapLine: Line? = null
 
     /** Cuántas calles hay en memoria. */
     val roadCount: Int @Synchronized get() = cache.size
@@ -76,6 +77,7 @@ object RoadMatcher {
         } else null
 
         var best: DoubleArray? = null
+        var bestLine: Line? = null
         var bestHeading = 0.0
         var bestScore = Double.MAX_VALUE
         val maxDist = (accuracy.toDouble() * 1.5).coerceIn(25.0, 50.0)
@@ -94,7 +96,7 @@ object RoadMatcher {
             if (pred != null) score += 0.7 * meters(n.lat, n.lng, pred[0], pred[1])
             else if (hasSnap) score += 0.4 * meters(n.lat, n.lng, snapLat, snapLng)
             if (score < bestScore) {
-                bestScore = score; best = doubleArrayOf(n.lat, n.lng)
+                bestScore = score; best = doubleArrayOf(n.lat, n.lng); bestLine = line
                 // Sentido de la calle según para dónde vas
                 val h = n.heading
                 val ref = bearing?.toDouble() ?: snapHeading ?: h
@@ -112,7 +114,7 @@ object RoadMatcher {
                 if (jump > allowed && badCount < (if (moving) 3 else 1)) { badCount++; return keepGoing(pred, now, "Flecha: ignoré un brinco del GPS") }
             }
             badCount = 0
-            snapLat = b[0]; snapLng = b[1]; snapHeading = bestHeading; snapAt = now; hasSnap = true
+            snapLat = b[0]; snapLng = b[1]; snapHeading = bestHeading; snapAt = now; hasSnap = true; snapLine = bestLine
             rawLat = lat; rawLng = lng
             status = "Flecha pegada a la calle ✔ (${cache.size} calles en memoria)"
             return LatLng(b[0], b[1]) to bestHeading
@@ -131,7 +133,23 @@ object RoadMatcher {
         return LatLng(snapLat, snapLng) to (snapHeading ?: 0.0)
     }
 
-    fun reset() { hasSnap = false; badCount = 0 }
+    fun reset() { hasSnap = false; badCount = 0; snapLine = null }
+
+    /** Dónde estarás [meters] más adelante, sin salirte de la calle en la que vas. */
+    @Synchronized fun ahead(meters: Double): Pair<LatLng, Double>? {
+        val h = snapHeading ?: return null
+        if (!hasSnap) return null
+        val from = LatLng(snapLat, snapLng)
+        val pts = snapLine?.pts?.map { LatLng(it[0], it[1]) } ?: return from to h
+        var seg = 0; var bd = Double.MAX_VALUE
+        for (i in 0 until pts.size - 1) {
+            val d = RouteGeometry.segDist(from, pts[i], pts[i + 1]).first
+            if (d < bd) { bd = d; seg = i }
+        }
+        if (bd > 8) return from to h
+        var diff = abs(((RouteGeometry.bearing(pts[seg], pts[seg + 1]) - h) % 360 + 360) % 360); if (diff > 180) diff = 360 - diff
+        return ArrowMotion.walk(pts, seg, from, meters, forward = diff < 90)
+    }
 
     /** Solo para pruebas: olvida todas las calles. */
     @Synchronized internal fun clearAll() { cache.clear(); reset() }

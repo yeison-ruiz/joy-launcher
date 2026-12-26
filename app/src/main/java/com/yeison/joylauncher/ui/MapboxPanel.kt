@@ -70,10 +70,11 @@ private class JoyLocationProvider : LocationProvider {
     override fun unRegisterLocationConsumer(locationConsumer: LocationConsumer) {
         if (consumer === locationConsumer) consumer = null
     }
-    fun update(p: Point, bearing: Double) {
+    /** Velocidad pareja durante [ms]: así la flecha se desliza en vez de frenar y arrancar en cada lectura. */
+    fun update(p: Point, bearing: Double, ms: Long) {
         last = p to bearing
-        consumer?.onLocationUpdated(p)
-        consumer?.onBearingUpdated(bearing)
+        consumer?.onLocationUpdated(p, options = { duration = ms; interpolator = android.view.animation.LinearInterpolator() })
+        consumer?.onBearingUpdated(bearing, options = { duration = minOf(ms, 700L) })
     }
 }
 
@@ -221,6 +222,7 @@ fun MapboxPanel(
     carSnap: com.google.android.gms.maps.model.LatLng? = null,
     onLongPress: ((com.google.android.gms.maps.model.LatLng) -> Unit)? = null,
     picks: List<com.google.android.gms.maps.model.LatLng> = emptyList(),
+    progressAt: Long = 0L,
 ) {
     val longPress = androidx.compose.runtime.rememberUpdatedState(onLongPress)
     val ctx = LocalContext.current
@@ -557,33 +559,46 @@ fun MapboxPanel(
         }
     }
     // Posición del carro y cámara que lo sigue (carro siempre abajo, viendo el camino)
-    LaunchedEffect(mapView, location, progress?.snapped, carSnap, follow, is3D, roadsReady.value) {
+    val motion = remember { com.yeison.joylauncher.data.ArrowMotion() }
+    LaunchedEffect(mapView, location, progress?.snapped, progressAt, carSnap, follow, is3D, roadsReady.value) {
         val mv = mapView ?: return@LaunchedEffect
         val l = location ?: return@LaunchedEffect
+        // Llegó una lectura nueva pero el avance en la ruta todavía es el de la anterior: ya viene en camino.
+        // (Dibujar con el viejo movía la flecha dos veces por lectura, la primera hacia atrás.)
+        if (progress != null && progressAt != l.elapsedRealtimeNanos) return@LaunchedEffect
         val moving = l.hasSpeed() && l.speed > 1.5f
-        var matchedHeading: Double? = null
+        val plan = motion.plan(l.elapsedRealtimeNanos / 1_000_000L, android.os.SystemClock.elapsedRealtime(), if (l.hasSpeed()) l.speed else 0f)
         // Con ruta: la flecha va pegada a la ruta. Solo se suelta si llevas 3 lecturas seguidas a más de 60 m
         // (antes bastaba pasar de 40 m una vez y saltaba a la calle de al lado)
         val onRoute = routeLock.onRoute(progress)
-        val car: Point = if (onRoute && progress != null) {
+        val cur = mv.mapboxMap.cameraState.bearing
+        val heading: Double
+        val spot: com.google.android.gms.maps.model.LatLng
+        if (onRoute && progress != null) {
             RoadMatcher.reset()
-            Point.fromLngLat(progress.snapped.longitude, progress.snapped.latitude)
+            val pts = route?.points
+            if (pts != null && progress.segIndex < pts.size - 1) {
+                val (p, b) = com.yeison.joylauncher.data.ArrowMotion.walk(pts, progress.segIndex, progress.snapped, plan.meters)
+                spot = p; heading = b
+            } else { spot = progress.snapped; heading = progress.bearing.toDouble() }
         } else {
             // Cálculo rápido con las calles que ya están en memoria (siempre termina: la flecha siempre se mueve)
             val m = RoadMatcher.match(l.latitude, l.longitude, if (l.hasAccuracy()) l.accuracy else 20f,
                 if (l.hasSpeed()) l.speed else 0f, if (moving && l.hasBearing()) l.bearing else null, System.currentTimeMillis())
-            if (m != null) { matchedHeading = m.second; Point.fromLngLat(m.first.longitude, m.first.latitude) }
-            else Point.fromLngLat(l.longitude, l.latitude)
+            val next = if (m != null && moving) RoadMatcher.ahead(plan.meters) else null
+            when {
+                next != null -> { spot = next.first; heading = next.second }
+                m != null -> { spot = m.first; heading = if (moving) m.second else cur }
+                else -> {
+                    heading = if (moving && l.hasBearing()) l.bearing.toDouble() else cur
+                    val here = com.google.android.gms.maps.model.LatLng(l.latitude, l.longitude)
+                    spot = if (moving && l.hasBearing()) com.yeison.joylauncher.data.ArrowMotion.straight(here, heading, plan.meters) else here
+                }
+            }
         }
+        val car = motion.noReverse(spot, heading).let { Point.fromLngLat(it.longitude, it.latitude) }
         lastCar.value = car
-        val cur = mv.mapboxMap.cameraState.bearing
-        val heading = when {
-            onRoute && progress != null -> progress.bearing.toDouble()
-            moving && matchedHeading != null -> matchedHeading
-            moving && l.hasBearing() -> l.bearing.toDouble()
-            else -> cur
-        }
-        provider.update(car, heading)
+        provider.update(car, heading, plan.durationMs)
         if (!follow) return@LaunchedEffect
         val kmh = if (l.hasSpeed()) l.speed * 3.6f else 0f
         val zoom = if (!is3D) 16.0 else (baseZoom - when {
@@ -598,6 +613,7 @@ fun MapboxPanel(
             // Relleno arriba: el carro queda en la parte de abajo de la pantalla
             .padding(EdgeInsets(if (is3D) h * 0.42 else 0.0, 0.0, if (is3D) h * 0.05 else 0.0, 0.0))
             .build()
-        mv.camera.easeTo(cam, MapAnimationOptions.mapAnimationOptions { duration(600) })
+        // La cámara va al mismo paso que la flecha
+        mv.camera.easeTo(cam, MapAnimationOptions.mapAnimationOptions { duration(plan.durationMs); interpolator(android.view.animation.LinearInterpolator()) })
     }
 }

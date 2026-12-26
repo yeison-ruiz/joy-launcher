@@ -38,6 +38,7 @@ class LocationHub(context: Context, private val google: LocationSource = PlayLoc
     private val hist = ArrayDeque<Location>()
     @Volatile private var lastGpsAt = 0L
     private var lastFineAt = 0L
+    private var wasMoving = false
     private var lastRawDist = 0f
     private var departStreak = 0
     // Velocidad del chip GPS (NMEA). Solo se confía en ella si alguna vez marcó que ibas andando:
@@ -151,6 +152,8 @@ class LocationHub(context: Context, private val google: LocationSource = PlayLoc
                 // Con el servicio de Google no se toca el chip, igual que Google Maps. Si no responde en 25 s
                 // entra además el GPS directo; y cada minuto se le vuelve a pedir a Google.
                 if (!directOn && noFix > 25_000) startDirect(!preciseDenied)
+                // Google ya responde parejo: se suelta el respaldo, que solo gasta procesador
+                if (directOn && noFix < 3_000 && googleFineAt > 0L) { if (++googleSteady >= 5) stopDirect() } else googleSteady = 0
                 if (noFix > 60_000 && now - actedAt > 60_000) { actedAt = now; askGoogle() }
             } else when (GpsHealth.action(health(now), noFix, now - actedAt)) {
                 GpsHealth.Action.RESTART -> {
@@ -248,7 +251,11 @@ class LocationHub(context: Context, private val google: LocationSource = PlayLoc
                     var path = 0f
                     for (i in 1 until seq.size) path += seq[i - 1].distanceTo(seq[i])
                     val net = old.distanceTo(loc)
-                    if (net > maxOf(accNow * 2f, 12f) && path > 0f && net / path > 0.75f) net / age(old) else 0f
+                    // Para arrancar se exige un avance claro; ya andando basta con seguir avanzando (trancón).
+                    // (Antes el mínimo crecía con la "precisión": con 20 m pedía 40 m, y a menos de 35 km/h te creía quieto.)
+                    val going = path > 0f && if (wasMoving) net > 6f && net / path > 0.7f
+                                             else net > (accNow * 2f).coerceIn(12f, 16f) && net / path > 0.75f
+                    if (going) net / age(old) else 0f
                 } else 0f
             }
             val reported = if (loc.hasSpeed()) loc.speed else 0f
@@ -259,10 +266,11 @@ class LocationHub(context: Context, private val google: LocationSource = PlayLoc
             if (chipStuck >= 6) { chipTrusted = false; chipStuck = 0 }
             val chip = chipFresh(now)
             val speedMs = (if (chip) chipSpeed else maxOf(reported, computed)).let { if (it > 55f) 0f else it }
+            wasMoving = speedMs >= 1f
             hist.addLast(Location(loc)); while (hist.size > 12) hist.removeFirst()   // más de 200 km/h en el carro: dato malo, se ignora
             summary = "Fuente: ${if (googleFineAt > 0L && now - googleFineAt < 4000) "Google" else if (loc.provider == LocationManager.GPS_PROVIDER) "GPS directo" else "red"} · precisión: ${if (loc.hasAccuracy()) loc.accuracy.toInt().toString() + " m" else "?"} · " +
                 "velocidad: ${(speedMs * 3.6f).toInt()} km/h" +
-                (if (chip) " (del chip GPS ✔)" else if (chipSpeed >= 0f) " (el chip la manda en 0)" else " (calculada)") +
+                (if (chip) " (del chip GPS ✔)" else if (reported >= computed && reported > 0.5f) " (del GPS)" else " (calculada)") +
                 if (preciseDenied) " · ⚠ ubicación APROXIMADA" else ""
             publishStatus(now)
 
@@ -290,7 +298,7 @@ class LocationHub(context: Context, private val google: LocationSource = PlayLoc
                 // Anti-temblor estando quieto, pero con tope: nunca ignora más de 25 m
                 val acc = if (loc.hasAccuracy()) loc.accuracy else 15f
                 // Quieto: el GPS "baila" 5–20 m solo. Se ignora ese baile (margen firme)...
-                val jitter = (acc * 3f).coerceIn(15f, 35f)
+                val jitter = (acc * 3f).coerceIn(15f, 25f)
                 // Se compara con el PROMEDIO de las lecturas estando quieto (no con una sola, que también baila)
                 if (!anchorOn) { anchorLat = prev.latitude; anchorLng = prev.longitude; anchorOn = true }
                 anchorLat += (loc.latitude - anchorLat) * 0.1
@@ -321,7 +329,7 @@ class LocationHub(context: Context, private val google: LocationSource = PlayLoc
             outliers = 0
             // Suavizado: andando, la flecha se mueve parejo en vez de a brincos (mezcla con la posición anterior)
             if (prev != null && moving && prev.distanceTo(loc) < 60f) {
-                val a = if (accNow <= 8f) 0.85 else 0.65
+                val a = if (accNow <= 12f) 0.95 else 0.8   // poco suavizado: cada punto de suavizado es atraso
                 loc.latitude = prev.latitude + (loc.latitude - prev.latitude) * a
                 loc.longitude = prev.longitude + (loc.longitude - prev.longitude) * a
             }
@@ -360,6 +368,13 @@ class LocationHub(context: Context, private val google: LocationSource = PlayLoc
         if (running && !fine) _status.value = "⚠ La ubicación está en APROXIMADA: cámbiala a PRECISA"
     }
 
+    private var googleSteady = 0
+    private fun stopDirect() {
+        directOn = false; googleSteady = 0; chipTrusted = false; chipSpeed = -1f
+        runCatching { lm.removeUpdates(listener) }
+        runCatching { lm.removeNmeaListener(nmeaListener) }
+        runCatching { lm.unregisterGnssStatusCallback(gnss) }
+    }
     private var googleOn = false
     private val store = appContext.getSharedPreferences("joy_last_pos", Context.MODE_PRIVATE)
     private var savedAt = 0L
