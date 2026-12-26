@@ -30,7 +30,9 @@ class RealTimeTest {
      * Cada 0,1 s compara la flecha DIBUJADA con dónde está el carro de verdad.
      */
     private fun drive(acc: Float, noise: Double, late: Int = 500, skipS: Int = 12, secs: Int = 90, speedAt: (Double) -> Double): Out {
-        val google = Fake(); val hub = LocationHub(ApplicationProvider.getApplicationContext<Application>(), google); hub.start()
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        org.robolectric.Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION)
+        val google = Fake(); val hub = LocationHub(app, google); hub.start()
         val pts = (0..3000 step 20).map { Sim.ll(it.toDouble(), 0.0) }
         val tracker = RouteTracker(RouteGeometry(pts, emptyList())); val motion = ArrowMotion(); val r = Random(2)
         val truth = ArrayList<Double>(); var pos = 0.0
