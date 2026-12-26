@@ -35,6 +35,7 @@ class GpsLossTest {
     @Before fun setUp() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+        if (::hub.isInitialized) hub.stop()   // si no, el anterior sigue pidiendo y se roba las lecturas
         hub = LocationHub(app, google); hub.start()
     }
     private fun second() { ShadowSystemClock.advanceBy(Duration.ofMillis(1000)); shadowOf(Looper.getMainLooper()).idle() }
@@ -129,10 +130,9 @@ class GpsLossTest {
 
     @Test fun siFrenasConGpsImpreciso_laFlechaPara() {
         for (reports in listOf(true, false)) {
-            setUp(); val r = Random(8); var n = 0.0; val log = StringBuilder("OK? flecha DBG ")
-            for (t in 1..20) { second(); n += 11; g(n, 0.0, 6f, if (reports) 11f else null); log.append("$t:${hub.location.value?.let { "${Sim.north(LatLng(it.latitude, it.longitude)).toInt()}/${it.provider}/${it.speed}" }}|${hub.speedKmh.value} ") }
-            for (t in 1..40) { second(); if (t < 14) log.append("${hub.location.value?.let { "${Sim.north(LatLng(it.latitude, it.longitude)).toInt()}/${it.provider}/${it.speed}" }}|${hub.speedKmh.value} "); g(n + r.nextGaussian() * 6, r.nextGaussian() * 6, 45f, if (reports) 0f else null) }
-            println(log)
+            setUp(); val r = Random(8); var n = 0.0
+            for (t in 1..20) { second(); n += 11; g(n, 0.0, 6f, if (reports) 11f else null) }
+            for (t in 1..40) { second(); g(n + r.nextGaussian() * 6, r.nextGaussian() * 6, 45f, if (reports) 0f else null) }
             assertTrue("Frenaste y la flecha quedó a ${off(n).toInt()} m (velocidad reportada: $reports)", off(n) < 35)
         }
     }
