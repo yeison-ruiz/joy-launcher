@@ -99,7 +99,10 @@ import com.yeison.joylauncher.data.Voice
 import com.yeison.joylauncher.data.Spotify
 import com.yeison.joylauncher.data.Groq
 import com.yeison.joylauncher.data.CrashLog
+import com.yeison.joylauncher.data.Departure
+import com.yeison.joylauncher.data.Greeting
 import com.yeison.joylauncher.data.MusicDuck
+import com.yeison.joylauncher.data.StartRule
 import com.yeison.joylauncher.data.MicTest
 import com.yeison.joylauncher.data.WakeWord
 import com.yeison.joylauncher.data.Actions
@@ -202,11 +205,15 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
     }
 
     var appResumed by remember { mutableStateOf(true) }
+    // Se da cuenta de cuándo prendes el carro (para saludar)
+    val power = remember { com.yeison.joylauncher.data.PowerWatch(context) }
+    DisposableEffect(Unit) { power.start(); onDispose { power.stop() } }
     // ---- Revisar acceso a música al volver a la app ----
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val obs = LifecycleEventObserver { _, e ->
             if (e == Lifecycle.Event.ON_RESUME) {
+                power.touch()
                 media.checkAccess(); appResumed = true; permsTick++
                 hasLocation = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
                     ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
@@ -816,6 +823,71 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
     LaunchedEffect(askReplyTick) {
         if (askReplyTick > 0) { delay(2200); if (pendingReply != null && !listening) startListening() }
     }
+    // ---- Saludo al prender el carro ----
+    val carStarted by power.started.collectAsState()
+    var welcome by remember { mutableStateOf<Pair<Greeting.Moment, String>?>(null) }
+    var leaving by remember { mutableStateOf<List<Departure.Option>>(emptyList()) }
+    var leavingMin by remember { mutableStateOf<Map<Int, Int>>(emptyMap()) }
+    // Lo que va aprendiendo: a dónde pones ruta y a qué hora (queda en la pantalla)
+    LaunchedEffect(destination) {
+        val d = destination ?: return@LaunchedEffect
+        leaving = emptyList()
+        if (d.name != "Punto en el mapa") withContext(kotlinx.coroutines.Dispatchers.IO) {
+            Departure.record(context, Departure.Spot(d.name, d.address, d.latLng.latitude, d.latLng.longitude))
+        }
+    }
+    LaunchedEffect(carStarted, appResumed) {
+        if (carStarted == 0L || !appResumed) return@LaunchedEffect
+        val late = android.os.SystemClock.elapsedRealtime() - carStarted > 60_000
+        power.consume()
+        // Si ya vas andando, con ruta puesta o Joy apareció tarde, no se atraviesa
+        if (late || !hasLocation || destination != null || location.speedKmh.value > 5) return@LaunchedEffect
+        scope.launch {
+            val okClock = StartRule.clockOk(System.currentTimeMillis())
+            val cal = java.util.Calendar.getInstance()
+            val hour = if (okClock) cal.get(java.util.Calendar.HOUR_OF_DAY) else 12
+            val m = if (okClock) Greeting.moment(hour) else Greeting.Moment.UNKNOWN
+            welcome = m to if (okClock) SimpleDateFormat("h:mm · EEEE", Locale("es", "CO")).format(Date()) else ""
+            // La voz sale con el carro; si a los 3,5 s no ha cargado, se queda callada en vez de hablar tarde
+            var waited = 900L
+            delay(waited)
+            while (!voice.isReady && waited < 3500) { delay(200); waited += 200 }
+            val vol = Greeting.volume(hour)
+            if (voice.isReady && !listening) {
+                MusicDuck.duck(context, 4000)
+                voice.greet(Greeting.hello(m, "Yeison", cal.get(java.util.Calendar.DAY_OF_YEAR)), vol)
+            }
+            delay((WELCOME_MS - waited).coerceAtLeast(0) + 300)
+            if (destination != null) return@launch
+            val here = location.location.value
+            val opts = Departure.options(context, here?.latitude, here?.longitude)
+            leavingMin = emptyMap()
+            leaving = opts
+            if (opts.isEmpty() || here == null) return@launch
+            // Los minutos llegan cuando la pantalla coge internet
+            val from = LatLng(here.latitude, here.longitude)
+            for (n in 1..18) {
+                if (leaving !== opts) return@launch
+                opts.forEachIndexed { i, o ->
+                    if (i !in leavingMin) Nav.routes(from, LatLng(o.spot.lat, o.spot.lng), alternatives = false).firstOrNull()
+                        ?.let { r -> leavingMin = leavingMin + (i to maxOf(1, (r.seconds + 30) / 60)) }
+                }
+                if (0 in leavingMin) break
+                delay(5000)
+            }
+            if (leaving === opts && 0 in leavingMin && location.speedKmh.value <= 5 && !listening && destination == null) {
+                MusicDuck.duck(context, 5000)
+                voice.greet(Greeting.ask(opts, leavingMin[0]), vol)
+            }
+        }
+    }
+    // La tarjeta se quita sola: a los 3 minutos, o a los 40 s de ir andando
+    LaunchedEffect(leaving) {
+        if (leaving.isEmpty()) return@LaunchedEffect
+        var moving = 0
+        for (s in 1..180) { delay(1000); if (location.speedKmh.value > 10) moving++; if (moving >= 40) break }
+        leaving = emptyList()
+    }
     // Mensajes que llegan: tarjeta + lectura en voz alta
     LaunchedEffect(Unit) {
         Messages.incoming.collect { m ->
@@ -1158,6 +1230,23 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                             .padding(start = 270.dp, end = 14.dp, bottom = 14.dp)
                     )
                 }
+                // Al prender el carro: tus lugares a un toque
+                AnimatedVisibility(
+                    visible = leaving.isNotEmpty() && destination == null && nearbyPlaces == null && aiAnswer == null,
+                    enter = slideInHorizontally { it / 2 } + fadeIn(),
+                    exit = fadeOut(),
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(start = 270.dp, end = 14.dp, bottom = 146.dp)
+                ) {
+                    val shown = remember { leaving }
+                    DepartureCard(
+                        options = shown,
+                        minutes = leavingMin,
+                        onPick = { o -> goTo(Place(o.spot.name, o.spot.address, LatLng(o.spot.lat, o.spot.lng)), say = false)
+                            reply(if (o.home) "Vamos para la casa" else "Listo, vamos: ${o.spot.name}") },
+                        onOther = { leaving = emptyList(); showSearch = true },
+                        onClose = { leaving = emptyList() },
+                    )
+                }
                 // Respuesta larga de la IA, encima de la barra del asistente
                 aiAnswer?.let { ans ->
                     Row(
@@ -1370,6 +1459,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                 },
             )
         }
+        welcome?.let { (m, line) -> WelcomeOverlay(m, "Yeison", line) { welcome = null } }
     }
 }
 

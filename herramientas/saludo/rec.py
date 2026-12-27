@@ -1,0 +1,5 @@
+h=open('head.html').read(); sc=open('scene.js').read()
+sc=sc.replace("antialias:true}","antialias:true,preserveDrawingBuffer:true}").replace("r.setPixelRatio(Math.min(window.devicePixelRatio||1,2))","r.setPixelRatio(1.5)")
+sc=sc.replace("play();(function loop","window.API=api;(function loop").replace("requestAnimationFrame(loop);var t=","return;var t=")
+h=h.replace('id="sjc"','id="sjc" style="width:1024px;height:600px;border-radius:0"').replace('https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js','node_modules/three/build/three.min.js')
+open('rec.html','w').write(h+open('/tmp/car/car3.js').read()+sc+'</script>')

@@ -332,6 +332,15 @@ class Voice(context: Context, private val prefs: Prefs) {
         } else speakNow(text)
     }
 
+    val isReady get() = ready
+
+    /** Saludo al prender: solo si la voz ya cargó. Nunca queda pendiente para hablar tarde. */
+    fun greet(text: String, volume: Float): Boolean {
+        if (!ready) return false
+        val b = android.os.Bundle().apply { putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, volume) }
+        return runCatching { tts.speak(text, TextToSpeech.QUEUE_ADD, b, "joy-hola-" + System.currentTimeMillis()) }.getOrDefault(TextToSpeech.ERROR) == TextToSpeech.SUCCESS
+    }
+
     private fun speakNow(text: String) {
         if (!ready) { pending = text; return }
         val r = runCatching { tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "joy-" + System.currentTimeMillis()) }
