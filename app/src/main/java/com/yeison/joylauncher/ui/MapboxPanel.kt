@@ -223,6 +223,7 @@ fun MapboxPanel(
     onLongPress: ((com.google.android.gms.maps.model.LatLng) -> Unit)? = null,
     picks: List<com.google.android.gms.maps.model.LatLng> = emptyList(),
     progressAt: Long = 0L,
+    speedKmh: Int = 0,
 ) {
     val longPress = androidx.compose.runtime.rememberUpdatedState(onLongPress)
     val ctx = LocalContext.current
@@ -428,8 +429,9 @@ fun MapboxPanel(
     // Tu posición: el sedán blanco en 3D. Si la pantalla no puede con él, vuelve sola la flecha.
     val marker = remember {
         val ok = runCatching { ctx.assets.open("joy_sedan.glb").close() }.isSuccess
-        com.yeison.joylauncher.data.MarkerChoice(startWithCar = ok && prefs.arrowForVersion != com.yeison.joylauncher.BuildConfig.VERSION_CODE)
+        com.yeison.joylauncher.data.MarkerChoice(startWithCar = ok && prefs.arrowForVersion != com.yeison.joylauncher.BuildConfig.VERSION_CODE, withLights = true)
     }
+    var showLights by remember { mutableStateOf(marker.lights) }
     var showCar by remember { mutableStateOf(marker.car) }
     LaunchedEffect(mapView, carScale.value, carRot.value, showCar) {
         val mv = mapView ?: return@LaunchedEffect
@@ -495,6 +497,7 @@ fun MapboxPanel(
             delay(60)
         }
     }
+    CarLightsEffect(mapView, styleReady, showCar && showLights, carScale.value, location, speedKmh)
     // Mide si el carrito pone lento el mapa (solo cuenta andando) y decide solo, sin ajustes
     val curFollow = androidx.compose.runtime.rememberUpdatedState(follow)
     val curSpeed = androidx.compose.runtime.rememberUpdatedState(location?.let { if (it.hasSpeed()) it.speed else 0f } ?: 0f)
@@ -506,6 +509,7 @@ fun MapboxPanel(
             override fun run() {
                 marker.second(frames.getAndSet(0), curFollow.value && curSpeed.value > 3f)
                 if (showCar != marker.car) showCar = marker.car
+                if (showLights != marker.lights) showLights = marker.lights
                 if (marker.settledOnArrow) { prefs.arrowForVersion = com.yeison.joylauncher.BuildConfig.VERSION_CODE; sub?.cancel() }
                 else h.postDelayed(this, 1000)
             }
@@ -682,5 +686,81 @@ fun MapboxPanel(
             .build()
         // La cámara va al mismo paso que la flecha
         mv.camera.easeTo(cam, MapAnimationOptions.mapAnimationOptions { duration(plan.durationMs); interpolator(android.view.animation.LinearInterpolator()) })
+    }
+}
+
+private const val LAMPS = "joy-farolas"
+private const val BRAKE = "joy-freno"
+
+/**
+ * El sedán vivo: farolas de noche y luz roja al frenar, dibujadas sobre el piso debajo del carrito.
+ * Son dos imágenes que giran con él; apagadas no cuestan nada, y el modelo 3D nunca se recarga.
+ */
+@Composable
+private fun CarLightsEffect(mapView: MapView?, styleReady: Boolean, on: Boolean, carScale: Float, location: android.location.Location?, speedKmh: Int) {
+    val ctx = LocalContext.current
+    val loc = androidx.compose.runtime.rememberUpdatedState(location)
+    val kmh = androidx.compose.runtime.rememberUpdatedState(speedKmh)
+    LaunchedEffect(mapView, styleReady, on, carScale) {
+        val mv = mapView ?: return@LaunchedEffect
+        val st = (if (styleReady && on) mv.mapboxMap.getStyle() else null) ?: return@LaunchedEffect
+        val size = 300.0 * ctx.resources.displayMetrics.density / 512.0 * (carScale / 18.0)
+        var at: Point? = null
+        var dir = 0.0
+        val level = doubleArrayOf(0.0, 0.0)       // farolas, freno
+        val ids = listOf(LAMPS, BRAKE)
+        fun place(id: String) = runCatching {
+            val p = at ?: return@runCatching
+            st.setStyleLayerProperty(id, "location", Value.valueOf(listOf(Value.valueOf(p.latitude()), Value.valueOf(p.longitude()), Value.valueOf(0.0))))
+            st.setStyleLayerProperty(id, "bearing", Value.valueOf(dir))
+        }
+        val onPos = com.mapbox.maps.plugin.locationcomponent.OnIndicatorPositionChangedListener { p -> at = p; ids.forEachIndexed { i, id -> if (level[i] > 0) place(id) } }
+        val onDir = com.mapbox.maps.plugin.locationcomponent.OnIndicatorBearingChangedListener { b -> dir = b; ids.forEachIndexed { i, id -> if (level[i] > 0) place(id) } }
+        try {
+            runCatching {
+                listOf(LAMPS to com.yeison.joylauncher.R.drawable.luz_farolas, BRAKE to com.yeison.joylauncher.R.drawable.luz_freno).forEach { (id, res) ->
+                    if (!st.hasStyleImage(id)) st.addImage(id, android.graphics.BitmapFactory.decodeResource(ctx.resources, res))
+                    if (!st.styleLayerExists(id)) st.addLayer(
+                        com.mapbox.maps.extension.style.layers.generated.locationIndicatorLayer(id) {
+                            slot("middle"); bearingImage(id); bearingImageSize(size); locationIndicatorOpacity(0.0)
+                            visibility(com.mapbox.maps.extension.style.layers.properties.generated.Visibility.NONE)
+                        })
+                }
+            }
+            mv.location.addOnIndicatorPositionChangedListener(onPos)
+            mv.location.addOnIndicatorBearingChangedListener(onDir)
+            val brake = com.yeison.joylauncher.data.BrakeSense()
+            var night = false
+            var checkedAt = 0L
+            var sampledAt = 0L
+            var braking = false
+            while (true) {
+                val now = android.os.SystemClock.elapsedRealtime()
+                val l = loc.value
+                if (l != null && (checkedAt == 0L || now - checkedAt > 60_000)) {
+                    checkedAt = now
+                    night = com.yeison.joylauncher.data.Sun.lampsOn(System.currentTimeMillis(), l.latitude, l.longitude)
+                }
+                if (now - sampledAt >= 250) { sampledAt = now; braking = brake.update(now, kmh.value, l?.provider != "calculada") }
+                var changing = false
+                doubleArrayOf(if (night) 1.0 else 0.0, if (braking) 1.0 else 0.0).forEachIndexed { i, goal ->
+                    val was = level[i]
+                    if (was == goal) return@forEachIndexed
+                    val step = if (i == 1) 0.34 else 0.12     // el freno prende casi de una; las farolas, suave
+                    level[i] = if (goal > was) minOf(goal, was + step) else maxOf(goal, was - step)
+                    changing = true
+                    runCatching {
+                        if (was == 0.0) { place(ids[i]); st.setStyleLayerProperty(ids[i], "visibility", Value.valueOf("visible")) }
+                        st.setStyleLayerProperty(ids[i], "location-indicator-opacity", Value.valueOf(level[i]))
+                        if (level[i] == 0.0) st.setStyleLayerProperty(ids[i], "visibility", Value.valueOf("none"))
+                    }
+                }
+                delay(if (changing) 50 else 250)
+            }
+        } finally {
+            mv.location.removeOnIndicatorPositionChangedListener(onPos)
+            mv.location.removeOnIndicatorBearingChangedListener(onDir)
+            ids.forEach { id -> runCatching { st.removeStyleLayer(id) } }
+        }
     }
 }

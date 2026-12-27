@@ -4,8 +4,11 @@ package com.yeison.joylauncher.data
  * ¿Carrito 3D o flecha? Empieza con el carrito y mide solo, andando, cuántos cuadros por segundo dibuja el mapa.
  * Si va lento prueba con la flecha: si con ella mejora de verdad, se queda la flecha; si no mejora,
  * el carrito no tenía la culpa y vuelve.
+ * Con [withLights], lo primero que se apaga son las luces: el carrito es lo último que se quita.
  */
-class MarkerChoice(startWithCar: Boolean = true) {
+class MarkerChoice(startWithCar: Boolean = true, withLights: Boolean = false) {
+    var lights = startWithCar && withLights
+        private set
     var car = startWithCar
         private set
     /** Ya se decidió por la flecha (se recuerda para no repetir la prueba cada vez que prendes). */
@@ -26,7 +29,7 @@ class MarkerChoice(startWithCar: Boolean = true) {
         val fps = frames.toDouble() / seconds
         seconds = 0; frames = 0
         if (car) {
-            if (fps < SLOW) { carFps = fps; car = false; skip = WARM_UP }
+            if (fps < SLOW) { if (lights) lights = false else { carFps = fps; car = false }; skip = WARM_UP }
         } else {
             settled = true
             if (fps >= carFps * BETTER) settledOnArrow = true else car = true

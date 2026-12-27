@@ -1013,6 +1013,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                         onLongPress = { ll -> saveDraft = Place("", "", ll) to true },
                         picks = nearbyPlaces.orEmpty().map { it.latLng },
                         progressAt = progressAt,
+                        speedKmh = speed,
                     )
                 } else {
                 MapPanel(
