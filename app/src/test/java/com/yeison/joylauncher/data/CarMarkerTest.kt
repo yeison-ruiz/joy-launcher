@@ -39,9 +39,9 @@ class CarMarkerTest {
     }
 
     @Test fun esLiviano() {
-        assertTrue("Pesa ${file.length() / 1024} KB", file.length() < 350 * 1024)
+        assertTrue("Pesa ${file.length() / 1024} KB", file.length() < 250 * 1024)
         val tri = prims().sumOf { acc(it.getInt("indices")).getInt("count") / 3 }
-        assertTrue("Tiene $tri triángulos", tri < 12_000)
+        assertTrue("Tiene $tri triángulos", tri < 10_000)
         assertFalse("Trae fotos pegadas", json.has("images"))
     }
 
@@ -51,8 +51,14 @@ class CarMarkerTest {
         assertTrue("Largo ${size(2)}", size(2) in 4.2..4.8); assertTrue("Ancho ${size(0)}", size(0) in 1.7..2.3); assertTrue("Alto ${size(1)}", size(1) in 1.1..1.6)
         assertTrue("Flota o está enterrado", Math.abs(ps.minOf { bound(it, "min", 1) }) < 0.05)
         // Igual que el modelo anterior: luces blancas hacia +Z, rojas hacia -Z. Al revés el carro iría en reversa.
-        assertTrue(ps.any { name(it) == "c_ffffff_luz" && bound(it, "min", 2) > 1.5 })
-        assertTrue(ps.any { name(it) == "c_ff040a_luz" && bound(it, "max", 2) < -1.5 })
+        assertTrue(ps.any { name(it) == "luz_blanca" && bound(it, "min", 2) > 1.5 })
+        assertTrue(ps.any { name(it) == "luz_roja" && bound(it, "max", 2) < -1.5 })
+    }
+
+    @Test fun esSimetrico_yTraeTodasSusPartes() {
+        for (n in listOf("pintura", "vidrio", "llanta", "rin", "placa", "luz_blanca", "luz_roja", "sombra0"))
+            assertTrue("Falta: $n", prims().any { name(it) == n })
+        for (p in prims()) assertEquals("${name(p)} quedó de un solo lado", -bound(p, "min", 0), bound(p, "max", 0), 0.02)
     }
 
     private fun MarkerChoice.run(secs: Int, fps: Int, moving: Boolean = true) = repeat(secs) { second(fps, moving) }
