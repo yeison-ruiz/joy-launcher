@@ -823,6 +823,42 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
     LaunchedEffect(askReplyTick) {
         if (askReplyTick > 0) { delay(2200); if (pendingReply != null && !listening) startListening() }
     }
+    // ---- Curvas cerradas y lluvia en el camino ----
+    var roadBanner by remember { mutableStateOf<String?>(null) }
+    if (com.yeison.joylauncher.data.Features.ROAD_ALERTS) {
+        var coach by remember { mutableStateOf<com.yeison.joylauncher.data.CurveCoach?>(null) }
+        LaunchedEffect(geo) {
+            coach = null; roadBanner = null
+            val g = geo ?: return@LaunchedEffect
+            coach = withContext(kotlinx.coroutines.Dispatchers.Default) { com.yeison.joylauncher.data.CurveCoach(com.yeison.joylauncher.data.Curves.find(g)) }
+        }
+        LaunchedEffect(progress) {
+            val p = progress ?: run { roadBanner = null; return@LaunchedEffect }
+            val c = coach ?: return@LaunchedEffect
+            if (p.offRouteMeters > 40) { roadBanner = null; return@LaunchedEffect }
+            val r = c.update(p.along, location.speedKmh.value, if (p.nextStep >= 0) p.metersToNext else 1e9, voice.isSpeaking || listening, spoken)
+            roadBanner = r.banner
+            r.voice?.let { voice.say(it) }
+        }
+        LaunchedEffect(destination) {
+            if (destination == null) return@LaunchedEffect
+            delay(45_000)     // primero "Ruta lista" y el primer giro
+            var toldAt = 0L
+            while (true) {
+                val g = geo; val p = progress; val r = route
+                if (g != null && p != null && r != null && r.seconds > 0 && System.currentTimeMillis() - toldAt > 40 * 60_000L) {
+                    val rain = com.yeison.joylauncher.data.RainAhead.check(com.yeison.joylauncher.data.RainAhead.stops(g, p.along, r.meters.toDouble() / r.seconds))
+                    if (rain != null) {
+                        // Espera un momento libre: ni encima de un giro ni de otra frase
+                        var t = 0
+                        while (t++ < 60 && (voice.isSpeaking || listening || (progress?.metersToNext ?: 1e9) < 300)) delay(1000)
+                        if (t < 60) { voice.say(com.yeison.joylauncher.data.RainAhead.phrase(rain)); toldAt = System.currentTimeMillis() }
+                    }
+                }
+                delay(12 * 60_000L)
+            }
+        }
+    }
     // ---- Saludo al prender el carro ----
     val carStarted by power.started.collectAsState()
     var welcome by remember { mutableStateOf<Pair<Greeting.Moment, String>?>(null) }
@@ -1185,6 +1221,19 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                         Icon(Icons.Rounded.MyLocation, null, tint = Color(0xFFFFC466), modifier = Modifier.size(17.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(msg, color = Color(0xFFFFE2B0), fontSize = 14.sp, maxLines = 1)
+                    }
+                }
+
+                // Curva cerrada adelante
+                roadBanner?.let { msg ->
+                    Row(
+                        Modifier.align(Alignment.BottomStart).padding(start = 14.dp, bottom = if (gpsNotice != null) 188.dp else 142.dp).height(44.dp)
+                            .clip(Pill).background(Color(0xFAF5B301)).padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(if ("derecha" in msg) Icons.Rounded.TurnSharpRight else Icons.Rounded.TurnSharpLeft, null, tint = Color(0xFF1A1300), modifier = Modifier.size(24.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(msg, color = Color(0xFF1A1300), fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                     }
                 }
 

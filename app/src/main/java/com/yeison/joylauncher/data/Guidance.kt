@@ -333,6 +333,7 @@ class Voice(context: Context, private val prefs: Prefs) {
     }
 
     val isReady get() = ready
+    val isSpeaking: Boolean get() = ready && runCatching { tts.isSpeaking }.getOrDefault(false)
 
     /** Saludo al prender: solo si la voz ya cargó. Nunca queda pendiente para hablar tarde. */
     fun greet(text: String, volume: Float): Boolean {

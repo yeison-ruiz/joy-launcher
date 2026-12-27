@@ -430,7 +430,7 @@ fun MapboxPanel(
     // Tu posición: el sedán blanco en 3D. Si la pantalla no puede con él, vuelve sola la flecha.
     val marker = remember {
         val ok = runCatching { ctx.assets.open("joy_sedan.glb").close() }.isSuccess
-        com.yeison.joylauncher.data.MarkerChoice(startWithCar = ok && prefs.arrowForVersion != com.yeison.joylauncher.BuildConfig.VERSION_CODE, withLights = LIGHTS)
+        com.yeison.joylauncher.data.MarkerChoice(startWithCar = ok && prefs.arrowForVersion != com.yeison.joylauncher.BuildConfig.VERSION_CODE, withLights = com.yeison.joylauncher.data.Features.LIGHTS)
     }
     var showLights by remember { mutableStateOf(marker.lights) }
     var showCar by remember { mutableStateOf(marker.car) }
@@ -697,8 +697,6 @@ private fun com.mapbox.maps.Style.instant(layer: String, vararg props: String) =
     runCatching { setStyleLayerProperty(layer, "$it-transition", Value.valueOf(hashMapOf("duration" to Value.valueOf(0L), "delay" to Value.valueOf(0L)))) }
 }
 
-/** Farolas y luz de freno: listas y probadas, se prenden cuando el GPS quede confirmado en la calle. */
-private const val LIGHTS = false
 private const val LAMPS = "joy-farolas"
 private const val BRAKE = "joy-freno"
 
