@@ -9,7 +9,15 @@ def add(name,P,N,I,c,rough,metal,emis,alpha=1):
     # une vertices repetidos
     key=np.round(np.hstack([P,N]),3); u,inv=np.unique(key,axis=0,return_inverse=True); inv=inv.reshape(-1)
     I=inv[I].reshape(-1,3); I=I[(I[:,0]!=I[:,1])&(I[:,1]!=I[:,2])&(I[:,0]!=I[:,2])]
-    P,N=u[:,:3],u[:,3:]; N=N/np.maximum(np.linalg.norm(N,axis=1,keepdims=True),1e-6)
+    P,N=u[:,:3],u[:,3:].copy()
+    ar=np.cross(P[I[:,1]]-P[I[:,0]],P[I[:,2]]-P[I[:,0]]); keep=np.linalg.norm(ar,axis=1)>1e-8; I=I[keep]; ar=ar[keep]
+    bad=np.linalg.norm(N,axis=1)<.5
+    for t,f in zip(I,ar):
+        for v in t:
+            if bad[v]: N[v]+=f/np.linalg.norm(f)
+    N[np.linalg.norm(N,axis=1)<1e-3]=[0,1,0]
+    us=np.unique(I); mp=np.full(len(P),-1); mp[us]=np.arange(len(us)); P,N,I=P[us],N[us],mp[I]
+    N=N/np.maximum(np.linalg.norm(N,axis=1,keepdims=True),1e-6)
     tot+=len(I); prims.append((name,P.astype('<f4'),N.astype('<f4'),I.astype('<u2').ravel(),c,rough,metal,emis,alpha)); assert len(P)<65535
 for k,o in d.items():
     Ps,Ns,Is,off=[],[],[],0
