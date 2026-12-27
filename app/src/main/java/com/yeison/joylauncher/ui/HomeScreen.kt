@@ -889,6 +889,8 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
             val back = stopping
             if (destination == null && arrived != null && back != null) { resumeTo = back; stopping = null }
             if (destination != null) resumeTo = null
+            // Cancelaste la ruta sin llegar: ya no hay viaje que retomar
+            if (destination == null && arrived == null) stopping = null
         }
     }
     // ---- Saludo al prender el carro ----
