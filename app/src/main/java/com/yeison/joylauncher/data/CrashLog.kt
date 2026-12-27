@@ -15,6 +15,7 @@ object CrashLog {
         val prev = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
             runCatching { file(app).writeText(describe(e)) }
+            runCatching { Features.crashed(app, com.yeison.joylauncher.BuildConfig.VERSION_CODE) }
             prev?.uncaughtException(t, e)
         }
     }

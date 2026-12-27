@@ -25,6 +25,7 @@ class MainActivity : ComponentActivity() {
         media = MediaHub(applicationContext)
         location = LocationHub(applicationContext)
         com.yeison.joylauncher.data.CrashLog.install(applicationContext)
+        com.yeison.joylauncher.data.Features.start(applicationContext, com.yeison.joylauncher.BuildConfig.VERSION_CODE)
         // Si la app se cerró con la música bajada (mientras hablaba el asistente), devolvemos el volumen
         com.yeison.joylauncher.data.MusicDuck.restoreAfterCrash(applicationContext)
         // Pantalla de poca memoria: modo liviano

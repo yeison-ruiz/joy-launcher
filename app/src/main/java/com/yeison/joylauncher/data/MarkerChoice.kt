@@ -35,7 +35,7 @@ class MarkerChoice(startWithCar: Boolean = true, withLights: Boolean = false, pr
         val fps = frames.toDouble() / seconds
         seconds = 0; frames = 0
         if (car) {
-            if (fps < SLOW) { tooSmooth = smooth; if (lights) lights = false else { carFps = fps; car = false }; skip = WARM_UP }
+            if (fps < SLOW) { if (lights) lights = false else { tooSmooth = smooth; carFps = fps; car = false }; skip = WARM_UP }
         } else {
             settled = true
             if (fps >= carFps * BETTER) settledOnArrow = true else car = true

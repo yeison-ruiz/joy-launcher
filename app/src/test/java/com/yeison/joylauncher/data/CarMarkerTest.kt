@@ -83,6 +83,12 @@ class CarMarkerTest {
         m.run(600, 8); assertTrue("Se quedó cambiando de uno a otro", m.car)
     }
 
+    @Test fun conTodoPrendidoYLento_primeroLasLuces() {
+        val m = MarkerChoice(withLights = true, smooth = true); m.run(30, 8)
+        assertFalse(m.lights); assertFalse("Culpó al suavizado sin probar sin luces", m.tooSmooth); assertTrue(m.car)
+        m.run(600, 20); assertFalse(m.tooSmooth); assertTrue(m.car)
+    }
+
     @Test fun conSuavizadoFluido_noTocaNada() { val m = MarkerChoice(smooth = true); m.run(3600, 20); assertTrue(m.car); assertFalse(m.tooSmooth) }
 
     @Test fun suavizadoLento_seQuitaPrimeroEl_yNoDescartaElCarrito() {
