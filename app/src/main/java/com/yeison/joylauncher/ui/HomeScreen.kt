@@ -1231,13 +1231,16 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                     )
                 }
                 // Al prender el carro: tus lugares a un toque
-                AnimatedVisibility(
+                androidx.compose.animation.AnimatedVisibility(
                     visible = leaving.isNotEmpty() && destination == null && nearbyPlaces == null && aiAnswer == null,
                     enter = slideInHorizontally { it / 2 } + fadeIn(),
                     exit = fadeOut(),
                     modifier = Modifier.align(Alignment.BottomEnd).padding(start = 270.dp, end = 14.dp, bottom = 146.dp)
                 ) {
-                    val shown = remember { leaving }
+                    // Mientras se desvanece sigue mostrando los que había
+                    val kept = remember { mutableStateOf(leaving) }
+                    if (leaving.isNotEmpty()) kept.value = leaving
+                    val shown = kept.value
                     DepartureCard(
                         options = shown,
                         minutes = leavingMin,
