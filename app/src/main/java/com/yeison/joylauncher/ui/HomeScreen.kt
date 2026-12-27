@@ -117,6 +117,7 @@ import com.yeison.joylauncher.data.Listener
 import com.yeison.joylauncher.data.Command
 import com.yeison.joylauncher.data.CommandParser
 import com.yeison.joylauncher.data.Place
+import com.yeison.joylauncher.data.PlaceChoice
 import com.yeison.joylauncher.data.RouteInfo
 import com.yeison.joylauncher.data.Suggestion
 import com.yeison.joylauncher.data.Street
@@ -153,6 +154,8 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
     // IA: lugares cercanos encontrados y respuesta larga para mostrar
     var nearbyPlaces by remember { mutableStateOf<List<Place>?>(null) }
     var nearbyTitle by remember { mutableStateOf("") }
+    /** Sitio lejísimos que se está confirmando antes de poner la ruta. */
+    var farAsk by remember { mutableStateOf<Place?>(null) }
     var aiAnswer by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(aiAnswer) { if (aiAnswer != null) { delay(15_000); aiAnswer = null } }
     LaunchedEffect(nearbyPlaces) { if (nearbyPlaces != null) { delay(90_000); follow = true; nearbyPlaces = null } }
@@ -546,29 +549,38 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                 assistantMsg = "Buscando “${cmd.query}”…"
                 val near = loc?.let { LatLng(it.latitude, it.longitude) }
                 // 1) Búsqueda real en Google Maps alrededor de ti (sedes, zonas, nombres)
-                val results = if (near != null) Nav.search(cmd.query, near, byDistance = false, radiusM = 40000.0) else emptyList()
-                if (results.isNotEmpty()) {
-                    val qn = Actions.norm(cmd.query)
-                    val sameName = results.filter { val n = Actions.norm(it.name); n.contains(qn) || qn.contains(n) }
-                        .sortedBy { distanceTo(it) ?: Float.MAX_VALUE }
-                    if (!Nav.hasZone(cmd.query) && sameName.size >= 2) {
+                fun measured(l: List<Place>) = l.map { it to distanceTo(it)?.toDouble() }
+                suspend fun look(q: String) = if (near != null) Nav.search(q, near, byDistance = false, radiusM = 40000.0) else emptyList()
+                val local = PlaceChoice.local(cmd.query)
+                var asked = local ?: cmd.query
+                var results = look(asked)
+                // Se oyó mal un sitio de aquí ("Cocore"): si por aquí no hay nada con ese nombre, es el de la región
+                if (local == null && PlaceChoice.sameNear(cmd.query, measured(results)).isEmpty()) PlaceChoice.misheard(cmd.query)?.let { fixed ->
+                    val r = look(fixed); if (r.isNotEmpty()) { asked = fixed; results = r }
+                }
+                // 2) Si no hay, el buscador de direcciones
+                if (results.isEmpty()) results = listOfNotNull(Nav.autocomplete(asked, near).firstOrNull()?.let { Nav.place(it.placeId) })
+                when (val pick = PlaceChoice.decide(asked, measured(results))) {
+                    is PlaceChoice.Pick.Go -> goTo(pick.place)
+                    is PlaceChoice.Pick.Nearest -> {
                         // Cadena con varias sedes (Olímpica, D1, Éxito…): la más cercana, y la lista por si quieres otra
-                        val best = sameName.first()
+                        val best = pick.list.first()
                         goTo(best, say = false)
                         nearbyTitle = cmd.query.replaceFirstChar { it.uppercase() }
-                        nearbyPlaces = sameName
+                        nearbyPlaces = pick.list
                         val d = distanceTo(best)?.let { RouteGeometry.formatDistance(it.toDouble()) }
                         reply("Vamos a la ${best.name} más cercana" + (d?.let { ", a $it" } ?: "") + ". Si quieres otra, escógela en la lista")
-                    } else {
-                        goTo(results.first())
                     }
-                    return@launch
+                    is PlaceChoice.Pick.Ask -> {
+                        // Lejísimos y no nombraste esa ciudad: no arranca solo
+                        val p = pick.list.first()
+                        farAsk = p
+                        nearbyTitle = "¿Es este?"
+                        nearbyPlaces = pick.list
+                        reply("Solo encontré ${p.name}, y queda a ${(pick.meters / 1000).toInt()} kilómetros. Si es ese, tócalo en la lista")
+                    }
+                    PlaceChoice.Pick.None -> findNearby(cmd.query) // 3) Como tipo de lugar cerca de ti
                 }
-                // 2) Si no, el buscador de direcciones
-                val first = Nav.autocomplete(cmd.query, near).firstOrNull()
-                val place = first?.let { Nav.place(it.placeId) }
-                if (place != null) goTo(place)
-                else findNearby(cmd.query) // 3) Como tipo de lugar cerca de ti
             }
             Command.TakeFaster -> {
                 val alt = fasterAlt
@@ -744,6 +756,12 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
         }
         val cmd = CommandParser.parse(text)
         heard = text
+        // "¿Es este?": sí o no
+        farAsk?.takeIf { nearbyPlaces?.firstOrNull() == it }?.let { p ->
+            val t = Actions.norm(text)
+            if (Regex("^(si|si señor|si senor|claro|dale|ese|ese es|vamos)( .*)?$").matches(t) && t.split(" ").size <= 3) { farAsk = null; heard = text; goTo(p); return }
+            if (Regex("^(no|no senor|ese no|cancela|nada)$").matches(t)) { farAsk = null; heard = text; nearbyPlaces = null; reply("Listo, dime otra vez a dónde"); return }
+        }
         val pick = nearbyPlaces?.let { list -> ordinalPick(text)?.let { i -> list.getOrNull(i) } }
         if (pick != null) goTo(pick)
         else if (cmd is Command.Unknown && Groq.configured) askAi(text) else execute(cmd)

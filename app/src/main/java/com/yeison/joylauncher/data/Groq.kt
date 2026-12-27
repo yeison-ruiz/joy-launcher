@@ -71,7 +71,7 @@ Reglas:
                 field("language", "es")
                 field("temperature", "0")
                 field("response_format", "json")
-                field("prompt", "Órdenes de voz en un carro en Colombia: llévame a, la casa de mis papás, donde mi suegra, calle, carrera, Armenia, Quindío, pausa, siguiente, respóndele que voy en camino.")
+                field("prompt", "Órdenes de voz en un carro en Colombia: llévame a, la casa de mis papás, donde mi suegra, calle, carrera, Armenia, Quindío, Valle de Cocora, Salento, Filandia, Circasia, Calarcá, Montenegro, Quimbaya, La Tebaida, Pijao, Pereira, Santa Rosa de Cabal, pausa, siguiente, respóndele que voy en camino.")
                 o.write("--$boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"voz.wav\"\r\nContent-Type: audio/wav\r\n\r\n".toByteArray())
                 o.write(wav)
                 o.write("\r\n--$boundary--\r\n".toByteArray())
