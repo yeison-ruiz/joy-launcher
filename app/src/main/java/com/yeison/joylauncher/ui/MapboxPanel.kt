@@ -230,6 +230,8 @@ fun MapboxPanel(
     val ctx = LocalContext.current
     val prefs = remember { Prefs(ctx) }
     val provider = remember { JoyLocationProvider() }
+    // Bordes suavizados (4 muestras por punto): sin esto el carrito 3D se ve pixelado
+    val smooth = remember { prefs.roughForVersion != com.yeison.joylauncher.BuildConfig.VERSION_CODE }
     var mapView by remember { mutableStateOf<MapView?>(null) }
     var styleReady by remember { mutableStateOf(false) }
     var baseZoom by remember { mutableStateOf(prefs.mapZoom) }
@@ -239,7 +241,7 @@ fun MapboxPanel(
     AndroidView(
         modifier = Modifier.fillMaxSize(),
         factory = { c ->
-            MapView(c).also { mv ->
+            MapView(c, com.mapbox.maps.MapInitOptions(c, antialiasingSampleCount = if (smooth) 4 else 1)).also { mv ->
                 // Modo rápido: 24 cuadros por segundo (se ve fluido y deja procesador libre para el resto)
                 if (Prefs(c).fastMode) runCatching { mv.setMaximumFps(24) }
                 else if (com.yeison.joylauncher.data.Perf.lowRam(c)) runCatching { mv.setMaximumFps(30) }
@@ -430,7 +432,7 @@ fun MapboxPanel(
     // Tu posición: el sedán blanco en 3D. Si la pantalla no puede con él, vuelve sola la flecha.
     val marker = remember {
         val ok = runCatching { ctx.assets.open("joy_sedan.glb").close() }.isSuccess
-        com.yeison.joylauncher.data.MarkerChoice(startWithCar = ok && prefs.arrowForVersion != com.yeison.joylauncher.BuildConfig.VERSION_CODE, withLights = com.yeison.joylauncher.data.Features.LIGHTS)
+        com.yeison.joylauncher.data.MarkerChoice(startWithCar = ok && prefs.arrowForVersion != com.yeison.joylauncher.BuildConfig.VERSION_CODE, withLights = com.yeison.joylauncher.data.Features.LIGHTS, smooth = smooth)
     }
     var showLights by remember { mutableStateOf(marker.lights) }
     var showCar by remember { mutableStateOf(marker.car) }
@@ -508,7 +510,8 @@ fun MapboxPanel(
                 marker.second(frames.getAndSet(0), curFollow.value && curSpeed.value > 3f)
                 if (showCar != marker.car) showCar = marker.car
                 if (showLights != marker.lights) showLights = marker.lights
-                if (marker.settledOnArrow) { prefs.arrowForVersion = com.yeison.joylauncher.BuildConfig.VERSION_CODE; sub?.cancel() }
+                if (marker.tooSmooth && prefs.roughForVersion != com.yeison.joylauncher.BuildConfig.VERSION_CODE) prefs.roughForVersion = com.yeison.joylauncher.BuildConfig.VERSION_CODE
+                if (marker.settledOnArrow) { if (marker.keepArrow) prefs.arrowForVersion = com.yeison.joylauncher.BuildConfig.VERSION_CODE; sub?.cancel() }
                 else h.postDelayed(this, 1000)
             }
         }

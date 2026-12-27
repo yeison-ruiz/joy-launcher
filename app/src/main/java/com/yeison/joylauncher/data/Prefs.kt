@@ -74,6 +74,11 @@ class Prefs(context: Context) {
         get() = sp.getInt("arrow_for_version", 0)
         set(v) { sp.edit().putInt("arrow_for_version", v).commit() }
 
+    /** Versión en la que el suavizado de bordes puso lento el mapa: ahí se usa sin él. */
+    var roughForVersion: Int
+        get() = sp.getInt("rough_for_version", 0)
+        set(v) { sp.edit().putInt("rough_for_version", v).commit() }
+
     /** Tamaño del carro 3D. */
     var carScale: Float
         get() = sp.getFloat("car_scale", 18f)
