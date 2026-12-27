@@ -463,6 +463,13 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
         val nowPlaying = media.state.value
         if (nowPlaying.title.isNotBlank()) sb.append(if (nowPlaying.isPlaying) "Sonando: " else "En pausa: ")
             .append(nowPlaying.title).append(" - ").append(nowPlaying.artist).append('\n')
+        // "Cuéntame más de este pueblo": con datos revisados para que no invente
+        if (com.yeison.joylauncher.data.Features.TOWNS) loc?.let { l ->
+            com.yeison.joylauncher.data.Towns.near(l.latitude, l.longitude, 3000.0)?.let { t ->
+                sb.append("Pueblo más cercano: ").append(t.name).append(". Datos confirmados: ").append(t.stories.joinToString(" "))
+                    .append(" Si preguntan por el pueblo usa estos datos; si no sabes algo con seguridad, dilo.\n")
+            }
+        }
         nearbyPlaces?.let { list ->
             sb.append("Lugares mostrados en pantalla:\n")
             list.forEachIndexed { i, p -> sb.append("${i + 1}) ${p.name} — ${p.address}\n") }
@@ -891,6 +898,25 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
             if (destination != null) resumeTo = null
             // Cancelaste la ruta sin llegar: ya no hay viaje que retomar
             if (destination == null && arrived == null) stopping = null
+        }
+    }
+    // ---- Los pueblitos del camino ----
+    if (com.yeison.joylauncher.data.Features.TOWNS) LaunchedEffect(Unit) {
+        val teller = com.yeison.joylauncher.data.TownTeller.load(context)
+        while (true) {
+            delay(3000)
+            val l = location.location.value ?: continue
+            if (!StartRule.clockOk(System.currentTimeMillis())) continue
+            val pr = progress
+            val free = !voice.isSpeaking && !listening && msgCard == null && restAsk == null && roadBanner == null && nearbyPlaces == null &&
+                (pr == null || (pr.metersToNext > 700 && pr.remainingMeters > 700))
+            val known = Favorites.customs(context).map { Departure.Spot(it.name, "", it.latLng.latitude, it.latLng.longitude) } +
+                listOfNotNull(Favorites.get(context, Favorites.Kind.HOME)?.let { Departure.Spot("Casa", "", it.latLng.latitude, it.latLng.longitude) })
+            teller.update(System.currentTimeMillis(), l.latitude, l.longitude, location.speedKmh.value, free, known)?.let { story ->
+                teller.save(context)
+                MusicDuck.duck(context, 12_000)
+                voice.say(story)
+            }
         }
     }
     // ---- Saludo al prender el carro ----

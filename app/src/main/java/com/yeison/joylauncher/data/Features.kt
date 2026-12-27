@@ -8,4 +8,6 @@ object Features {
     const val ROAD_ALERTS = false
     /** Propone parar cuando llevas mucho rato manejando. */
     const val REST = false
+    /** Cuenta algo corto de cada pueblo al ir llegando. */
+    const val TOWNS = false
 }
