@@ -173,3 +173,25 @@ fun DepartureCard(
         }
     }
 }
+
+/** Tarjeta de una pregunta con un solo botón: "¿Paramos por un tinto?", "¿Seguimos para Pereira?". */
+@Composable
+fun AskCard(title: String, detail: String, button: String, onYes: () -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(24.dp)
+    Row(
+        modifier.widthIn(max = 560.dp).clip(shape).background(Color(0xF70B0F18)).border(1.dp, Color(0xFF2B3550), shape).padding(start = 18.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f, fill = false)) {
+            Text(title, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (detail.isNotBlank()) Text(detail, color = Color(0xFFA9B4C6), fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Spacer(Modifier.width(14.dp))
+        Box(Modifier.height(54.dp).clip(RoundedCornerShape(50)).background(Color(0xFF3E7BFA)).clickable { onYes() }.padding(horizontal = 20.dp), contentAlignment = Alignment.Center) {
+            Text(button, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        }
+        Box(Modifier.size(44.dp).clip(CircleShape).clickable { onClose() }, contentAlignment = Alignment.Center) {
+            Icon(Icons.Rounded.Close, "Cerrar", tint = Color(0xFF8B96A8), modifier = Modifier.size(20.dp))
+        }
+    }
+}

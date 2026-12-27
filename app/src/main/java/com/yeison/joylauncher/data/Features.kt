@@ -6,4 +6,6 @@ object Features {
     const val LIGHTS = false
     /** Avisos de curva cerrada y de lluvia en el camino. */
     const val ROAD_ALERTS = false
+    /** Propone parar cuando llevas mucho rato manejando. */
+    const val REST = false
 }

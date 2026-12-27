@@ -859,6 +859,38 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
             }
         }
     }
+    // ---- Aviso de cansancio ----
+    var restAsk by remember { mutableStateOf<String?>(null) }
+    var stopping by remember { mutableStateOf<Place?>(null) }     // a dónde ibas cuando aceptaste parar
+    var resumeTo by remember { mutableStateOf<Place?>(null) }     // ya paraste: "¿Seguimos?"
+    if (com.yeison.joylauncher.data.Features.REST) {
+        LaunchedEffect(Unit) {
+            val dt = com.yeison.joylauncher.data.DriveTime.load(context)
+            var n = 0
+            while (true) {
+                delay(5000)
+                if (!StartRule.clockOk(System.currentTimeMillis())) continue
+                val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+                val due = dt.tick(System.currentTimeMillis(), location.speedKmh.value, hour)
+                // En un momento libre: ni encima de un giro ni de otra voz
+                if (due && !voice.isSpeaking && !listening && nearbyPlaces == null && (progress?.metersToNext ?: 1e9) > 400 && (progress?.remainingMeters ?: 1e9) > 5000) {
+                    val say = dt.phrase(hour)
+                    dt.told(); dt.save(context)
+                    restAsk = say
+                    MusicDuck.duck(context, 6000)
+                    voice.say(say, always = true)
+                }
+                if (++n % 6 == 0) dt.save(context)
+            }
+        }
+        LaunchedEffect(restAsk) { if (restAsk != null) { delay(60_000); restAsk = null } }
+        // Llegaste a la parada: queda a la mano el viaje que traías
+        LaunchedEffect(destination, arrived) {
+            val back = stopping
+            if (destination == null && arrived != null && back != null) { resumeTo = back; stopping = null }
+            if (destination != null) resumeTo = null
+        }
+    }
     // ---- Saludo al prender el carro ----
     val carStarted by power.started.collectAsState()
     var welcome by remember { mutableStateOf<Pair<Greeting.Moment, String>?>(null) }
@@ -1280,9 +1312,20 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                             .padding(start = 270.dp, end = 14.dp, bottom = 14.dp)
                     )
                 }
+                if (nearbyPlaces == null) {
+                    val spot = Modifier.align(Alignment.BottomEnd).padding(start = 270.dp, end = 14.dp, bottom = 146.dp)
+                    val back = resumeTo
+                    if (restAsk != null) AskCard(
+                        restAsk!!.substringAfter(". "), restAsk!!.substringBefore(". "), "Ver sitios",
+                        onYes = { restAsk = null; stopping = destination; scope.launch { findNearby("cafetería") } },
+                        onClose = { restAsk = null }, modifier = spot)
+                    else if (back != null && destination == null && arrived == null) AskCard(
+                        "¿Seguimos?", back.name, "Vamos",
+                        onYes = { resumeTo = null; goTo(back) }, onClose = { resumeTo = null }, modifier = spot)
+                }
                 // Al prender el carro: tus lugares a un toque
                 androidx.compose.animation.AnimatedVisibility(
-                    visible = leaving.isNotEmpty() && destination == null && nearbyPlaces == null && aiAnswer == null,
+                    visible = leaving.isNotEmpty() && resumeTo == null && destination == null && nearbyPlaces == null && aiAnswer == null,
                     enter = slideInHorizontally { it / 2 } + fadeIn(),
                     exit = fadeOut(),
                     modifier = Modifier.align(Alignment.BottomEnd).padding(start = 270.dp, end = 14.dp, bottom = 146.dp)
@@ -1368,7 +1411,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                 places = list,
                 distance = { p -> distanceTo(p)?.let { RouteGeometry.formatDistance(it.toDouble()) } },
                 onPick = { goTo(it) },
-                onClose = { nearbyPlaces = null; follow = true }
+                onClose = { nearbyPlaces = null; follow = true; stopping = null }
             )
         }
 
