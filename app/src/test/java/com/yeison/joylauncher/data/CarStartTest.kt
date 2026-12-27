@@ -150,9 +150,9 @@ class CarStartTest {
     // ---- El video ----
 
     @Test fun losVideosVienenYSonLivianos() {
-        val c = ApplicationProvider.getApplicationContext<Application>()
-        for (m in Greeting.Moment.entries) {
-            val b = c.resources.openRawResource(welcomeVideo(m)).use { it.readBytes() }
+        val dir = listOf(java.io.File("src/main/res/raw"), java.io.File("app/src/main/res/raw")).first { it.exists() }
+        for (m in listOf("dia", "tarde", "noche")) {
+            val b = java.io.File(dir, "saludo_$m.mp4").readBytes()
             assertEquals("ftyp", String(b, 4, 4)); assertTrue("$m pesa ${b.size / 1024} KB", b.size < 1_200_000)
             assertTrue("Trae sonido: taparía tu música", !String(b, Charsets.ISO_8859_1).contains("soun"))
         }

@@ -15,6 +15,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -148,8 +149,9 @@ fun DepartureCard(
                 Icon(Icons.Rounded.Close, "Cerrar", tint = Color(0xFF8B96A8), modifier = Modifier.size(20.dp))
             }
         }
+        BoxWithConstraints { val room = if (maxWidth < 330.dp) 1 else if (maxWidth < 460.dp) 2 else 3
         Row(Modifier.fillMaxWidth().padding(end = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            options.forEachIndexed { i, o ->
+            options.take(room).forEachIndexed { i, o ->
                 val main = i == 0
                 Row(
                     Modifier.weight(1f).height(60.dp).clip(RoundedCornerShape(18.dp)).background(if (main) Color(0xFF3E7BFA) else Color(0xFF1A2130))
@@ -167,6 +169,7 @@ fun DepartureCard(
             Box(Modifier.size(60.dp).clip(RoundedCornerShape(18.dp)).background(Color(0xFF1A2130)).clickable { onOther() }, contentAlignment = Alignment.Center) {
                 Icon(Icons.Rounded.Search, "Otro lugar", tint = Color(0xFFCFD6E3), modifier = Modifier.size(24.dp))
             }
+        }
         }
     }
 }
