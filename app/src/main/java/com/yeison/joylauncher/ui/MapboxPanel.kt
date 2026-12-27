@@ -62,7 +62,8 @@ import com.yeison.joylauncher.data.RouteInfo
 /** Le pasa al mapa TU posición (la misma que usa la ruta), para que el carro 3D vaya pegado a la vía. */
 private class JoyLocationProvider : LocationProvider {
     private var consumer: LocationConsumer? = null
-    private var last: Pair<Point, Double>? = null
+    var last: Pair<Point, Double>? = null
+        private set
     override fun registerLocationConsumer(locationConsumer: LocationConsumer) {
         consumer = locationConsumer
         last?.let { (p, b) -> locationConsumer.onLocationUpdated(p); locationConsumer.onBearingUpdated(b) }
@@ -433,11 +434,13 @@ fun MapboxPanel(
     }
     var showLights by remember { mutableStateOf(marker.lights) }
     var showCar by remember { mutableStateOf(marker.car) }
-    LaunchedEffect(mapView, carScale.value, carRot.value, showCar) {
+    // En 2D el mapa se ve desde más lejos: el carrito va más pequeño para no tapar la calle
+    val carSize = com.yeison.joylauncher.data.CarSize.of(carScale.value, is3D)
+    LaunchedEffect(mapView, carSize, carRot.value, showCar) {
         val mv = mapView ?: return@LaunchedEffect
         val density = ctx.resources.displayMetrics.density
         val scale = (66.0 * density / 256.0) * (carScale.value / 18.0)
-        val s = carScale.value
+        val s = carSize
         mv.location.updateSettings {
             enabled = true
             locationPuck = if (showCar) com.mapbox.maps.plugin.LocationPuck3D(
@@ -462,42 +465,37 @@ fun MapboxPanel(
         }
     }
     // Las mismas ondas, debajo del carrito (Mapbox no las trae para modelos 3D)
-    DisposableEffect(mapView, styleReady, showCar) {
-        val mv = mapView
-        val st = if (styleReady && showCar) mv?.mapboxMap?.getStyle() else null
-        val listener = com.mapbox.maps.plugin.locationcomponent.OnIndicatorPositionChangedListener { p ->
-            runCatching { st?.setStyleLayerProperty("joy-wave", "location", Value.valueOf(listOf(Value.valueOf(p.latitude()), Value.valueOf(p.longitude()), Value.valueOf(0.0)))) }
-        }
-        if (st != null) {
+    LaunchedEffect(mapView, styleReady, showCar, carSize) {
+        val mv = mapView ?: return@LaunchedEffect
+        val st = (if (styleReady && showCar) mv.mapboxMap.getStyle() else null) ?: return@LaunchedEffect
+        val density = ctx.resources.displayMetrics.density
+        fun at(p: Point) = runCatching { st.setStyleLayerProperty("joy-wave", "location", p.forLayer()) }
+        val listener = com.mapbox.maps.plugin.locationcomponent.OnIndicatorPositionChangedListener { p -> at(p) }
+        try {
             runCatching {
                 if (!st.styleLayerExists("joy-wave")) st.addLayer(
                     com.mapbox.maps.extension.style.layers.generated.locationIndicatorLayer("joy-wave") {
                         slot("middle"); emphasisCircleRadius(0.0); emphasisCircleColor("rgba(79,155,255,0)")
                     })
             }
-            mv?.location?.addOnIndicatorPositionChangedListener(listener)
-        }
-        onDispose {
-            mv?.location?.removeOnIndicatorPositionChangedListener(listener)
-            runCatching { st?.removeStyleLayer("joy-wave") }
-        }
-    }
-    LaunchedEffect(mapView, styleReady, showCar, carScale.value) {
-        val m = mapView?.mapboxMap ?: return@LaunchedEffect
-        if (!styleReady || !showCar) return@LaunchedEffect
-        val max = 60.0 * ctx.resources.displayMetrics.density * (carScale.value / 18.0)
-        while (true) {
-            val k = (android.os.SystemClock.uptimeMillis() % 2300L) / 2300.0
-            runCatching {
-                m.getStyle()?.let {
-                    it.setStyleLayerProperty("joy-wave", "emphasis-circle-radius", Value.valueOf(max * k))
-                    it.setStyleLayerProperty("joy-wave", "emphasis-circle-color", Value.valueOf("rgba(79,155,255,%.2f)".format(java.util.Locale.US, 0.55 * (1 - k))))
+            st.instant("joy-wave", "location", "emphasis-circle-radius", "emphasis-circle-color")
+            // Parqueado el carro no se mueve y nadie avisa dónde está: se pone de una
+            provider.last?.let { at(it.first) }
+            mv.location.addOnIndicatorPositionChangedListener(listener)
+            while (true) {
+                val w = com.yeison.joylauncher.data.Wave.at(android.os.SystemClock.uptimeMillis())
+                runCatching {
+                    st.setStyleLayerProperty("joy-wave", "emphasis-circle-radius", Value.valueOf(w.radiusDp * density * carSize / 18.0))
+                    st.setStyleLayerProperty("joy-wave", "emphasis-circle-color", Value.valueOf("rgba(79,155,255,%.3f)".format(java.util.Locale.US, w.alpha)))
                 }
+                delay(if (w.alpha == 0.0) 100 else 40)     // el mapa dibuja máximo 24 veces por segundo
             }
-            delay(60)
+        } finally {
+            mv.location.removeOnIndicatorPositionChangedListener(listener)
+            runCatching { st.removeStyleLayer("joy-wave") }
         }
     }
-    CarLightsEffect(mapView, styleReady, showCar && showLights, carScale.value, location, speedKmh)
+    CarLightsEffect(mapView, styleReady, showCar && showLights, carSize, provider, location, speedKmh)
     // Mide si el carrito pone lento el mapa (solo cuenta andando) y decide solo, sin ajustes
     val curFollow = androidx.compose.runtime.rememberUpdatedState(follow)
     val curSpeed = androidx.compose.runtime.rememberUpdatedState(location?.let { if (it.hasSpeed()) it.speed else 0f } ?: 0f)
@@ -689,6 +687,16 @@ fun MapboxPanel(
     }
 }
 
+private fun Point.forLayer() = Value.valueOf(listOf(Value.valueOf(latitude()), Value.valueOf(longitude()), Value.valueOf(0.0)))
+
+/**
+ * Sin la transición de 0,3 s que Mapbox le pone a todo: como aquí se anima cuadro por cuadro, las
+ * transiciones se atropellaban (ondas trabadas) y lo del piso se quedaba atrás del carro.
+ */
+private fun com.mapbox.maps.Style.instant(layer: String, vararg props: String) = props.forEach {
+    runCatching { setStyleLayerProperty(layer, "$it-transition", Value.valueOf(hashMapOf("duration" to Value.valueOf(0L), "delay" to Value.valueOf(0L)))) }
+}
+
 private const val LAMPS = "joy-farolas"
 private const val BRAKE = "joy-freno"
 
@@ -697,21 +705,21 @@ private const val BRAKE = "joy-freno"
  * Son dos imágenes que giran con él; apagadas no cuestan nada, y el modelo 3D nunca se recarga.
  */
 @Composable
-private fun CarLightsEffect(mapView: MapView?, styleReady: Boolean, on: Boolean, carScale: Float, location: android.location.Location?, speedKmh: Int) {
+private fun CarLightsEffect(mapView: MapView?, styleReady: Boolean, on: Boolean, carSize: Float, provider: JoyLocationProvider, location: android.location.Location?, speedKmh: Int) {
     val ctx = LocalContext.current
     val loc = androidx.compose.runtime.rememberUpdatedState(location)
     val kmh = androidx.compose.runtime.rememberUpdatedState(speedKmh)
-    LaunchedEffect(mapView, styleReady, on, carScale) {
+    LaunchedEffect(mapView, styleReady, on, carSize) {
         val mv = mapView ?: return@LaunchedEffect
         val st = (if (styleReady && on) mv.mapboxMap.getStyle() else null) ?: return@LaunchedEffect
-        val size = 300.0 * ctx.resources.displayMetrics.density / 512.0 * (carScale / 18.0)
-        var at: Point? = null
-        var dir = 0.0
+        val size = 300.0 * ctx.resources.displayMetrics.density / 512.0 * (carSize / 18.0)
+        var at: Point? = provider.last?.first
+        var dir = provider.last?.second ?: 0.0
         val level = doubleArrayOf(0.0, 0.0)       // farolas, freno
         val ids = listOf(LAMPS, BRAKE)
         fun place(id: String) = runCatching {
             val p = at ?: return@runCatching
-            st.setStyleLayerProperty(id, "location", Value.valueOf(listOf(Value.valueOf(p.latitude()), Value.valueOf(p.longitude()), Value.valueOf(0.0))))
+            st.setStyleLayerProperty(id, "location", p.forLayer())
             st.setStyleLayerProperty(id, "bearing", Value.valueOf(dir))
         }
         val onPos = com.mapbox.maps.plugin.locationcomponent.OnIndicatorPositionChangedListener { p -> at = p; ids.forEachIndexed { i, id -> if (level[i] > 0) place(id) } }
@@ -727,6 +735,7 @@ private fun CarLightsEffect(mapView: MapView?, styleReady: Boolean, on: Boolean,
                         })
                 }
             }
+            ids.forEach { st.instant(it, "location", "bearing", "location-indicator-opacity") }
             mv.location.addOnIndicatorPositionChangedListener(onPos)
             mv.location.addOnIndicatorBearingChangedListener(onDir)
             val brake = com.yeison.joylauncher.data.BrakeSense()

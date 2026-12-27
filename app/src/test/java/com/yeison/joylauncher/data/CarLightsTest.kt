@@ -84,4 +84,22 @@ class CarLightsTest {
 
     @Test fun siVaFluido_todoPrendido() { val m = MarkerChoice(withLights = true); m.run(3600, 22); assertTrue(m.car && m.lights) }
     @Test fun conFlecha_noHayLuces() = assertEquals(false, MarkerChoice(startWithCar = false, withLights = true).lights)
+
+    // ---- Ondas y tamaño (reportado: "la ondita no sale bien" y "en 2D el carro se ve muy grande") ----
+
+    @Test fun laOnda_esSuave_ySaleDebajoDelCarro() {
+        val f = (0L until Wave.PERIOD step 40).map { Wave.at(it) }
+        assertTrue("Empieza por fuera del carro", f.first().radiusDp < 30); assertTrue("No sobresale del carro", f.maxOf { it.radiusDp } > 80)
+        for (i in 1 until f.size) {
+            assertTrue("Pega un brinco de brillo en el cuadro $i", Math.abs(f[i].alpha - f[i - 1].alpha) < 0.05)
+            if (f[i].alpha > 0) { assertTrue("Se encoge", f[i].radiusDp >= f[i - 1].radiusDp); assertTrue("Brinca", f[i].radiusDp - f[i - 1].radiusDp < 5) }
+        }
+        assertEquals("Se corta en seco al repetir", 0.0, f.last().alpha, 0.0)
+        for (i in 1 until f.size) if (f[i].radiusDp < f[i - 1].radiusDp) assertEquals("Se ve encogerse", 0.0, f[i].alpha, 0.0)
+    }
+
+    @Test fun en2D_elCarroEsMasPequeno_yRespetaTuAjuste() {
+        assertEquals(18f, CarSize.of(18f, true)); assertTrue(CarSize.of(18f, false) in 7f..10f)
+        assertTrue(CarSize.of(24f, false) > CarSize.of(18f, false))
+    }
 }
