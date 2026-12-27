@@ -69,6 +69,11 @@ class Prefs(context: Context) {
         get() = sp.getFloat("car_rot", 180f)
         set(v) { sp.edit().putFloat("car_rot", v).commit() }
 
+    /** Versión en la que el carrito 3D puso lento el mapa y quedó la flecha (al actualizar se vuelve a probar). */
+    var arrowForVersion: Int
+        get() = sp.getInt("arrow_for_version", 0)
+        set(v) { sp.edit().putInt("arrow_for_version", v).commit() }
+
     /** Tamaño del carro 3D. */
     var carScale: Float
         get() = sp.getFloat("car_scale", 18f)

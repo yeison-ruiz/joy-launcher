@@ -425,14 +425,27 @@ fun MapboxPanel(
         }
     }
 
-    // Tu posición: flecha de navegación (estilo BMW), acostada sobre el mapa. Liviana para la pantalla.
-    LaunchedEffect(mapView, carScale.value) {
+    // Tu posición: el sedán blanco en 3D. Si la pantalla no puede con él, vuelve sola la flecha.
+    val marker = remember {
+        val ok = runCatching { ctx.assets.open("joy_sedan.glb").close() }.isSuccess
+        com.yeison.joylauncher.data.MarkerChoice(startWithCar = ok && prefs.arrowForVersion != com.yeison.joylauncher.BuildConfig.VERSION_CODE)
+    }
+    var showCar by remember { mutableStateOf(marker.car) }
+    LaunchedEffect(mapView, carScale.value, carRot.value, showCar) {
         val mv = mapView ?: return@LaunchedEffect
         val density = ctx.resources.displayMetrics.density
         val scale = (66.0 * density / 256.0) * (carScale.value / 18.0)
+        val s = carScale.value
         mv.location.updateSettings {
             enabled = true
-            locationPuck = com.mapbox.maps.plugin.LocationPuck2D(
+            locationPuck = if (showCar) com.mapbox.maps.plugin.LocationPuck3D(
+                modelUri = "asset://joy_sedan.glb",
+                modelScale = listOf(s, s, s),
+                modelRotation = listOf(0f, 0f, carRot.value),
+                modelCastShadows = false,      // la sombra ya viene pintada en el modelo: no cuesta nada
+                modelReceiveShadows = false,
+                modelEmissiveStrength = 0.45f,
+            ) else com.mapbox.maps.plugin.LocationPuck2D(
                 topImage = com.mapbox.maps.ImageHolder.from(com.yeison.joylauncher.R.drawable.nav_arrow),
                 bearingImage = null,
                 shadowImage = null,
@@ -440,11 +453,65 @@ fun MapboxPanel(
             )
             puckBearingEnabled = true
             puckBearing = PuckBearing.HEADING
-            // Latido: ondas azules que salen de la flecha (animación propia del mapa, liviana)
-            pulsingEnabled = true
+            // Latido: ondas azules que salen de la flecha (con el carrito las dibuja "joy-wave")
+            pulsingEnabled = !showCar
             pulsingColor = android.graphics.Color.parseColor("#4f9bff")
             pulsingMaxRadius = (44f * density * (carScale.value / 18f)).toFloat()
         }
+    }
+    // Las mismas ondas, debajo del carrito (Mapbox no las trae para modelos 3D)
+    DisposableEffect(mapView, styleReady, showCar) {
+        val mv = mapView
+        val st = if (styleReady && showCar) mv?.mapboxMap?.getStyle() else null
+        val listener = com.mapbox.maps.plugin.locationcomponent.OnIndicatorPositionChangedListener { p ->
+            runCatching { st?.setStyleLayerProperty("joy-wave", "location", Value.valueOf(listOf(Value.valueOf(p.latitude()), Value.valueOf(p.longitude()), Value.valueOf(0.0)))) }
+        }
+        if (st != null) {
+            runCatching {
+                if (!st.styleLayerExists("joy-wave")) st.addLayer(
+                    com.mapbox.maps.extension.style.layers.generated.locationIndicatorLayer("joy-wave") {
+                        slot("middle"); emphasisCircleRadius(0.0); emphasisCircleColor("rgba(79,155,255,0)")
+                    })
+            }
+            mv?.location?.addOnIndicatorPositionChangedListener(listener)
+        }
+        onDispose {
+            mv?.location?.removeOnIndicatorPositionChangedListener(listener)
+            runCatching { st?.removeStyleLayer("joy-wave") }
+        }
+    }
+    LaunchedEffect(mapView, styleReady, showCar, carScale.value) {
+        val m = mapView?.mapboxMap ?: return@LaunchedEffect
+        if (!styleReady || !showCar) return@LaunchedEffect
+        val max = 60.0 * ctx.resources.displayMetrics.density * (carScale.value / 18.0)
+        while (true) {
+            val k = (android.os.SystemClock.uptimeMillis() % 2300L) / 2300.0
+            runCatching {
+                m.getStyle()?.let {
+                    it.setStyleLayerProperty("joy-wave", "emphasis-circle-radius", Value.valueOf(max * k))
+                    it.setStyleLayerProperty("joy-wave", "emphasis-circle-color", Value.valueOf("rgba(79,155,255,%.2f)".format(java.util.Locale.US, 0.55 * (1 - k))))
+                }
+            }
+            delay(60)
+        }
+    }
+    // Mide si el carrito pone lento el mapa (solo cuenta andando) y decide solo, sin ajustes
+    val curFollow = androidx.compose.runtime.rememberUpdatedState(follow)
+    val curSpeed = androidx.compose.runtime.rememberUpdatedState(location?.let { if (it.hasSpeed()) it.speed else 0f } ?: 0f)
+    DisposableEffect(mapView) {
+        val frames = java.util.concurrent.atomic.AtomicInteger()
+        val sub = if (marker.settledOnArrow) null else mapView?.mapboxMap?.subscribeRenderFrameFinished { frames.incrementAndGet() }
+        val h = android.os.Handler(android.os.Looper.getMainLooper())
+        val each = object : Runnable {
+            override fun run() {
+                marker.second(frames.getAndSet(0), curFollow.value && curSpeed.value > 3f)
+                if (showCar != marker.car) showCar = marker.car
+                if (marker.settledOnArrow) { prefs.arrowForVersion = com.yeison.joylauncher.BuildConfig.VERSION_CODE; sub?.cancel() }
+                else h.postDelayed(this, 1000)
+            }
+        }
+        if (sub != null) h.postDelayed(each, 1000)
+        onDispose { h.removeCallbacks(each); sub?.cancel() }
     }
 
     // Ajustes del carro desde la pantalla de Ajustes
