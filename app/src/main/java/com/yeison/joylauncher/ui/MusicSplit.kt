@@ -114,7 +114,7 @@ fun MusicSplit(media: MediaHub, driving: Boolean, listening: Boolean, message: S
                         else LazyVerticalGrid(GridCells.Fixed(3), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(4.dp)) {
                             items(l, key = { it.uri }) { p ->
                                 Column(Modifier.press { play(p.uri) { Spotify.playContext(ctx, p.uri, wake) } }) {
-                                    Cover(p.image, picked == p.uri, p.name, Modifier.fillMaxWidth().aspectRatio(1.28f))
+                                    Cover(p.image, picked == p.uri, l.indexOf(p).toString(), Modifier.fillMaxWidth().aspectRatio(1.28f))
                                     Text(p.name, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
                                     Text(if (p.count > 0) "${p.count} canciones" else "Playlist", color = Soft, fontSize = 14.sp, maxLines = 1)
                                 }

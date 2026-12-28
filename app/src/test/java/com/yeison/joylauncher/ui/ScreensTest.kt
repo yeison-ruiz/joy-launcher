@@ -35,10 +35,13 @@ import java.time.Duration
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], application = Application::class, qualifiers = "w1024dp-h600dp-land-mdpi")
 class ScreensTest {
-    private fun shot(name: String, content: @Composable () -> Unit) {
+    private fun shot(name: String, realMs: Long = 0, content: @Composable () -> Unit) {
         val c = Robolectric.buildActivity(ComponentActivity::class.java).setup(); val a = c.get()
         a.setContent { content() }
         repeat(60) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(120)) }
+        // Las esperas de Compose van con el reloj de verdad
+        val end = System.currentTimeMillis() + realMs
+        while (System.currentTimeMillis() < end) { Thread.sleep(40); shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(40)) }
         val v = a.findViewById<View>(android.R.id.content)
         v.measure(View.MeasureSpec.makeMeasureSpec(1024, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(600, View.MeasureSpec.EXACTLY)); v.layout(0, 0, 1024, 600)
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(300))
@@ -51,7 +54,7 @@ class ScreensTest {
         assertTrue("$name salió vacía (${colors.size} colores)", colors.size > 60)
     }
 
-    @Test fun intro() = shot("intro") {
+    @Test fun intro() = shot("intro", 9000) {
         // Sin el video: aquí no hay chip que lo dibuje
         androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalInspectionMode provides true) { WelcomeOverlay(Greeting.Moment.NIGHT, "Yeison", "10:23", "Domingo · 21°", "Casa, Mis papás, Mi suegra", "Tus playlists y tus Me gusta", { 0 }, false, "", {}, {}, {}, {}) }
     }
