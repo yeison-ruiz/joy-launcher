@@ -66,6 +66,20 @@ class ScreensTest {
         androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalInspectionMode provides true) { WelcomeOverlay(Greeting.Moment.NIGHT, "Yeison", "Domingo  ·  10:23  ·  21°", "Casa, Mis papás, Mi suegra", "Playlists y Me gusta", { 0 }, false, "", {}, {}, {}, {}) }
     }
 
+    /** Con tu propia foto (aquí, un parqueadero inventado muy claro): las letras se tienen que leer igual. */
+    @Test fun introConMiFoto() {
+        val app = androidx.test.core.app.ApplicationProvider.getApplicationContext<Application>()
+        val b = Bitmap.createBitmap(1280, 720, Bitmap.Config.ARGB_8888); val c = Canvas(b); val p = android.graphics.Paint()
+        for (y in 0 until 720) { p.color = android.graphics.Color.rgb(150 + y / 8, 160 + y / 9, 175 + y / 10); c.drawLine(0f, y.toFloat(), 1280f, y.toFloat(), p) }
+        p.color = android.graphics.Color.WHITE; c.drawRoundRect(400f, 300f, 880f, 560f, 60f, 60f, p)
+        val f = java.io.File(app.cacheDir, "foto.jpg"); f.outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+        assertEquals("Listo, ya es tu intro", com.yeison.joylauncher.data.MyIntro.save(app, android.net.Uri.fromFile(f)))
+        shot("mifoto", 9000) {
+            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalInspectionMode provides true) { WelcomeOverlay(Greeting.Moment.NIGHT, "Yeison", "Domingo  ·  10:23  ·  21°", "Casa, Mis papás, Mi suegra", "Playlists y Me gusta", { 0 }, false, "", {}, {}, {}, {}) }
+        }
+        com.yeison.joylauncher.data.MyIntro.clear(app)
+    }
+
     /** La app completa abierta de cero: lo primero que se ve es la intro, y el mapa sale al tocar Navegar. */
     // Otra versión de Android: así tiene su propio reloj de animaciones y no se cruza con las demás pruebas
     @Config(sdk = [33], qualifiers = "w840dp-h378dp-land-xhdpi")

@@ -45,6 +45,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -137,7 +138,11 @@ fun WelcomeOverlay(
     Scaled(Modifier.fillMaxSize().background(Stage).clickable(remember { MutableInteractionSource() }, null) {}) {
         Box(Modifier.fillMaxSize()) {
             // Video sin sonido (lo dibuja el chip de video, no el procesador). Al acabar queda la última imagen
-            if (!androidx.compose.ui.platform.LocalInspectionMode.current) AndroidView(factory = { StageVideo(it, R.raw.intro_neon) { rolling.value = true } }, modifier = Modifier.fillMaxSize())
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            val mine = remember { com.yeison.joylauncher.data.MyIntro.get(ctx) }
+            if (mine?.kind == com.yeison.joylauncher.data.MyIntro.Kind.PHOTO) MyPhoto(mine.file, ready.value) { rolling.value = true }
+            else if (!androidx.compose.ui.platform.LocalInspectionMode.current) AndroidView(factory = { StageVideo(it, R.raw.intro_neon, mine?.file) { rolling.value = true } }, modifier = Modifier.fillMaxSize())
+            if (mine != null) Shades()
             Row(Modifier.fillMaxSize()) {
                 Half("Navegar", places, Icons.Rounded.Navigation, Neon.Blue, Neon.Sky, Alignment.Start, { left.value }, Modifier.weight(1f), onMap)
                 Half("Música", song, Icons.Rounded.MusicNote, Neon.Red, Neon.Rose, Alignment.End, { right.value }, Modifier.weight(1f), onMusic)
@@ -159,6 +164,25 @@ fun WelcomeOverlay(
         }
     }
 }
+
+/** Tu foto: arranca oscura, se ilumina y se acerca despacio. */
+@Composable
+private fun MyPhoto(file: java.io.File, go: Boolean, onFirst: () -> Unit) {
+    val img = remember(file) { android.graphics.BitmapFactory.decodeFile(file.path)?.asImageBitmap() }
+    val t = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { onFirst() }
+    LaunchedEffect(go) { if (go) t.animateTo(1f, tween(4600, easing = androidx.compose.animation.core.LinearOutSlowInEasing)) }
+    if (img != null) androidx.compose.foundation.Image(img, null, contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+        modifier = Modifier.fillMaxSize().graphicsLayer { alpha = (t.value * 1.8f).coerceIn(0f, 1f); val k = 1f + 0.08f * t.value; scaleX = k; scaleY = k })
+}
+
+/** Sobre tu video o tu foto: luz azul y roja a los lados, y oscuro donde van las letras para que siempre se lean. */
+@Composable
+private fun Shades() = Box(Modifier.fillMaxSize().drawBehind {
+    drawRect(Brush.verticalGradient(0f to Color(0xD9030407), 0.34f to Color.Transparent, 0.52f to Color.Transparent, 1f to Color(0xE6030407)))
+    fun side(c: Color, x: Float) = drawRect(Brush.radialGradient(listOf(c.copy(alpha = 0.42f), Color.Transparent), androidx.compose.ui.geometry.Offset(x, size.height * 0.8f), size.height * 0.85f))
+    side(Neon.Blue, 0f); side(Neon.Red, size.width)
+})
 
 /** Media pantalla que es un solo botón. */
 @Composable
@@ -185,34 +209,44 @@ private fun Half(title: String, sub: String, icon: ImageVector, color: Color, so
 }
 
 /** Reproduce el video llenando la pantalla, sin tocar la música que suena. */
-private class StageVideo(context: android.content.Context, private val res: Int, private val onFirst: () -> Unit) : TextureView(context), TextureView.SurfaceTextureListener {
+private class StageVideo(context: android.content.Context, private val res: Int, private val mine: java.io.File?, private val onFirst: () -> Unit) : TextureView(context), TextureView.SurfaceTextureListener {
     private var player: MediaPlayer? = null
     init { isOpaque = false; surfaceTextureListener = this }
 
     override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
         fill(w, h)
-        runCatching {
+        if (!play(st, mine) && mine != null) play(st, null)
+    }
+
+    /** [file] es tu video; null es el de Joy. Si el tuyo falla, sale el de Joy y no una pantalla negra. */
+    private fun play(st: SurfaceTexture, file: java.io.File?): Boolean {
+        runCatching { player?.release() }; player = null
+        own = file != null; ratio = 1024f / 600f
+        return runCatching {
             player = MediaPlayer().apply {
-                setDataSource(context, Uri.parse("android.resource://${context.packageName}/$res"))
+                if (file != null) setDataSource(file.path) else setDataSource(context, Uri.parse("android.resource://${context.packageName}/$res"))
                 setSurface(Surface(st))
                 setVolume(0f, 0f)
-                setOnErrorListener { _, _, _ -> true }
+                setOnVideoSizeChangedListener { _, w, h -> if (w > 0 && h > 0) { ratio = w.toFloat() / h; fill(width, height) } }
+                setOnErrorListener { _, _, _ -> if (file != null) post { if (isAvailable) play(st, null) }; true }
                 setOnPreparedListener { it.start() }
                 prepareAsync()
             }
-        }
+        }.isSuccess
     }
+    private var own = false
+    private var ratio = 1024f / 600f
     override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) = fill(w, h)
     override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean { runCatching { player?.release() }; player = null; return true }
     private var seen = false
     override fun onSurfaceTextureUpdated(st: SurfaceTexture) { if (!seen) { seen = true; onFirst() } }
 
-    /** El video es 1024×600: en otras proporciones se recorta, no se estira. */
+    /** Llena la pantalla: en otras proporciones se recorta, no se estira. */
     private fun fill(w: Int, h: Int) {
         if (w <= 0 || h <= 0) return
-        val video = 1024f / 600f; val view = w.toFloat() / h
+        val video = ratio; val view = w.toFloat() / h
         val m = Matrix()
-        if (view > video) m.setScale(1f, view / video, w / 2f, h * 0.6f) else m.setScale(video / view, 1f, w * 0.7f, h / 2f)
+        if (view > video) m.setScale(1f, view / video, w / 2f, h * (if (own) 0.5f else 0.6f)) else m.setScale(video / view, 1f, w / 2f, h / 2f)
         setTransform(m)
     }
 }

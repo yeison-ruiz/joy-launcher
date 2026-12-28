@@ -3405,6 +3405,27 @@ private fun ExtrasSettings(here: LatLng?, streetName: String?, routePoints: List
         }
         Text(if (isHome) "✔ Joy es la app de inicio" else "⚠ Joy NO es la app de inicio: al prender el carro no se abre sola ni saluda",
             color = if (isHome) Color(0xFF81C995) else Color(0xFFFFB547), fontSize = 13.sp)
+        // Tu propio video o foto en la intro
+        var mine by remember { mutableStateOf(com.yeison.joylauncher.data.MyIntro.get(ctx) != null) }
+        var savingIntro by remember { mutableStateOf(false) }
+        var introMsg by remember { mutableStateOf<String?>(null) }
+        fun keep(uri: android.net.Uri?) {
+            if (uri == null || savingIntro) return
+            savingIntro = true; introMsg = null
+            scope.launch {
+                introMsg = withContext(kotlinx.coroutines.Dispatchers.IO) { com.yeison.joylauncher.data.MyIntro.save(ctx, uri) }
+                mine = com.yeison.joylauncher.data.MyIntro.get(ctx) != null; savingIntro = false
+            }
+        }
+        val pickDoc = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { keep(it) }
+        val pickAny = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { keep(it) }
+        SettingsButton(if (savingIntro) "Guardando…" else if (mine) "Cambiar mi video o foto" else "Poner mi video o foto", Icons.Rounded.AutoAwesome, primary = false) {
+            // Algunas pantallas de carro no traen el explorador de Android: se prueba con el que haya
+            if (!savingIntro) runCatching { pickDoc.launch(arrayOf("video/*", "image/*")) }.recoverCatching { pickAny.launch("*/*") }
+                .onFailure { introMsg = "Esta pantalla no trae explorador de archivos. Instala uno y vuelve a intentar" }
+        }
+        if (mine && !savingIntro) SettingsButton("Volver al sedán blanco", Icons.Rounded.Delete, primary = false) { com.yeison.joylauncher.data.MyIntro.clear(ctx); mine = false; introMsg = "Listo, volvió la intro de Joy" }
+        Text(introMsg ?: "Es el fondo de la intro. Mejor acostado, de unos 5 segundos y en 1080p. Queda solo en esta pantalla y sale sin sonido.", color = if (introMsg != null) Color(0xFFFFB547) else JoyColors.TextDim, fontSize = 12.sp)
         SettingsButton("Ver el saludo", Icons.Rounded.RecordVoiceOver, primary = false) { onHello() }
         Text(remember { com.yeison.joylauncher.data.PowerWatch.note(ctx) }, color = JoyColors.TextDim, fontSize = 12.sp)
         Text("Escoge “Joy Launcher” como app de inicio: así abre sola al prender la pantalla y con el botón de inicio.", color = JoyColors.TextDim, fontSize = 12.sp)
