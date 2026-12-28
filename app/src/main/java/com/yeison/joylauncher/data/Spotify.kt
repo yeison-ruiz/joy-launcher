@@ -22,6 +22,7 @@ import java.security.SecureRandom
 /**
  * Spotify conectado a tu cuenta (Premium): busca la canción exacta y la pone
  * en el Spotify del carro sin abrir su pantalla.
+ * Nada de aquí corre solo: únicamente habla con Spotify cuando abres la música o pides una canción.
  */
 object Spotify {
     const val REDIRECT = "joylauncher://spotify-callback"
@@ -29,7 +30,9 @@ object Spotify {
         "user-library-read user-library-modify user-read-recently-played user-top-read playlist-read-private playlist-read-collaborative"
     private val clientId get() = BuildConfig.SPOTIFY_CLIENT_ID
 
-    val configured get() = false   // Spotify quitado: ponía lento el mapa y el asistente
+    val configured get() = clientId.isNotBlank()
+    /** Acabas de entrar con tu cuenta: se abre la música. */
+    val justConnected = MutableStateFlow(false)
 
     private val _connected = MutableStateFlow(false)
     val connected: StateFlow<Boolean> = _connected
@@ -38,12 +41,14 @@ object Spotify {
 
     private fun sp(c: Context) = c.getSharedPreferences("spotify", Context.MODE_PRIVATE)
 
+    /** Si ya habías entrado con tu cuenta, sigue conectado (no hay que entrar otra vez). */
     fun init(c: Context) {
-        _connected.value = false
+        _connected.value = configured && !sp(c).getString("refresh", null).isNullOrBlank()
     }
 
     fun disconnect(c: Context) {
         sp(c).edit().clear().apply()
+        library.clear()
         _connected.value = false
     }
 
@@ -80,7 +85,8 @@ object Spotify {
         ) ?: return@withContext false
         save(c, res)
         sp(c).edit().putString("scopes", SCOPES).apply()
-        _connected.value = true
+        library.clear()
+        _connected.value = true; justConnected.value = true
         true
     }
 
@@ -256,7 +262,7 @@ object Spotify {
 
     private fun toTrack(t: JSONObject): SpTrack {
         val imgs = t.optJSONObject("album")?.optJSONArray("images")
-        val img = if (imgs != null && imgs.length() > 0) imgs.getJSONObject(imgs.length() - 1).optString("url") else null
+        val img = if (imgs != null && imgs.length() > 0) imgs.getJSONObject(if (imgs.length() > 1) 1 else 0).optString("url") else null
         val artist = t.optJSONArray("artists")?.optJSONObject(0)?.optString("name").orEmpty()
         return SpTrack(t.getString("name"), artist, t.getString("uri"), img)
     }
@@ -384,15 +390,76 @@ object Spotify {
         var r = api(c, "GET", "/me/playlists?limit=50") ?: return@withContext emptyList()
         // Spotify bajó los máximos en apps personales: si no deja 50, pedimos 10
         if (r.code == 400) r = api(c, "GET", "/me/playlists?limit=10") ?: return@withContext emptyList()
-        if (r.code !in 200..299) { lastError = "Playlists ${r.code}"; return@withContext emptyList() }
-        val items = JSONObject(r.body).optJSONArray("items") ?: return@withContext emptyList()
-        (0 until items.length()).mapNotNull { items.optJSONObject(it) }.map { p ->
+        if (r.code !in 200..299) { lastError = explain(r.code, r.body); return@withContext emptyList() }
+        parsePlaylists(r.body)
+    }
+
+    internal fun parsePlaylists(body: String): List<SpPlaylist> {
+        val items = JSONObject(body).optJSONArray("items") ?: return emptyList()
+        return (0 until items.length()).mapNotNull { items.optJSONObject(it) }.map { p ->
             val imgs = p.optJSONArray("images")
             val img = if (imgs != null && imgs.length() > 0) imgs.getJSONObject(0).optString("url") else null
             val count = p.optJSONObject("tracks")?.optInt("total") ?: p.optJSONObject("items")?.optInt("total") ?: 0
             SpPlaylist(p.optString("name"), p.optString("uri"), img, count)
+        }.filter { it.uri.isNotBlank() }
+    }
+
+    /** Lo que ya se trajo, para no volver a pedirlo cada vez que abres la música. */
+    class Library { var playlists: List<SpPlaylist>? = null; var liked: List<SpTrack>? = null; fun clear() { playlists = null; liked = null } }
+    val library = Library()
+
+    /** Tus "Me gusta", las más nuevas primero. */
+    suspend fun liked(c: Context): List<SpTrack> = withContext(Dispatchers.IO) {
+        lastError = null
+        val out = ArrayList<SpTrack>()
+        var limit = 50; var offset = 0
+        while (out.size < 100) {
+            var r = api(c, "GET", "/me/tracks?limit=$limit&offset=$offset") ?: break
+            if (r.code == 400 && limit > 10) { limit = 10; r = api(c, "GET", "/me/tracks?limit=$limit&offset=$offset") ?: break }
+            if (r.code !in 200..299) { lastError = explain(r.code, r.body); break }
+            val page = parseTracks(JSONObject(r.body).optJSONArray("items"))
+            out += page; offset += limit
+            if (page.size < limit) break
+        }
+        out.distinctBy { it.uri }
+    }
+
+    /** Buscar canciones para escogerlas en la lista. */
+    suspend fun find(c: Context, query: String): List<SpTrack> = withContext(Dispatchers.IO) {
+        lastError = null
+        val r = api(c, "GET", "/search?q=${enc(query)}&type=track&limit=10") ?: return@withContext emptyList()
+        if (r.code !in 200..299) { lastError = explain(r.code, r.body); return@withContext emptyList() }
+        parseTracks(JSONObject(r.body).optJSONObject("tracks")?.optJSONArray("items"))
+    }
+
+    /** Canciones de una respuesta: vienen sueltas, o metidas en "track" o "item". Las que ya no existen se saltan. */
+    internal fun parseTracks(items: org.json.JSONArray?): List<SpTrack> {
+        if (items == null) return emptyList()
+        return (0 until items.length()).mapNotNull { items.optJSONObject(it) }
+            .mapNotNull { if (it.has("track") || it.has("item")) it.optJSONObject("track") ?: it.optJSONObject("item") else it }
+            .filter { it.optString("uri").startsWith("spotify:track:") && it.optString("name").isNotBlank() }.map { toTrack(it) }
+    }
+
+    /** El error de Spotify en palabras. */
+    internal fun explain(code: Int, body: String): String {
+        val why = runCatching { JSONObject(body).getJSONObject("error").getString("message") }.getOrDefault("")
+        return when {
+            code == 401 -> "Se venció la conexión con Spotify: vuelve a conectarlo"
+            code == 403 && why.contains("regist", true) -> "Tu cuenta no está agregada en la app de Spotify (User Management)"
+            code == 403 && why.contains("scope", true) -> "Faltan permisos: vuelve a conectar Spotify"
+            code == 403 -> "Spotify no dejó: se necesita Premium"
+            code == 429 -> "Spotify pidió esperar un momento. Intenta en un minuto"
+            code >= 500 -> "Spotify no está respondiendo. Intenta otra vez"
+            else -> "Spotify respondió $code"
         }
     }
+
+    /** Despierta a Spotify por detrás para que siga donde quedó. */
+    fun resume(c: Context) = mediaButtonToSpotify(c)
+
+    /** Toca una canción de una lista y siguen las demás. */
+    suspend fun playList(c: Context, tracks: List<SpTrack>, index: Int, wake: () -> Unit): Boolean =
+        playFromPanel(c, Panel("", null, tracks.drop(index).take(50)), 0, wake)
 
     suspend fun playContext(c: Context, uri: String, wake: () -> Unit): Boolean = withContext(Dispatchers.IO) {
         lastError = null

@@ -53,11 +53,18 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.yeison.joylauncher.R
 import com.yeison.joylauncher.data.Departure
 import com.yeison.joylauncher.data.Greeting
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Navigation
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.vector.ImageVector
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 
 private val Stage = Color(0xFF030407)
-const val WELCOME_MS = 4400L
 
 fun welcomeVideo(m: Greeting.Moment): Int = when (m) {
     Greeting.Moment.AFTERNOON -> R.raw.saludo_tarde
@@ -65,14 +72,44 @@ fun welcomeVideo(m: Greeting.Moment): Int = when (m) {
     else -> R.raw.saludo_dia
 }
 
-/** Saludo al prender el carro: el sedán iluminándose y tu nombre. Un toque lo salta. */
+/** Las pantallas nuevas se dibujan siempre sobre 600 de alto: se ven igual en cualquier pantalla. */
 @Composable
-fun WelcomeOverlay(moment: Greeting.Moment, name: String, line: String, onDone: () -> Unit) {
+fun Scaled(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    BoxWithConstraints(modifier) {
+        val d = androidx.compose.ui.platform.LocalDensity.current
+        val k = (maxHeight.value / 600f).coerceIn(0.5f, 2.5f)
+        androidx.compose.runtime.CompositionLocalProvider(
+            androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density * k, 1f)
+        ) { content() }
+    }
+}
+
+/** Se hunde un poco al tocarlo. */
+@Composable
+fun Modifier.press(onClick: () -> Unit): Modifier {
+    val src = remember { MutableInteractionSource() }
+    val down by src.collectIsPressedAsState()
+    val s by androidx.compose.animation.core.animateFloatAsState(if (down) 0.95f else 1f, label = "press")
+    return this.graphicsLayer { scaleX = s; scaleY = s }.clickable(src, null, onClick = onClick)
+}
+
+/**
+ * La intro al prender el carro: el sedán iluminándose, tu nombre y los dos botones (mapa o música).
+ * Se quita al escoger, al arrancar o al minuto.
+ */
+@Composable
+fun WelcomeOverlay(
+    moment: Greeting.Moment, name: String, clock: String, day: String, places: String, song: String,
+    speedKmh: () -> Int, listening: Boolean, heard: String,
+    onMap: () -> Unit, onMusic: () -> Unit, onMic: () -> Unit, onDone: () -> Unit,
+) {
     val done by rememberUpdatedState(onDone)
+    val busy by rememberUpdatedState(listening)
+    val kmh by rememberUpdatedState(speedKmh)
     val text = remember { Animatable(0f) }
-    val out = remember { Animatable(1f) }
-    // Al prender, la pantalla se traba unos segundos cargando el mapa. El saludo empieza a contar cuando ya se ve:
-    // antes se acababa durante la trabada y no se alcanzaba a ver
+    val one = remember { Animatable(0f) }
+    val two = remember { Animatable(0f) }
+    // Al prender, la pantalla se traba unos segundos cargando el mapa. La intro empieza cuando ya se ve
     val rolling = remember { androidx.compose.runtime.mutableStateOf(false) }
     val ready = remember { androidx.compose.runtime.mutableStateOf(false) }
     LaunchedEffect(Unit) {
@@ -82,30 +119,77 @@ fun WelcomeOverlay(moment: Greeting.Moment, name: String, line: String, onDone: 
             val f = androidx.compose.runtime.withFrameNanos { it }; if (f - prev < 150_000_000L) smooth++ else smooth = 0; prev = f
         }
         ready.value = true
-    }
-    LaunchedEffect(ready.value) {
-        if (!ready.value) return@LaunchedEffect
         delay(300)
         text.animateTo(1f, tween(800, easing = FastOutSlowInEasing))
     }
     LaunchedEffect(ready.value) {
         if (!ready.value) return@LaunchedEffect
-        delay(WELCOME_MS - 500)
-        out.animateTo(0f, tween(500))
+        delay(1300)
+        launch { one.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = 170f)) }
+        delay(130)
+        two.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = 170f))
+    }
+    LaunchedEffect(ready.value) {
+        if (!ready.value) return@LaunchedEffect
+        val rule = com.yeison.joylauncher.data.IntroRule()
+        while (rule.second(kmh(), busy) == null) delay(1000)
         done()
     }
-    Box(
-        Modifier.fillMaxSize().graphicsLayer { alpha = out.value }.background(Stage)
-            .clickable(remember { MutableInteractionSource() }, null) { done() }
-    ) {
-        // Video sin sonido (lo dibuja el chip de video, no el procesador). Si falla, queda el saludo escrito.
-        AndroidView(factory = { StageVideo(it, welcomeVideo(moment)) { rolling.value = true } }, modifier = Modifier.fillMaxSize())
-        Column(Modifier.padding(start = 44.dp, top = 40.dp).graphicsLayer { alpha = text.value; translationY = (1f - text.value) * 24.dp.toPx() }) {
-            Text(moment.hello + ",", color = Color.White, fontSize = 44.sp, fontWeight = FontWeight.Light, lineHeight = 50.sp)
-            Text(name, color = Color.White, fontSize = 58.sp, fontWeight = FontWeight.Bold, lineHeight = 64.sp)
-            if (line.isNotBlank()) {
-                Spacer(Modifier.height(8.dp))
-                Text(line, color = Color(0xFFB4BFD0), fontSize = 24.sp)
+    Scaled(Modifier.fillMaxSize().background(Stage).clickable(remember { MutableInteractionSource() }, null) {}) {
+        Box(Modifier.fillMaxSize()) {
+            // Video sin sonido (lo dibuja el chip de video, no el procesador). Al acabar queda la última imagen
+            AndroidView(factory = { StageVideo(it, welcomeVideo(moment)) { rolling.value = true } }, modifier = Modifier.fillMaxSize().graphicsLayer { translationY = -26.dp.toPx() })
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color(0xCC030407), 0.4f to Color.Transparent, 0.52f to Color.Transparent, 0.84f to Color(0xF0030407))))
+            Column(Modifier.padding(start = 44.dp, top = 30.dp).graphicsLayer { alpha = text.value; translationY = (1f - text.value) * 24.dp.toPx() }) {
+                Text(moment.hello + ",", color = Color.White, fontSize = 38.sp, fontWeight = FontWeight.Light, lineHeight = 44.sp)
+                Text(name, color = Color.White, fontSize = 58.sp, fontWeight = FontWeight.Bold, lineHeight = 62.sp, letterSpacing = (-1).sp)
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    when { listening && heard.isNotBlank() -> "“$heard”"; listening -> "Te escucho…"; else -> "¿Qué quieres hacer hoy?" },
+                    color = if (listening) Color(0xFF8EC0FF) else Color(0xFFC3CDDD), fontSize = 24.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 560.dp))
+            }
+            Row(Modifier.align(Alignment.TopEnd).padding(end = 44.dp, top = 36.dp).graphicsLayer { alpha = text.value }, verticalAlignment = Alignment.CenterVertically) {
+                Column(horizontalAlignment = Alignment.End) {
+                    if (clock.isNotBlank()) Text(clock, color = Color.White, fontSize = 36.sp, fontWeight = FontWeight.SemiBold, lineHeight = 40.sp)
+                    if (day.isNotBlank()) Text(day, color = Color(0xFFB4BFD0), fontSize = 18.sp)
+                }
+                Spacer(Modifier.width(18.dp))
+                Box(
+                    Modifier.press(onMic).size(60.dp).clip(CircleShape).background(if (listening) Color(0xFF2F7BF5) else Color(0x26FFFFFF)).border(1.dp, Color(0x33FFFFFF), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) { Icon(Icons.Rounded.Mic, "Hablar", tint = Color.White, modifier = Modifier.size(28.dp)) }
+            }
+            Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start = 44.dp, end = 44.dp, bottom = 34.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                IntroButton("Vamos a un lugar", places, Icons.Rounded.Navigation, true, one.value, Modifier.weight(1f), onMap)
+                IntroButton("Escuchar música", song, Icons.Rounded.MusicNote, false, two.value, Modifier.weight(1f), onMusic)
+            }
+        }
+    }
+}
+
+@Composable
+private fun IntroButton(title: String, sub: String, icon: ImageVector, main: Boolean, shown: Float, modifier: Modifier, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(30.dp)
+    val on = shown > 0.5f
+    Box(modifier.graphicsLayer { alpha = shown.coerceIn(0f, 1f); translationY = (1f - shown) * 70.dp.toPx() }) {
+        // Resplandor propio (una sola pintada, sin animarse: no gasta)
+        Box(Modifier.matchParentSize().graphicsLayer { scaleX = 1.06f; scaleY = 1.5f }
+            .background(Brush.radialGradient(listOf(if (main) Color(0x662F7BF5) else Color(0x44E0506E), Color.Transparent))))
+        Row(
+            Modifier.press { if (on) onClick() }.fillMaxWidth().height(112.dp).clip(shape)
+                .background(if (main) Brush.linearGradient(listOf(Color(0xFF3B86FF), Color(0xFF1B49BC))) else Brush.linearGradient(listOf(Color(0xF0262036), Color(0xF0121622))))
+                .border(1.dp, Brush.verticalGradient(listOf(if (main) Color(0x99A9CBFF) else Color(0x55FFFFFF), Color(0x14FFFFFF))), shape)
+                .padding(horizontal = 24.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                Modifier.size(66.dp).clip(RoundedCornerShape(22.dp)).background(if (main) Brush.linearGradient(listOf(Color(0x40FFFFFF), Color(0x1FFFFFFF))) else Brush.linearGradient(listOf(Color(0xFFFF7A59), Color(0xFFD83A7C)))),
+                contentAlignment = Alignment.Center
+            ) { Icon(icon, null, tint = Color.White, modifier = Modifier.size(36.dp)) }
+            Spacer(Modifier.width(18.dp))
+            Column(Modifier.weight(1f)) {
+                Text(title, color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(sub, color = if (main) Color(0xFFDBE7FF) else Color(0xFFB9C0D2), fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }

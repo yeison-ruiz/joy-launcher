@@ -143,10 +143,11 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
     var follow by remember { mutableStateOf(true) }
     // Si moviste el mapa con el dedo, a los 10 s vuelve a seguirte (como los navegadores)
     LaunchedEffect(follow) { if (!follow) { delay(10_000); follow = true } }
-    var showMusic by remember { mutableStateOf(true) }
+    val showMusic = true
+    /** Pantalla dividida: la música a la izquierda y el mapa a la derecha. */
+    var musicSplit by remember { mutableStateOf(false) }
+    var mapAsked by remember { mutableIntStateOf(0) }   // dijiste "mapa"
     var showSearch by remember { mutableStateOf(false) }
-    var artistPanel by remember { mutableStateOf<Spotify.Panel?>(null) }
-    var musicPanelOpen by remember { mutableStateOf(false) }
     var googleMisses by remember { mutableStateOf(0) }
     var buildings3D by remember { mutableStateOf(if (BuildConfig.MAPBOX_TOKEN.isNotBlank()) Prefs(context).buildingsMb else Prefs(context).buildings3D) }
     val useMapbox = BuildConfig.MAPBOX_TOKEN.isNotBlank()
@@ -160,11 +161,6 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
     var aiAnswer by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(aiAnswer) { if (aiAnswer != null) { delay(15_000); aiAnswer = null } }
     LaunchedEffect(nearbyPlaces) { if (nearbyPlaces != null) { delay(90_000); follow = true; nearbyPlaces = null } }
-    var panelTab by remember { mutableStateOf(0) }
-    var myPlaylists by remember { mutableStateOf<List<Spotify.SpPlaylist>?>(null) }
-    var panelTouch by remember { mutableStateOf(0) }
-    // Se esconde solo si no lo tocas en un rato
-    LaunchedEffect(musicPanelOpen, panelTouch) { if (musicPanelOpen) { delay(45_000); musicPanelOpen = false } }
     var showSettings by remember { mutableStateOf(false) }
     var destination by remember { mutableStateOf<Place?>(null) }
     var arrived by remember { mutableStateOf<Arrival?>(null) }
@@ -229,7 +225,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
     }
 
     // Es el launcher: atrás cierra el cajón de apps y nunca cierra la pantalla principal
-    BackHandler { showDrawer = false; showSearch = false }
+    BackHandler { if (showDrawer || showSearch) { showDrawer = false; showSearch = false } else musicSplit = false }
 
     val loc by location.location.collectAsState()
     val speed by location.speedKmh.collectAsState()
@@ -535,6 +531,25 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
     }
     LaunchedEffect(lastCrash) { lastCrash?.let { errorDetail = "La app se cerró la vez pasada:\n$it" } }
 
+    /** Abre la música con el mapa al lado. Si no suena nada, sigue donde la dejaste. */
+    fun openMusic() {
+        musicSplit = true
+        if (!media.state.value.isPlaying) { if (media.hasSession()) media.play() else Spotify.resume(context) }
+    }
+    fun playMusic(what: String, play: suspend (() -> Unit) -> String?) {
+        if (!Spotify.connected.value) { musicSplit = true; reply("Primero conecta Spotify, es una sola vez"); return }
+        scope.launch {
+            assistantMsg = "Buscando $what…"
+            val name = play { Actions.mediaKey(context, android.view.KeyEvent.KEYCODE_MEDIA_PLAY) }
+            // Si salió, no habla encima de la canción
+            if (name != null) { assistantMsg = "Sonando $name"; delay(5000); if (assistantMsg == "Sonando $name") assistantMsg = null }
+            else reply(Spotify.lastError ?: "No encontré $what")
+        }
+    }
+    // Volviste de conectar tu cuenta: se abre la música
+    val justConnected by Spotify.justConnected.collectAsState()
+    LaunchedEffect(justConnected) { if (justConnected) { Spotify.justConnected.value = false; musicSplit = true } }
+
     fun execute(cmd: Command) {
         when (cmd) {
             is Command.Nearby -> scope.launch { findNearby(cmd.what) }
@@ -620,15 +635,16 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                 if (media.hasSession()) media.previous() else Actions.mediaKey(context, android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS)
                 assistantMsg = "Canción anterior"
             }
-            is Command.PlaySearch -> reply("Quité Spotify de la app para que el mapa y el asistente vayan rápido. Pon la música en el reproductor y yo te la pauso o te la paso")
-            is Command.PlayPlaylist -> reply("Quité Spotify de la app para que el mapa y el asistente vayan rápido. Pon la música en el reproductor y yo te la pauso o te la paso")
+            Command.OpenMusic -> openMusic()
+            is Command.PlaySearch -> playMusic(cmd.query) { w -> Spotify.play(context, cmd.query, w)?.label }
+            is Command.PlayPlaylist -> playMusic(cmd.name) { w -> Spotify.playPlaylistNamed(context, cmd.name, w) }
             is Command.OpenApp -> scope.launch {
                 val all = withContext(Dispatchers.IO) { Apps.loadAll(context) }
                 val app = Actions.findApp(all, cmd.name)
                 if (app != null) { assistantMsg = "Abriendo ${app.label}"; Apps.launch(context, app.packageName) }
                 else reply("No encontré la app ${cmd.name}")
             }
-            Command.Home -> { follow = true; reply("Listo") }
+            Command.Home -> { follow = true; musicSplit = false; mapAsked++; reply("Listo") }
             is Command.GoFavorite -> {
                 val p = Favorites.get(context, cmd.kind)
                 val nombre = if (cmd.kind == Favorites.Kind.HOME) "tu casa" else "tu trabajo"
@@ -721,12 +737,11 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
         val act = Groq.ask(text, aiContext())
         if (act == null) { reply(Groq.lastError ?: "No pude pensar en eso ahora"); return@launch }
         val say = act.say
-        val wakeSpotify = { Actions.mediaKey(context, android.view.KeyEvent.KEYCODE_MEDIA_PLAY) }
         when (act.action) {
             "navigate" -> if (act.query.isNotBlank()) execute(Command.Navigate(act.query)) else reply(say)
             "nearby" -> findNearby(CommandParser.genericPlace("un " + act.query) ?: act.query.ifBlank { text })
             "play" -> execute(Command.PlaySearch(act.query))
-            "play_mood" -> reply("Quité Spotify de la app para que el mapa y el asistente vayan rápido. Pon la música en el reproductor y yo te la pauso o te la paso")
+            "play_mood" -> playMusic(act.query) { w -> Spotify.playMood(context, act.query, w) }
             "playlist" -> execute(Command.PlayPlaylist(act.query))
             "pause" -> execute(Command.Pause)
             "resume" -> execute(Command.Play)
@@ -941,7 +956,10 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
     }
     // ---- Saludo al prender el carro ----
     val carStarted by power.started.collectAsState()
-    var welcome by remember { mutableStateOf<Pair<Greeting.Moment, String>?>(null) }
+    var welcome by remember { mutableStateOf<Greeting.Moment?>(null) }
+    // Escogiste algo que tapa la intro (por voz o tocando): se quita
+    LaunchedEffect(mapAsked) { if (mapAsked > 0) welcome = null }
+    LaunchedEffect(destination, showSearch, nearbyPlaces, musicSplit) { if (destination != null || showSearch || nearbyPlaces != null || musicSplit) welcome = null }
     var leaving by remember { mutableStateOf<List<Departure.Option>>(emptyList()) }
     var leavingMin by remember { mutableStateOf<Map<Int, Int>>(emptyMap()) }
     // Lo que va aprendiendo: a dónde pones ruta y a qué hora (queda en la pantalla)
@@ -973,7 +991,8 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
             val cal = java.util.Calendar.getInstance()
             val hour = if (okClock) cal.get(java.util.Calendar.HOUR_OF_DAY) else 12
             val m = if (okClock) Greeting.moment(hour) else Greeting.Moment.UNKNOWN
-            welcome = m to if (okClock) SimpleDateFormat("h:mm · EEEE", Locale("es", "CO")).format(Date()) else ""
+            musicSplit = false
+            welcome = m
             // Recién prendida, la voz de la pantalla se demora en cargar: se le espera hasta 15 s
             val vol = Greeting.volume(hour)
             delay(900)
@@ -981,11 +1000,12 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
             while (!voice.isReady && waited < 75) { delay(200); waited++ }
             if (voice.isReady && !listening) {
                 MusicDuck.duck(context, 4000)
-                voice.greet(Greeting.hello(m, "Yeison", cal.get(java.util.Calendar.DAY_OF_YEAR)), vol)
+                voice.greet(Greeting.hello(m, "Yeison", cal.get(java.util.Calendar.DAY_OF_YEAR)) + " ¿Qué quieres hacer hoy?", vol)
             }
-            kotlinx.coroutines.withTimeoutOrNull(15_000) { androidx.compose.runtime.snapshotFlow { welcome }.first { it == null } }
+            kotlinx.coroutines.withTimeoutOrNull(180_000) { androidx.compose.runtime.snapshotFlow { welcome }.first { it == null } }
             delay(300)
-            if (destination != null) return@launch
+            // Escogiste música, o ya estás en otra cosa: no te vuelve a preguntar
+            if (destination != null || musicSplit || showSearch || nearbyPlaces != null) return@launch
             val here = location.location.value
             val opts = Departure.options(context, here?.latitude, here?.longitude)
             leavingMin = emptyMap()
@@ -1105,18 +1125,23 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
             Modifier
                 .fillMaxSize()
         ) {
-            Box(Modifier.fillMaxHeight().padding(vertical = 8.dp)) {
+            if (!musicSplit) Box(Modifier.fillMaxHeight().padding(vertical = 8.dp)) {
             AppRail(
                 now = now,
                 railApps = railApps,
                 onRemoveApp = { pkg -> saveRail(railApps - pkg); android.widget.Toast.makeText(context, "Quitada de la barra", android.widget.Toast.LENGTH_SHORT).show() },
-                musicShown = showMusic,
+                musicShown = false,
                 onHome = { follow = true; showDrawer = false },
-                onMusic = { showMusic = !showMusic },
+                onMusic = { openMusic() },
                 onApps = { showDrawer = true },
             )
             }
 
+            if (musicSplit) MusicSplit(
+                media, driving = speed > 10, listening = listening, message = if (listening) heard.ifBlank { "Te escucho…" } else assistantMsg,
+                onMic = { if (listening) { listener.stop(); listening = false } else startListening() },
+                onFullMap = { musicSplit = false }, modifier = Modifier.weight(1.3f).fillMaxHeight()
+            )
             // Mapa de borde a borde: sin márgenes arriba, abajo ni a la derecha
             Box(
                 Modifier
@@ -1179,6 +1204,22 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                         .background(Brush.verticalGradient(listOf(JoyColors.MapBg, Color.Transparent)))
                 )
 
+                if (musicSplit) {
+                    val pr = progress; val r = route
+                    val left = if (pr != null && r != null && r.meters > 0) (r.seconds * pr.remainingMeters / r.meters).toInt() else null
+                    val turn = if (destination != null && pr != null) r?.steps?.getOrNull(pr.nextStep) else null
+                    val gps by location.notice.collectAsState()
+                    SplitMap(
+                        turn = if (destination != null && pr != null) maneuverIcon(turn?.maneuver) else null,
+                        distance = pr?.let { RouteGeometry.formatDistance(it.metersToNext) }.orEmpty(),
+                        instruction = turn?.instruction?.ifBlank { null } ?: "Sigue derecho hasta tu destino",
+                        speedKmh = speed, limit = speedLimit,
+                        eta = left?.let { val m = (it + 59) / 60; if (m >= 60) "${m / 60} h ${m % 60} min" else "$m min" },
+                        detail = if (left != null && pr != null) RouteGeometry.formatDistance(pr.remainingMeters) + " · " + SimpleDateFormat("h:mm", Locale("es", "CO")).format(Date(now.time + left * 1000L)) else "",
+                        warning = roadBanner ?: restAsk ?: msgCard?.let { "${it.sender}: ${it.text}" } ?: gps ?: routeError,
+                        onFullMap = { musicSplit = false },
+                    )
+                } else {
                 // Giro, música y calle: se reparten el ancho para no taparse entre ellos ni tapar los botones
                 BoxWithConstraints(Modifier.matchParentSize()) {
                     val navigating = destination != null
@@ -1421,6 +1462,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                         Text(ans, color = Color.White, fontSize = 15.sp, lineHeight = 20.sp, maxLines = 6, overflow = TextOverflow.Ellipsis)
                     }
                 }
+                }
             }
         }
 
@@ -1615,7 +1657,21 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                 },
             )
         }
-        welcome?.let { (m, line) -> WelcomeOverlay(m, "Yeison", line) { welcome = null } }
+        welcome?.let { m ->
+            val okClock = StartRule.clockOk(now.time)
+            val np by media.state.collectAsState()
+            WelcomeOverlay(
+                m, "Yeison",
+                clock = if (okClock) SimpleDateFormat("h:mm", Locale("es", "CO")).format(now) else "",
+                day = listOfNotNull(if (okClock) SimpleDateFormat("EEEE", Locale("es", "CO")).format(now).replaceFirstChar { it.uppercase() } else null, weather?.let { "${it.tempC}°" }).joinToString(" · "),
+                places = remember { com.yeison.joylauncher.data.IntroRule.places(listOfNotNull(Favorites.get(context, Favorites.Kind.HOME)?.name) + Favorites.customs(context).map { it.name }) },
+                song = np.title.ifBlank { "Tus playlists y tus Me gusta" },
+                speedKmh = { location.speedKmh.value }, listening = listening, heard = heard,
+                onMap = { welcome = null }, onMusic = { openMusic() },
+                onMic = { if (listening) { listener.stop(); listening = false } else startListening() },
+                onDone = { welcome = null },
+            )
+        }
     }
 }
 
@@ -2108,158 +2164,6 @@ private fun NearbyPanel(title: String, places: List<Place>, distance: (Place) ->
         }
         Text("Toca uno para marcar la ruta", color = Color(0xFF56627A), fontSize = 12.sp,
             modifier = Modifier.fillMaxWidth().padding(top = 10.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-    }
-}
-
-// ============================== PANEL DEL ARTISTA ==============================
-
-@Composable
-private fun MusicPanel(
-    artist: Spotify.Panel?,
-    playlists: List<Spotify.SpPlaylist>?,
-    tab: Int,
-    connected: Boolean,
-    nowTitle: String,
-    onTab: (Int) -> Unit,
-    onPlayTrack: (Int) -> Unit,
-    onPlayAll: () -> Unit,
-    onPlayPlaylist: (Spotify.SpPlaylist) -> Unit,
-    onConnect: () -> Unit,
-    onClose: () -> Unit,
-) {
-    val shape = RoundedCornerShape(topStart = 28.dp, bottomStart = 28.dp)
-    val green = Color(0xFF1ED760)
-    Column(
-        Modifier
-            .padding(top = 74.dp, bottom = 88.dp)
-            .width(310.dp)
-            .fillMaxHeight()
-            .clip(shape)
-            .background(Color(0xFA121317))
-            .border(1.dp, Color(0x22FFFFFF), shape)
-            .clickable(enabled = false) {}
-    ) {
-        // ---- Encabezado con la foto del artista de fondo ----
-        Box(Modifier.fillMaxWidth().height(if (tab == 0 && artist != null) 104.dp else 58.dp)) {
-            if (tab == 0 && artist?.image != null) {
-                coil.compose.AsyncImage(
-                    model = artist.image, contentDescription = null,
-                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                    modifier = Modifier.matchParentSize().graphicsLayer { alpha = 0.55f }
-                )
-            } else {
-                Box(Modifier.matchParentSize().background(Brush.linearGradient(listOf(Color(0xFF3A2D6E), Color(0xFF1B3B66)))))
-            }
-            Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color(0x33000000), Color(0xF2121317)))))
-            Row(
-                Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = 16.dp, end = 10.dp, bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        if (tab == 0) (artist?.artist ?: "Canciones") else "Mis playlists",
-                        color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        if (tab == 0) "${artist?.tracks?.size ?: 0} canciones" else "${playlists?.size ?: 0} listas",
-                        color = Color(0xFFB3B3B3), fontSize = 12.sp
-                    )
-                }
-                if (tab == 0 && artist != null) {
-                    Box(
-                        Modifier.size(46.dp).clip(CircleShape).background(green).clickable(onClick = onPlayAll),
-                        contentAlignment = Alignment.Center
-                    ) { Icon(Icons.Rounded.PlayArrow, "Reproducir todo", tint = Color.Black, modifier = Modifier.size(28.dp)) }
-                    Spacer(Modifier.width(8.dp))
-                }
-                Box(
-                    Modifier.size(36.dp).clip(CircleShape).background(Color(0x33FFFFFF)).clickable(onClick = onClose),
-                    contentAlignment = Alignment.Center
-                ) { Icon(Icons.Rounded.Close, "Cerrar", tint = Color.White, modifier = Modifier.size(18.dp)) }
-            }
-        }
-        // ---- Pestañas ----
-        Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("Artista", "Mis playlists").forEachIndexed { i, label ->
-                val sel = tab == i
-                Text(
-                    label,
-                    color = if (sel) Color.Black else Color.White,
-                    fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier
-                        .clip(Pill)
-                        .background(if (sel) Color.White else Color(0x22FFFFFF))
-                        .clickable { onTab(i) }
-                        .padding(horizontal = 14.dp, vertical = 7.dp)
-                )
-            }
-        }
-        // ---- Lista ----
-        if (!connected) {
-            Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                Text("Conecta tu Spotify para ver tus canciones y playlists", color = Color(0xFFB3B3B3), fontSize = 14.sp)
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    "Conectar Spotify", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 14.sp,
-                    modifier = Modifier.clip(Pill).background(green).clickable(onClick = onConnect).padding(horizontal = 16.dp, vertical = 9.dp)
-                )
-            }
-        } else if (tab == 0) {
-            if (artist == null) {
-                Text("Pide una canción y aquí salen las del artista", color = Color(0xFFB3B3B3), fontSize = 14.sp, modifier = Modifier.padding(16.dp))
-            } else LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = PaddingValues(bottom = 8.dp)) {
-                items(artist.tracks.size) { i ->
-                    val t = artist.tracks[i]
-                    val playing = Actions.norm(t.name) == Actions.norm(nowTitle)
-                    SongRow(i + 1, t.name, t.artist, t.image, playing, green) { onPlayTrack(i) }
-                }
-            }
-        } else {
-            val pls = playlists
-            if (pls == null) Text("Cargando tus playlists…", color = Color(0xFFB3B3B3), fontSize = 14.sp, modifier = Modifier.padding(16.dp))
-            else if (pls.isEmpty()) Text("No encontré playlists en tu cuenta", color = Color(0xFFB3B3B3), fontSize = 14.sp, modifier = Modifier.padding(16.dp))
-            else LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = PaddingValues(bottom = 8.dp)) {
-                items(pls.size) { i ->
-                    val p = pls[i]
-                    SongRow(null, p.name, if (p.count > 0) "${p.count} canciones" else "Playlist", p.image, Actions.norm(p.name) == Actions.norm(nowTitle), green) { onPlayPlaylist(p) }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SongRow(n: Int?, title: String, subtitle: String, image: String?, playing: Boolean, green: Color, onClick: () -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 2.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(if (playing) Color(0x261ED760) else Color.Transparent)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        if (n != null) {
-            Box(Modifier.width(22.dp), contentAlignment = Alignment.Center) {
-                if (playing) Icon(Icons.Rounded.GraphicEq, "Sonando", tint = green, modifier = Modifier.size(18.dp))
-                else Text("$n", color = Color(0xFF8A8A8A), fontSize = 13.sp)
-            }
-            Spacer(Modifier.width(6.dp))
-        }
-        Box(Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF282828)), contentAlignment = Alignment.Center) {
-            if (image != null) coil.compose.AsyncImage(
-                model = image, contentDescription = null,
-                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            ) else Icon(Icons.Rounded.MusicNote, null, tint = Color(0xFF8A8A8A), modifier = Modifier.size(20.dp))
-        }
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, color = if (playing) green else Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(subtitle, color = Color(0xFFA7A7A7), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        Icon(Icons.Rounded.PlayCircle, "Poner", tint = if (playing) green else Color(0x88FFFFFF), modifier = Modifier.size(24.dp))
     }
 }
 
