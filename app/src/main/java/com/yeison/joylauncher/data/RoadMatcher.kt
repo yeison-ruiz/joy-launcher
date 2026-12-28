@@ -197,8 +197,10 @@ object RoadMatcher {
         var e = p.e; var s = p.s; var left = meters
         while (s + left > e.len) {
             left -= e.len - s
-            val n = g.from(e).filter { it !== e.back }.minByOrNull { RoadGraph.turn(e.heading, it.heading) }
-            if (n == null || RoadGraph.turn(e.heading, n.heading) > 50) { s = e.len; left = 0.0; break }
+            val exits = g.from(e).filter { it !== e.back }
+            val n = exits.minByOrNull { RoadGraph.turn(e.heading, it.heading) }
+            // Si la calle dobla y no hay otra salida, se dobla con ella
+            if (n == null || (exits.size > 1 && RoadGraph.turn(e.heading, n.heading) > 50)) { s = e.len; left = 0.0; break }
             e = n; s = 0.0
         }
         s += left
