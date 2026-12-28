@@ -101,6 +101,11 @@ object Spotify {
         e.apply()
     }
 
+    /**
+     * Spotify cambia la llave cada vez que se renueva: si dos cosas la renuevan a la vez, la segunda daña la conexión.
+     * Por eso va de a una.
+     */
+    @Synchronized
     private fun token(c: Context): String? {
         val p = sp(c)
         val access = p.getString("access", null)
@@ -109,9 +114,33 @@ object Spotify {
         val res = postForm(
             "https://accounts.spotify.com/api/token",
             mapOf("grant_type" to "refresh_token", "refresh_token" to refresh, "client_id" to clientId)
-        ) ?: return null
+        ) ?: run {
+            // La conexión ya no sirve (no es falta de internet): que vuelva a salir el botón de conectar
+            if (expired(lastError)) { sp(c).edit().remove("refresh").remove("access").apply(); library.clear(); _connected.value = false; lastError = "Se venció la conexión con Spotify: vuelve a conectarlo" }
+            return null
+        }
         save(c, res)
         return res.getString("access_token")
+    }
+
+    /** ¿Spotify dijo que la llave ya no sirve? Un fallo de internet no cuenta. */
+    internal fun expired(error: String?) = error != null && ("invalid_grant" in error || "invalid_client" in error)
+
+    /** Lo que suena según tu cuenta. Sirve aunque Joy no tenga el permiso de música. */
+    data class Now(val title: String, val artist: String, val image: String?, val playing: Boolean, val progress: Float)
+
+    suspend fun now(c: Context): Now? = withContext(Dispatchers.IO) {
+        val r = api(c, "GET", "/me/player/currently-playing") ?: return@withContext null
+        if (r.code == 200) runCatching { parseNow(r.body) }.getOrNull() else null
+    }
+
+    internal fun parseNow(body: String): Now? {
+        val j = JSONObject(body); val t = j.optJSONObject("item") ?: return null
+        val name = t.optString("name").ifBlank { return null }
+        val imgs = (t.optJSONObject("album") ?: t).optJSONArray("images")
+        val total = t.optLong("duration_ms", 0)
+        return Now(name, t.optJSONArray("artists")?.optJSONObject(0)?.optString("name").orEmpty(), imgs?.optJSONObject(minOf(1, imgs.length() - 1).coerceAtLeast(0))?.optString("url"),
+            j.optBoolean("is_playing"), if (total > 0) (j.optLong("progress_ms").toFloat() / total).coerceIn(0f, 1f) else 0f)
     }
 
     internal fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
@@ -330,7 +359,7 @@ object Spotify {
         }
         if (r == null || r.code !in 200..299) {
             lastError = when (r?.code) {
-                403 -> "Spotify dice que se necesita Premium"
+                401, 403, 429 -> explain(r.code, r.body)
                 404 -> "Spotify no encontró el reproductor del carro"
                 in 500..599 -> "Spotify no respondió (está dormido o sin señal). Intenta otra vez"
                 null -> lastError ?: "Sin conexión con Spotify"
@@ -387,6 +416,7 @@ object Spotify {
 
     /** Tus playlists de Spotify. */
     suspend fun playlists(c: Context): List<SpPlaylist> = withContext(Dispatchers.IO) {
+        lastError = null
         var r = api(c, "GET", "/me/playlists?limit=50") ?: return@withContext emptyList()
         // Spotify bajó los máximos en apps personales: si no deja 50, pedimos 10
         if (r.code == 400) r = api(c, "GET", "/me/playlists?limit=10") ?: return@withContext emptyList()
@@ -447,7 +477,8 @@ object Spotify {
             code == 401 -> "Se venció la conexión con Spotify: vuelve a conectarlo"
             code == 403 && why.contains("regist", true) -> "Tu cuenta no está agregada en la app de Spotify (User Management)"
             code == 403 && why.contains("scope", true) -> "Faltan permisos: vuelve a conectar Spotify"
-            code == 403 -> "Spotify no dejó: se necesita Premium"
+            code == 403 && (why.isBlank() || why.contains("premium", true)) -> "Spotify no dejó: se necesita Premium"
+            code == 403 -> "Spotify no dejó: $why"
             code == 429 -> "Spotify pidió esperar un momento. Intenta en un minuto"
             code >= 500 -> "Spotify no está respondiendo. Intenta otra vez"
             else -> "Spotify respondió $code"

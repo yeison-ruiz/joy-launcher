@@ -68,4 +68,20 @@ class IntroMusicTest {
         sp.edit().putString("refresh", "x").commit(); Spotify.init(c); assertTrue("Pidió entrar otra vez", Spotify.connected.value)
         Spotify.library.liked = listOf(Spotify.SpTrack("a", "b", "c", null)); Spotify.disconnect(c); assertFalse(Spotify.connected.value); assertNull(Spotify.library.liked)
     }
+
+    @Test fun conexionVencida_seNota_peroSinInternetNo() {
+        assertTrue(Spotify.expired("Spotify 400: {\"error\":\"invalid_grant\",\"error_description\":\"Refresh token revoked\"}"))
+        assertFalse(Spotify.expired("Unable to resolve host accounts.spotify.com")); assertFalse(Spotify.expired("Spotify 503: ")); assertFalse(Spotify.expired(null))
+    }
+
+    @Test fun loQueSuena_segunTuCuenta() {
+        val n = Spotify.parseNow("""{"is_playing":true,"progress_ms":50000,"item":{"name":"Una","duration_ms":200000,"artists":[{"name":"Alguien"}],"album":{"images":[{"url":"a"},{"url":"b"}]}}}""")!!
+        assertEquals(Spotify.Now("Una", "Alguien", "b", true, 0.25f), n)
+        assertNull("Un anuncio no trae canción", Spotify.parseNow("""{"is_playing":true,"item":null}"""))
+        assertNull(Spotify.parseNow("""{"is_playing":false,"item":{"name":"Sin fotos","album":{"images":[]}}}""")!!.image?.ifBlank { null })
+    }
+
+    @Test fun elErrorDeSpotifySeMuestraTalCual() {
+        assertTrue("Premium" in Spotify.explain(403, "")); assertTrue("dueño raro" in Spotify.explain(403, """{"error":{"message":"dueño raro"}}"""))
+    }
 }

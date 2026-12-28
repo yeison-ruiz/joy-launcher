@@ -67,10 +67,14 @@ fun MusicSplit(media: MediaHub, driving: Boolean, startTab: Int = 0, listening: 
     var note by remember { mutableStateOf<String?>(null) }
     var picked by remember { mutableStateOf<String?>(null) }   // lo último que tocaste (para marcarlo)
     var retry by remember { mutableIntStateOf(0) }
+    var why by remember { mutableStateOf<String?>(null) }      // por qué no salió la lista (se queda en pantalla)
+    val relog = { runCatching { Spotify.login(ctx) }.onFailure { note = "No encontré un navegador para entrar a Spotify" }; Unit }
+    // Conectaste de nuevo: se piden otra vez las listas
+    LaunchedEffect(connected) { if (connected) { if (lists?.isEmpty() == true) lists = null; if (liked?.isEmpty() == true) liked = null } }
     LaunchedEffect(connected, tab, retry) {
         if (!connected) return@LaunchedEffect
-        if (tab == 0 && lists.isNullOrEmpty()) Spotify.playlists(ctx).let { l -> lists = l; if (l.isNotEmpty()) Spotify.library.playlists = l else note = Spotify.lastError }
-        if (tab == 1 && liked.isNullOrEmpty()) Spotify.liked(ctx).let { l -> liked = l; if (l.isNotEmpty()) Spotify.library.liked = l else note = Spotify.lastError }
+        if (tab == 0 && lists.isNullOrEmpty()) Spotify.playlists(ctx).let { l -> lists = l; if (l.isNotEmpty()) Spotify.library.playlists = l else why = Spotify.lastError }
+        if (tab == 1 && liked.isNullOrEmpty()) Spotify.liked(ctx).let { l -> liked = l; if (l.isNotEmpty()) Spotify.library.liked = l else why = Spotify.lastError }
     }
     LaunchedEffect(note) { if (note != null) { delay(8000); note = null } }
     val wake = { Actions.mediaKey(ctx, android.view.KeyEvent.KEYCODE_MEDIA_PLAY) }
@@ -117,10 +121,10 @@ fun MusicSplit(media: MediaHub, driving: Boolean, startTab: Int = 0, listening: 
                 }
                 Box(Modifier.fillMaxWidth().weight(1f).padding(top = 8.dp, bottom = 18.dp)) {
                     when {
-                        !connected -> Connect(onConnect = { runCatching { Spotify.login(ctx) }.onFailure { note = "No encontré un navegador para entrar a Spotify" } }, onOpen = { Apps.launch(ctx, Apps.SPOTIFY) })
+                        !connected -> Connect(onConnect = relog, onOpen = { Apps.launch(ctx, Apps.SPOTIFY) })
                         tab == 0 -> lists.let { l ->
                             if (l == null) Hint("Trayendo tus playlists…")
-                            else if (l.isEmpty()) Retry(Spotify.lastError ?: "No encontré playlists en tu cuenta") { lists = null; retry++ }
+                            else if (l.isEmpty()) Retry(why ?: "No encontré playlists en tu cuenta", relog) { lists = null; retry++ }
                             else LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(start = 40.dp, end = 40.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxHeight()) {
                                 itemsIndexed(l, key = { _, p -> p.uri }) { i, p ->
                                     Box(Modifier.press { play(p.uri) { Spotify.playContext(ctx, p.uri, wake) } }.width(150.dp).fillMaxHeight(0.98f).clip(Tile).then(if (picked == p.uri) Modifier.border(3.dp, Neon.Red, Tile) else Modifier)) {
@@ -133,7 +137,7 @@ fun MusicSplit(media: MediaHub, driving: Boolean, startTab: Int = 0, listening: 
                         }
                         tab == 1 -> liked.let { l ->
                             if (l == null) Hint("Trayendo tus Me gusta…")
-                            else if (l.isEmpty()) Retry(Spotify.lastError ?: "Todavía no tienes canciones en Me gusta") { liked = null; retry++ }
+                            else if (l.isEmpty()) Retry(why ?: "Todavía no tienes canciones en Me gusta", relog) { liked = null; retry++ }
                             else Songs(l, np.title) { i -> play(l[i].uri) { Spotify.playList(ctx, l, i, wake) } }
                         }
                         driving && found == null -> Row(Modifier.fillMaxSize().padding(horizontal = 40.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -162,36 +166,44 @@ private fun Player(media: MediaHub) {
     val access by media.hasAccess.collectAsState()
     var f by remember { mutableFloatStateOf(0f) }
     var beat by remember { mutableIntStateOf(0) }
-    LaunchedEffect(np.title, np.isPlaying, np.durationMs) {
-        fun read() = if (np.durationMs > 0) (media.currentPosition().toFloat() / np.durationMs).coerceIn(0f, 1f) else 0f
+    // Sin el permiso de música, lo que suena se le pregunta a tu cuenta y los botones van como los del timón
+    var web by remember { mutableStateOf<Spotify.Now?>(null) }
+    var ask by remember { mutableIntStateOf(0) }
+    val connected by Spotify.connected.collectAsState()
+    LaunchedEffect(access, connected, ask) {
+        if (access || !connected) { web = null; return@LaunchedEffect }
+        if (ask > 0) delay(900)
+        while (true) { web = Spotify.now(ctx); delay(8000) }
+    }
+    val playing = if (access) np.isPlaying else web?.playing == true
+    fun key(code: Int) { Actions.mediaKey(ctx, code); ask++ }
+    LaunchedEffect(np.title, np.isPlaying, np.durationMs, web) {
+        fun read() = if (!access) web?.progress ?: 0f else if (np.durationMs > 0) (media.currentPosition().toFloat() / np.durationMs).coerceIn(0f, 1f) else 0f
         f = read()
         // 5 veces por segundo, y solo mientras suena: se repinta el aro, no la pantalla
-        while (np.isPlaying) { delay(200); beat++; if (beat % 5 == 0) f = read() }
+        while (playing) { delay(200); beat++; if (beat % 5 == 0) f = read() }
     }
     Row(Modifier.fillMaxWidth().height(322.dp).padding(start = 24.dp, top = 14.dp, end = 26.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(300.dp), contentAlignment = Alignment.Center) {
-            PulseRing({ f }, { beat }, np.isPlaying, Neon.Red, Modifier)
+            PulseRing({ f }, { beat }, playing, Neon.Red, Modifier)
             Box(Modifier.press { Apps.launch(ctx, np.packageName.ifBlank { Apps.SPOTIFY }) }.size(208.dp).clip(CircleShape)) {
-                Cover(null, 1, Modifier.fillMaxSize(), 74)
+                Cover(if (access) null else web?.image, 1, Modifier.fillMaxSize(), 74)
                 np.art?.let { art -> Image(remember(art) { art.asImageBitmap() }, "Abrir la app de música", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
             }
         }
         Column(Modifier.weight(1f).padding(start = 22.dp)) {
-            if (!access) {
-                Text("Falta un permiso", color = Color.White, fontSize = 32.sp, lineHeight = 35.sp, fontWeight = FontWeight.SemiBold, fontFamily = Neon.letter)
-                Text("Para ver y manejar lo que suena", color = Neon.Rose, fontSize = 18.sp, fontWeight = FontWeight.Light, fontFamily = Neon.letter)
-                Spacer(Modifier.height(16.dp))
-                Big("Dar permiso", Neon.Red) { runCatching { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } }
-                return@Column
-            }
-            val title = np.title.ifBlank { "Escoge algo para empezar" }
+            val title = (if (access) np.title else web?.title.orEmpty()).ifBlank { "Escoge algo para empezar" }
+            val artist = if (access) np.artist else web?.artist.orEmpty()
             Text(title, color = Color.White, fontSize = if (title.length > 26) 30.sp else 38.sp, lineHeight = if (title.length > 26) 33.sp else 41.sp, letterSpacing = (-0.8).sp, fontWeight = FontWeight.SemiBold, fontFamily = Neon.letter, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (np.artist.isNotBlank()) Text(np.artist, color = Neon.Rose, fontSize = 20.sp, fontWeight = FontWeight.Light, fontFamily = Neon.letter, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 5.dp))
+            if (artist.isNotBlank()) Text(artist, color = Neon.Rose, fontSize = 20.sp, fontWeight = FontWeight.Light, fontFamily = Neon.letter, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 5.dp))
             Spacer(Modifier.height(18.dp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                NeonButton(Icons.Rounded.SkipPrevious, "Anterior", 62.dp, Color.Transparent, { media.previous() }, glow = false, iconSize = 44.dp)
-                NeonButton(if (np.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Pausar o seguir", 80.dp, Neon.Red, { if (media.hasSession()) media.playPause() else Spotify.resume(ctx) }, iconSize = 46.dp)
-                NeonButton(Icons.Rounded.SkipNext, "Siguiente", 62.dp, Color.Transparent, { media.next() }, glow = false, iconSize = 44.dp)
+                NeonButton(Icons.Rounded.SkipPrevious, "Anterior", 62.dp, Color.Transparent, { if (access) media.previous() else key(android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS) }, glow = false, iconSize = 44.dp)
+                NeonButton(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Pausar o seguir", 80.dp, Neon.Red, { if (media.hasSession()) media.playPause() else if (web != null) key(android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) else Spotify.resume(ctx) }, iconSize = 46.dp)
+                NeonButton(Icons.Rounded.SkipNext, "Siguiente", 62.dp, Color.Transparent, { if (access) media.next() else key(android.view.KeyEvent.KEYCODE_MEDIA_NEXT) }, glow = false, iconSize = 44.dp)
+            }
+            if (!access) Row(Modifier.padding(top = 14.dp).press { allowMusic(ctx) }.clip(CircleShape).background(Color(0x1FFFFFFF)).padding(horizontal = 16.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Dar permiso de música", color = Neon.Rose, fontSize = 17.sp, fontWeight = FontWeight.Medium, fontFamily = Neon.letter, maxLines = 1)
             }
         }
     }
@@ -232,14 +244,22 @@ private fun Songs(l: List<Spotify.SpTrack>, now: String, onPlay: (Int) -> Unit) 
     }
 }
 
+/** Abre la pantalla del permiso. En Android 13 o más, a las apps instaladas por APK hay que desbloqueárselo primero. */
+internal fun allowMusic(ctx: android.content.Context) {
+    if (android.os.Build.VERSION.SDK_INT >= 33) android.widget.Toast.makeText(ctx, "Si Joy sale en gris: Ajustes → Aplicaciones → Joy Launcher → los tres puntos → Permitir ajustes restringidos", android.widget.Toast.LENGTH_LONG).show()
+    val new = android.content.Intent.FLAG_ACTIVITY_NEW_TASK
+    runCatching { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(new)) }
+        .recoverCatching { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_SETTINGS).addFlags(new)) }
+}
+
 @Composable
 private fun Hint(t: String) = Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(t, color = Color(0x99FFFFFF), fontSize = 21.sp, fontWeight = FontWeight.Light, fontFamily = Neon.letter) }
 
 @Composable
-private fun Retry(t: String, onClick: () -> Unit) = Column(Modifier.fillMaxSize().padding(horizontal = 40.dp), Arrangement.Center, Alignment.CenterHorizontally) {
+private fun Retry(t: String, onLogin: () -> Unit, onClick: () -> Unit) = Column(Modifier.fillMaxSize().padding(horizontal = 40.dp), Arrangement.Center, Alignment.CenterHorizontally) {
     Text(t, color = Color.White, fontSize = 20.sp, fontFamily = Neon.letter, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     Spacer(Modifier.height(16.dp))
-    Big("Intentar otra vez", Neon.Red, onClick)
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { Big("Intentar otra vez", Neon.Red, onClick); Big("Volver a conectar", Color(0x26FFFFFF), onLogin) }
 }
 
 @Composable
