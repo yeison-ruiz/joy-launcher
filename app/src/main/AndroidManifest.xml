@@ -11,6 +11,7 @@
 
     <!-- Para listar las apps instaladas en el cajón de apps -->
     <queries>
+        <package android:name="com.spotify.music" />
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />

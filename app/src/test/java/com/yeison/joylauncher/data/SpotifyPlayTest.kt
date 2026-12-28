@@ -1,0 +1,105 @@
+package com.yeison.joylauncher.data
+
+import android.app.Application
+import android.content.Context
+import android.content.pm.PackageInfo
+import android.media.AudioManager
+import androidx.test.core.app.ApplicationProvider
+import com.sun.net.httpserver.HttpServer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import java.net.InetSocketAddress
+
+/** Poner una canción, contra un Spotify de mentiras: que suene AQUÍ, y que si no suena lo diga. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = Application::class)
+class SpotifyPlayTest {
+    private val c get() = ApplicationProvider.getApplicationContext<Application>()
+    private class Dev(val id: String, val name: String, val type: String, val here: Boolean)
+
+    private var devices = listOf<Dev>()
+    private var afterOpen = listOf<Dev>()          // los que aparecen cuando se abre Spotify
+    private var playCode = 204; private var playBody = ""
+    private val played = java.util.Collections.synchronizedList(ArrayList<String>()); private val paused = java.util.Collections.synchronizedList(ArrayList<String>())
+    @Volatile private var now: String? = null
+    private lateinit var server: HttpServer
+    private val audio by lazy { shadowOf(c.getSystemService(Context.AUDIO_SERVICE) as AudioManager) }
+
+    @Before fun prende() {
+        shadowOf(c.packageManager).installPackage(PackageInfo().apply { packageName = "com.spotify.music" })
+        c.getSharedPreferences("spotify", 0).edit().clear().putString("refresh", "x").putString("access", "x").putLong("expires", Long.MAX_VALUE).commit()
+        audio.setMusicActive(false)
+        server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { x ->
+            val p = x.requestURI.path; val dev = Regex("device_id=([^&]+)").find(x.requestURI.query.orEmpty())?.groupValues?.get(1)
+            x.requestBody.readBytes()
+            val opened = shadowOf(c).peekNextStartedActivity()?.data != null
+            val list = if (opened) devices + afterOpen else devices
+            var code = 200; var body = "{}"
+            when {
+                p == "/me/player/devices" -> body = """{"devices":[""" + list.joinToString(",") { """{"id":"${it.id}","name":"${it.name}","type":"${it.type}","is_active":false,"is_restricted":false}""" } + "]}"
+                p == "/me/player/play" -> { code = playCode; body = playBody
+                    if (code == 204) { played += dev!!; now = dev; audio.setMusicActive(list.first { it.id == dev }.here) } }
+                p == "/me/player/pause" -> { paused += dev!!; now = null; code = 204 }
+                p == "/me/player" && x.requestMethod == "GET" -> body = """{"is_playing":${now != null},"device":{"id":"$now"}}"""
+                else -> code = 204
+            }
+            val b = if (code == 204) ByteArray(0) else body.toByteArray()
+            x.sendResponseHeaders(code, if (b.isEmpty()) -1 else b.size.toLong()); if (b.isNotEmpty()) x.responseBody.write(b); x.close()
+        }
+        server.start(); Spotify.base = "http://127.0.0.1:${server.address.port}"; Spotify.pace = 0.01
+    }
+    @After fun apaga() { server.stop(0); Spotify.base = "https://api.spotify.com/v1"; Spotify.pace = 1.0 }
+
+    private fun play(): Boolean = runBlocking {
+        val r = async(Dispatchers.IO) { Spotify.playContext(c, "spotify:playlist:1") {} }
+        while (!r.isCompleted) { shadowOf(android.os.Looper.getMainLooper()).idle(); Thread.sleep(5) }
+        r.await()
+    }
+
+    @Test fun unSoloEquipo_suenaDeUna() {
+        devices = listOf(Dev("car", "MT8163", "Tablet", true))
+        assertTrue(Spotify.lastError, play()); assertEquals(listOf("car"), played)
+        assertNull("Abrió Spotify sin necesidad", shadowOf(c).peekNextStartedActivity())
+    }
+
+    @Test fun celularYCarro_noSeQuedaSonandoEnElCelular_yLoRecuerda() {
+        devices = listOf(Dev("cel", "Celular de Yeison", "Smartphone", false), Dev("car", "Android", "Tablet", true))
+        assertTrue(play()); assertEquals("car", played.last()); assertEquals("El celular siguió sonando", listOf("cel"), paused)
+        played.clear(); audio.setMusicActive(false); now = null
+        assertTrue(play()); assertEquals("Volvió a probar en el celular", listOf("car"), played)
+    }
+
+    @Test fun soloElComputador_noLaMandaAlla_abreSpotifyYSuena() {
+        devices = listOf(Dev("pc", "DESKTOP", "Computer", false)); afterOpen = listOf(Dev("car", "Android", "Tablet", true))
+        assertTrue(Spotify.lastError, play()); assertEquals(listOf("car"), played)
+        val back = generateSequence { shadowOf(c).nextStartedActivity }.toList()
+        assertEquals("spotify:playlist:1", back.first().dataString); assertEquals("No volvió al mapa", "com.yeison.joylauncher.MainActivity", back.last().component?.className)
+    }
+
+    @Test fun siNoSuena_loDice_conElDetalle() {
+        assertFalse(play()); assertTrue(Spotify.lastError!!, "misma cuenta" in Spotify.lastError!!); assertTrue(Spotify.trace, "abriendo Spotify" in Spotify.trace)
+    }
+
+    @Test fun sinPremium_noDaVueltas() {
+        devices = listOf(Dev("car", "MT8163", "Tablet", true)); playCode = 403; playBody = """{"error":{"message":"Player command failed: Premium required"}}"""
+        assertFalse(play()); assertTrue("Premium" in Spotify.lastError!!); assertNull(shadowOf(c).peekNextStartedActivity())
+    }
+
+    @Test fun sinSpotifyInstalado_loPide() { shadowOf(c.packageManager).removePackage("com.spotify.music"); assertFalse(play()); assertTrue("Instala" in Spotify.lastError!!) }
+
+    @Test fun elOrden_primeroElComprobado_nuncaUnParlante() {
+        fun d(id: String, n: String, t: String, a: Boolean = false) = Spotify.Device(id, n, t, a)
+        val l = listOf(d("tv", "Sala", "TV", true), d("a", "Otro", "Smartphone", true), d("b", "joy", "Tablet"), d("e", "Eco", "Speaker"), d("s", "x", "Tablet"))
+        assertEquals(listOf("s", "b", "a"), Spotify.order(l, setOf("joy"), "s").map { it.id })
+    }
+}

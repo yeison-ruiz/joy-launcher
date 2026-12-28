@@ -156,12 +156,16 @@ object Spotify {
         if (!ok) { lastError = "Spotify ${conn.responseCode}: $body".take(160); null } else JSONObject(body)
     }.getOrElse { lastError = it.message; null }
 
+    internal var base = "https://api.spotify.com/v1"
+    internal var pace = 1.0          // las pruebas lo aceleran
+    private suspend fun rest(ms: Long) = delay((ms * pace).toLong())
+
     internal class Resp(val code: Int, val body: String)
 
     internal fun api(c: Context, method: String, path: String, json: String? = null): Resp? {
         val t = token(c) ?: return null
         return runCatching {
-            val conn = URL("https://api.spotify.com/v1$path").openConnection() as HttpURLConnection
+            val conn = URL("$base$path").openConnection() as HttpURLConnection
             conn.requestMethod = method
             conn.setRequestProperty("Authorization", "Bearer $t")
             if (json != null) {
@@ -248,42 +252,35 @@ object Spotify {
         return body to (track.getString("name") + if (by.isNotBlank()) " de $by" else "")
     }
 
+    internal data class Device(val id: String, val name: String, val type: String, val active: Boolean)
+
     /**
-     * El Spotify de ESTE equipo (la pantalla del carro o el celular donde está la app),
-     * no el del computador ni el reproductor web.
-     * Con [strict] devuelve null si no lo encuentra (para despertarlo y volver a buscar).
+     * En qué orden probar para que suene AQUÍ: primero el que ya se comprobó, después el que se llama como esta pantalla,
+     * después los que podrían ser ella. Computadores, televisores y parlantes nunca: la canción sonaría en otro lado.
      */
-    // El reproductor de esta pantalla se recuerda 10 min: una consulta menos cada vez que pides música
-    private var cachedDevice: String? = null
-    private var cachedAt = 0L
-
-    private fun deviceId(c: Context, strict: Boolean): String? {
-        if (strict && cachedDevice != null && System.currentTimeMillis() - cachedAt < 600_000) return cachedDevice
-        val id = findDevice(c, strict)
-        if (strict && id != null) { cachedDevice = id; cachedAt = System.currentTimeMillis() }
-        return id
+    internal fun order(all: List<Device>, names: Set<String>, saved: String?): List<Device> {
+        val could = setOf("smartphone", "tablet", "automobile", "unknown", "castvideo_android", "")
+        return all.filter { it.id == saved || norm(it.name) in names || it.type.lowercase() in could }
+            .sortedWith(compareByDescending<Device> { it.id == saved }.thenByDescending { norm(it.name) in names }.thenByDescending { it.type.lowercase() == "automobile" }.thenByDescending { it.active })
     }
 
-    private fun findDevice(c: Context, strict: Boolean): String? {
-        val r = api(c, "GET", "/me/player/devices") ?: return null
-        if (r.code !in 200..299) return null
-        val arr = JSONObject(r.body).optJSONArray("devices") ?: return null
-        val list = (0 until arr.length()).map { arr.getJSONObject(it) }.filter { !it.optBoolean("is_restricted") }
-        val cr = c.contentResolver
-        val names = listOfNotNull(
-            runCatching { android.provider.Settings.Global.getString(cr, "device_name") }.getOrNull(),
-            runCatching { android.provider.Settings.Secure.getString(cr, "bluetooth_name") }.getOrNull(),
-            Build.MODEL, "${Build.MANUFACTURER} ${Build.MODEL}"
-        ).map { norm(it) }.filter { it.isNotBlank() }.toSet()
-        val byName = list.firstOrNull { norm(it.optString("name")) in names }
-        if (byName != null) return byName.optString("id")
-        val localTypes = setOf("smartphone", "tablet", "automobile")
-        val local = list.filter { it.optString("type").lowercase() in localTypes }
-        val pick = local.firstOrNull { it.optBoolean("is_active") } ?: local.singleOrNull() ?: local.firstOrNull()
-        if (pick != null) return pick.optString("id")
-        if (strict) return null
-        return (list.firstOrNull { it.optBoolean("is_active") } ?: list.firstOrNull())?.optString("id")
+    private fun myNames(c: Context): Set<String> = listOfNotNull(
+        runCatching { android.provider.Settings.Global.getString(c.contentResolver, "device_name") }.getOrNull(),
+        runCatching { android.provider.Settings.Secure.getString(c.contentResolver, "bluetooth_name") }.getOrNull(),
+        Build.MODEL, "${Build.MANUFACTURER} ${Build.MODEL}"
+    ).map { norm(it) }.filter { it.isNotBlank() }.toSet()
+
+    private fun devices(c: Context): List<Device> {
+        val r = api(c, "GET", "/me/player/devices") ?: return emptyList()
+        if (r.code !in 200..299) { step("equipos ${r.code}"); if (r.code in listOf(401, 403, 429)) lastError = explain(r.code, r.body); return emptyList() }
+        val a = JSONObject(r.body).optJSONArray("devices") ?: return emptyList()
+        return (0 until a.length()).mapNotNull { a.optJSONObject(it) }.filter { !it.optBoolean("is_restricted") && !it.isNull("id") && it.optString("id").isNotBlank() }
+            .map { Device(it.getString("id"), it.optString("name"), it.optString("type"), it.optBoolean("is_active")) }
     }
+
+    /** Qué se hizo la última vez que pediste una canción (para saber qué falló). */
+    var trace = ""; private set
+    private fun step(t: String) { trace = if (trace.isEmpty()) t else "$trace · $t" }
 
     data class SpTrack(val name: String, val artist: String, val uri: String, val image: String?)
     data class Panel(val artist: String, val image: String?, val tracks: List<SpTrack>, val artistId: String? = null)
@@ -324,6 +321,16 @@ object Spotify {
         }
     }
 
+    /** Se conecta un momento al servicio de Spotify: Android lo tiene que prender, aunque esté cerrado y sin abrir su pantalla. */
+    private fun knock(c: Context) {
+        runCatching {
+            val svc = c.packageManager.queryIntentServices(Intent("android.media.browse.MediaBrowserService").setPackage(SPOTIFY_PKG), 0).firstOrNull()?.serviceInfo ?: return
+            val b = android.media.browse.MediaBrowser(c.applicationContext, android.content.ComponentName(svc.packageName, svc.name), object : android.media.browse.MediaBrowser.ConnectionCallback() {}, null)
+            b.connect()
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ runCatching { b.disconnect() } }, 12_000)
+        }
+    }
+
     /** Vuelve a Joy Launcher (al mapa) después de abrir Spotify un momento. */
     private fun backToJoy(c: Context) {
         val i = Intent(c, com.yeison.joylauncher.MainActivity::class.java)
@@ -331,58 +338,77 @@ object Spotify {
         runCatching { c.startActivity(i) }
     }
 
-    internal suspend fun playBody(c: Context, body: JSONObject, wake: () -> Unit): Boolean {
-        var device = deviceId(c, strict = true)
-        if (device == null) {
-            // Spotify está dormido: lo despertamos por detrás, SIN abrir su pantalla (no sales del mapa)
-            withContext(Dispatchers.Main) { wake(); mediaButtonToSpotify(c) }
-            for (i in 1..12) {
-                if (device != null) break
-                delay(1000)
-                if (i == 5) withContext(Dispatchers.Main) { mediaButtonToSpotify(c) } // segundo empujón
-                device = deviceId(c, strict = true)
-            }
-        }
-        if (device == null) device = deviceId(c, strict = false)
-        if (device == null) { lastError = "Spotify está cerrado en la pantalla. Ábrelo una vez y vuelve al mapa"; return false }
-        var r = api(c, "PUT", "/me/player/play?device_id=${enc(device!!)}", body.toString())
-        // 404 = reproductor no activo. 502/503 = el Spotify de la pantalla está dormido y no contestó a tiempo.
-        // En ambos casos: lo despertamos, le pasamos la reproducción y reintentamos (hasta 3 veces).
+    /** Abre la canción o la lista en la app de Spotify. */
+    fun openApp(c: Context, uri: String): Boolean = runCatching {
+        c.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(uri)).setPackage(SPOTIFY_PKG).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            .putExtra(Intent.EXTRA_REFERRER, Uri.parse("android-app://${c.packageName}")))
+    }.isSuccess
+
+    fun installed(c: Context) = runCatching { c.packageManager.getPackageInfo(SPOTIFY_PKG, 0) }.isSuccess
+
+    private enum class Out { SOUNDS, SILENT, NO }
+
+    /** Pone [body] en un equipo y se queda oyendo si de verdad suena en esta pantalla. */
+    private suspend fun attempt(c: Context, d: Device, body: JSONObject, sure: Boolean): Out {
+        val am = c.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+        val before = am.isMusicActive
+        step("a ${d.name.ifBlank { "sin nombre" }} (${d.type})")
+        var r = api(c, "PUT", "/me/player/play?device_id=${enc(d.id)}", body.toString())
         var tries = 0
-        while (r != null && (r.code == 404 || r.code in 500..599) && tries < 3) {
-            tries++
-            if (r.code == 404) cachedDevice = null
-            withContext(Dispatchers.Main) { mediaButtonToSpotify(c) }
-            api(c, "PUT", "/me/player", JSONObject().put("device_ids", org.json.JSONArray().put(device)).put("play", false).toString())
-            delay(900L * tries + 600)
-            r = api(c, "PUT", "/me/player/play?device_id=${enc(device!!)}", body.toString())
+        // 404 = no está activo. 5xx = dormido, no contestó a tiempo. Se le pasa la reproducción y se intenta otra vez
+        while (r != null && (r.code == 404 || r.code in 500..599) && tries < 2) {
+            tries++; step("${r.code}")
+            api(c, "PUT", "/me/player", JSONObject().put("device_ids", org.json.JSONArray().put(d.id)).put("play", false).toString())
+            rest(900L * tries + 500)
+            r = api(c, "PUT", "/me/player/play?device_id=${enc(d.id)}", body.toString())
         }
-        if (r == null || r.code !in 200..299) {
-            lastError = when (r?.code) {
-                401, 403, 429 -> explain(r.code, r.body)
-                404 -> "Spotify no encontró el reproductor del carro"
-                in 500..599 -> "Spotify no respondió (está dormido o sin señal). Intenta otra vez"
-                null -> lastError ?: "Sin conexión con Spotify"
-                else -> "Spotify respondió ${r.code}"
+        if (r == null) { step("sin conexión"); lastError = lastError ?: "Sin conexión con Spotify"; return Out.NO }
+        if (r.code !in 200..299) { step("${r.code}"); lastError = if (r.code == 404) "Spotify no encontró el reproductor de esta pantalla" else explain(r.code, r.body); return Out.NO }
+        // Si ya había música antes, el oído no sirve: se le pregunta a Spotify
+        for (n in 1..24) { rest(300); if (!before && am.isMusicActive) { step("suena"); return Out.SOUNDS } ; if (before && n >= 4) break }
+        val st = api(c, "GET", "/me/player")
+        val there = st != null && st.code == 200 && runCatching { JSONObject(st.body).let { it.optBoolean("is_playing") && it.optJSONObject("device")?.optString("id") == d.id } }.getOrDefault(false)
+        if (there && (sure || before)) { step("suena según Spotify"); return Out.SOUNDS }
+        step(if (there) "suena en otro equipo" else "quedó en silencio")
+        // Se había ido para otro lado: allá se calla
+        if (there) api(c, "PUT", "/me/player/pause?device_id=${enc(d.id)}")
+        return Out.SILENT
+    }
+
+    /**
+     * Pone algo aquí. Va de lo más discreto a lo más fuerte: 1) mandarlo al Spotify de esta pantalla; 2) despertarlo por detrás;
+     * 3) abrir Spotify unos segundos y volver. Solo dice que sí cuando de verdad suena.
+     */
+    internal suspend fun playBody(c: Context, body: JSONObject, wake: () -> Unit): Boolean {
+        trace = ""
+        if (!installed(c)) { lastError = "Instala Spotify en esta pantalla y entra con tu cuenta"; return false }
+        val prefs = sp(c); val names = myNames(c); val tried = HashSet<String>()
+        val uri = body.optString("context_uri").ifBlank { body.optJSONArray("uris")?.optString(0).orEmpty() }
+        fun fatal() = lastError?.let { "Premium" in it || "conectar" in it || "User Management" in it || "esperar" in it } == true
+        suspend fun round(): Boolean {
+            val saved = prefs.getString("device", null)
+            for (d in order(devices(c), names, saved).filter { it.id !in tried }.take(3)) {
+                tried += d.id
+                if (attempt(c, d, body, d.id == saved || norm(d.name) in names) == Out.SOUNDS) { prefs.edit().putString("device", d.id).apply(); lastError = null; return true }
+                if (d.id == saved) prefs.edit().remove("device").apply()
+                if (fatal()) return false
             }
             return false
         }
-        // Revisamos POR DETRÁS que de verdad esté sonando aquí (no te hace esperar la respuesta)
-        val dev = device!!
-        kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
-            delay(1500)
-            val st = api(c, "GET", "/me/player")
-            val ok = st != null && st.code == 200 && runCatching {
-                val j = JSONObject(st.body)
-                j.optBoolean("is_playing") && j.optJSONObject("device")?.optString("id") == dev
-            }.getOrDefault(false)
-            if (!ok) {
-                api(c, "PUT", "/me/player", JSONObject().put("device_ids", org.json.JSONArray().put(dev)).put("play", true).toString())
-                delay(800)
-                api(c, "PUT", "/me/player/play?device_id=${enc(dev)}", null)
-            }
-        }
-        return true
+        if (round()) return true
+        if (fatal()) return false
+        step("despertando")
+        withContext(Dispatchers.Main) { knock(c); wake(); mediaButtonToSpotify(c) }
+        for (n in 1..5) { rest(900); if (round()) return true; if (fatal()) return false }
+        step("abriendo Spotify")
+        tried.clear()
+        if (!withContext(Dispatchers.Main) { openApp(c, uri) }) { lastError = "No pude abrir Spotify"; return false }
+        var ok = false
+        for (n in 1..7) { rest(900); if (round()) { ok = true; break }; if (fatal()) break }
+        if (!ok && (c.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager).isMusicActive) { ok = true; step("suena") }
+        withContext(Dispatchers.Main) { backToJoy(c) }
+        if (!ok && lastError == null) lastError = "Spotify no apareció en esta pantalla. Ábrelo y revisa que estés con la misma cuenta"
+        return ok
     }
 
     /** Toca una canción del panel: suena esa y siguen las demás (así "siguiente" funciona). */
@@ -524,7 +550,7 @@ object Spotify {
             JSONObject().put("uris", org.json.JSONArray().also { a -> l.take(80).forEach { a.put(it.uri) } })
         } else JSONObject().put("context_uri", s.uri).also { if (first != null) it.put("offset", JSONObject().put("uri", first.uri)) }
         val ok = playBody(c, body, wake)
-        if (ok && shuffle != null) { delay(400); api(c, "PUT", "/me/player/shuffle?state=${shuffle && s.kind != Kind.LIKED}" + (cachedDevice?.let { "&device_id=${enc(it)}" } ?: "")) }
+        if (ok && shuffle != null) { rest(400); api(c, "PUT", "/me/player/shuffle?state=${shuffle && s.kind != Kind.LIKED}" + (sp(c).getString("device", null)?.let { "&device_id=${enc(it)}" } ?: "")) }
         ok
     }
 

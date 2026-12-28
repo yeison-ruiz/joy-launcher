@@ -103,11 +103,23 @@ fun MusicSplit(media: MediaHub, driving: Boolean, startTab: Int = 0, listening: 
     LaunchedEffect(note) { if (note != null) { delay(8000); note = null } }
     androidx.activity.compose.BackHandler(open != null || searching) { if (open != null) open = null else searching = false }
     val wake = { Actions.mediaKey(ctx, android.view.KeyEvent.KEYCODE_MEDIA_PLAY) }
-    fun play(id: String, what: suspend () -> Boolean) {
-        picked = id
-        scope.launch { if (!what()) { note = Spotify.lastError ?: "No se pudo poner"; picked = null } else deck.refresh() }
+    var busy by remember { mutableStateOf<String?>(null) }     // "Poniendo…": que se vea que sí te oyó
+    var fail by remember { mutableStateOf<Triple<String, String, String>?>(null) }   // qué pasó, detalle y qué era
+    val job = remember { arrayOfNulls<kotlinx.coroutines.Job>(1) }
+    fun play(id: String, name: String, what: suspend () -> Boolean) {
+        picked = id; fail = null; busy = "Poniendo $name…"
+        job[0]?.cancel()      // tocaste otra: la de antes ya no va
+        job[0] = scope.launch {
+            val ok = what(); busy = null
+            if (!ok) { picked = null; fail = Triple(Spotify.lastError ?: "No se pudo poner", Spotify.trace, id) }
+            else {
+                deck.refresh()
+                val am = ctx.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
+                if (am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) == 0) note = "Ya está sonando, pero el volumen está en cero"
+            }
+        }
     }
-    fun start(s: Spotify.Source, l: List<Spotify.SpTrack>, t: Spotify.SpTrack?, mix: Boolean?) = play(t?.uri ?: s.uri) { Spotify.playSource(ctx, s, l, t, mix, wake) }
+    fun start(s: Spotify.Source, l: List<Spotify.SpTrack>, t: Spotify.SpTrack?, mix: Boolean?) = play(t?.uri ?: s.uri, t?.name ?: s.name) { Spotify.playSource(ctx, s, l, t, mix, wake) }
     // El fondo toma el color de la carátula
     val tint = remember(np.art) {
         np.art?.let { b -> runCatching { Color(android.graphics.Bitmap.createScaledBitmap(b, 1, 1, true).getPixel(0, 0)) }.getOrNull() } ?: Color(0xFF8A1040)
@@ -126,7 +138,7 @@ fun MusicSplit(media: MediaHub, driving: Boolean, startTab: Int = 0, listening: 
             when {
                 src != null && connected -> SongsPage(src, deck, picked, onBack = { open = null }, onLogin = relog, onPlay = { l, t, mix -> start(src, l, t, mix) })
                 searching && connected -> SearchPage(deck, picked, driving, listening, onMic, onBack = { searching = false }, onOpen = { open = it },
-                    onPlay = { l, i -> play(l[i].uri) { Spotify.playList(ctx, l, i, wake) } })
+                    onPlay = { l, i -> play(l[i].uri, l[i].name) { Spotify.playList(ctx, l, i, wake) } })
                 else -> Column(Modifier.fillMaxSize()) {
                     Player(deck)
                     Row(Modifier.fillMaxWidth().padding(start = 40.dp, end = 90.dp).height(52.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(24.dp)) {
@@ -157,13 +169,25 @@ fun MusicSplit(media: MediaHub, driving: Boolean, startTab: Int = 0, listening: 
                     }
                 }
             }
-            (note ?: message?.takeIf { it.isNotBlank() })?.let {
+            fail?.let { (msg, detail, uri) ->
+                Failed(msg, detail, Modifier.align(Alignment.BottomCenter).padding(bottom = 20.dp, start = 20.dp, end = 60.dp), onOpen = { fail = null; if (!Spotify.openApp(ctx, uri)) note = "No pude abrir Spotify" }, onClose = { fail = null })
+            } ?: (busy ?: note ?: message?.takeIf { it.isNotBlank() })?.let {
                 Text(it, color = Color.White, fontSize = 18.sp, fontFamily = Neon.letter, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp).widthIn(max = 520.dp).clip(RoundedCornerShape(24.dp)).background(Color(0xF7221624)).border(1.dp, Neon.Red.copy(alpha = 0.6f), RoundedCornerShape(24.dp)).padding(horizontal = 22.dp, vertical = 13.dp))
             }
         }
     }
 }
+
+/** Por qué no sonó. Se queda hasta que la cierres, con el detalle para poder arreglarlo. */
+@Composable
+private fun Failed(msg: String, detail: String, modifier: Modifier, onOpen: () -> Unit, onClose: () -> Unit) =
+    Column(modifier.fillMaxWidth().clip(Tile).background(Color(0xFA221624)).border(1.dp, Neon.Red.copy(alpha = 0.6f), Tile).padding(horizontal = 24.dp, vertical = 18.dp)) {
+        Text("No sonó", color = Neon.Rose, fontSize = 16.sp, fontFamily = Neon.letter)
+        Text(msg, color = Color.White, fontSize = 22.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold, fontFamily = Neon.letter, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        if (detail.isNotBlank()) Text(detail, color = Color(0x99FFFFFF), fontSize = 13.sp, lineHeight = 16.sp, fontFamily = Neon.letter, maxLines = 4, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+        Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) { Big("Abrir en Spotify", Neon.Red, onOpen); Big("Cerrar", Color(0x26FFFFFF), onClose) }
+    }
 
 @Composable
 private fun Chip(t: String, icon: ImageVector, onClick: () -> Unit) = Row(Modifier.press(onClick).height(46.dp).clip(CircleShape).background(Color(0x17FFFFFF)).padding(start = 14.dp, end = 18.dp), verticalAlignment = Alignment.CenterVertically) {
