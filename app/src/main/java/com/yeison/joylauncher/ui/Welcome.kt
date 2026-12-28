@@ -43,6 +43,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
@@ -66,12 +67,6 @@ import kotlinx.coroutines.flow.first
 
 private val Stage = Color(0xFF030407)
 
-fun welcomeVideo(m: Greeting.Moment): Int = when (m) {
-    Greeting.Moment.AFTERNOON -> R.raw.saludo_tarde
-    Greeting.Moment.NIGHT -> R.raw.saludo_noche
-    else -> R.raw.saludo_dia
-}
-
 /** Las pantallas nuevas se dibujan siempre sobre 600 de alto: se ven igual en cualquier pantalla. */
 @Composable
 fun Scaled(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
@@ -94,12 +89,13 @@ fun Modifier.press(onClick: () -> Unit): Modifier {
 }
 
 /**
- * La intro al prender el carro: el sedán iluminándose, tu nombre y los dos botones (mapa o música).
+ * La intro al prender el carro: se prenden los neones, luego las farolas, y Joy te saluda.
+ * La pantalla son dos botones enormes: todo el lado azul es navegar y todo el rojo es música.
  * Se quita al escoger, al arrancar o al minuto.
  */
 @Composable
 fun WelcomeOverlay(
-    moment: Greeting.Moment, name: String, clock: String, day: String, places: String, song: String,
+    moment: Greeting.Moment, name: String, top: String, places: String, song: String,
     speedKmh: () -> Int, listening: Boolean, heard: String,
     onMap: () -> Unit, onMusic: () -> Unit, onMic: () -> Unit, onDone: () -> Unit,
 ) {
@@ -107,8 +103,8 @@ fun WelcomeOverlay(
     val busy by rememberUpdatedState(listening)
     val kmh by rememberUpdatedState(speedKmh)
     val text = remember { Animatable(0f) }
-    val one = remember { Animatable(0f) }
-    val two = remember { Animatable(0f) }
+    val left = remember { Animatable(0f) }
+    val right = remember { Animatable(0f) }
     // Al prender, la pantalla se traba unos segundos cargando el mapa. La intro empieza cuando ya se ve
     val rolling = remember { androidx.compose.runtime.mutableStateOf(false) }
     val ready = remember { androidx.compose.runtime.mutableStateOf(false) }
@@ -119,15 +115,15 @@ fun WelcomeOverlay(
             val f = androidx.compose.runtime.withFrameNanos { it }; if (f - prev < 150_000_000L) smooth++ else smooth = 0; prev = f
         }
         ready.value = true
-        delay(300)
-        text.animateTo(1f, tween(800, easing = FastOutSlowInEasing))
+        delay(1300)      // cuando prenden las farolas
+        text.animateTo(1f, tween(900, easing = FastOutSlowInEasing))
     }
     LaunchedEffect(ready.value) {
         if (!ready.value) return@LaunchedEffect
-        delay(1300)
-        launch { one.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = 170f)) }
-        delay(130)
-        two.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = 170f))
+        delay(2000)
+        launch { left.animateTo(1f, spring(dampingRatio = 0.62f, stiffness = 180f)) }
+        delay(140)
+        right.animateTo(1f, spring(dampingRatio = 0.62f, stiffness = 180f))
     }
     LaunchedEffect(ready.value) {
         if (!ready.value) return@LaunchedEffect
@@ -138,59 +134,49 @@ fun WelcomeOverlay(
     Scaled(Modifier.fillMaxSize().background(Stage).clickable(remember { MutableInteractionSource() }, null) {}) {
         Box(Modifier.fillMaxSize()) {
             // Video sin sonido (lo dibuja el chip de video, no el procesador). Al acabar queda la última imagen
-            if (!androidx.compose.ui.platform.LocalInspectionMode.current) AndroidView(factory = { StageVideo(it, welcomeVideo(moment)) { rolling.value = true } }, modifier = Modifier.fillMaxSize().graphicsLayer { translationY = -26.dp.toPx() })
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color(0xCC030407), 0.4f to Color.Transparent, 0.52f to Color.Transparent, 0.84f to Color(0xF0030407))))
-            Column(Modifier.padding(start = 44.dp, top = 30.dp).graphicsLayer { alpha = text.value; translationY = (1f - text.value) * 24.dp.toPx() }) {
-                Text(moment.hello + ",", color = Color.White, fontSize = 38.sp, fontWeight = FontWeight.Light, lineHeight = 44.sp)
-                Text(name, color = Color.White, fontSize = 58.sp, fontWeight = FontWeight.Bold, lineHeight = 62.sp, letterSpacing = (-1).sp)
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    when { listening && heard.isNotBlank() -> "“$heard”"; listening -> "Te escucho…"; else -> "¿Qué quieres hacer hoy?" },
-                    color = if (listening) Color(0xFF8EC0FF) else Color(0xFFC3CDDD), fontSize = 24.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 560.dp))
+            if (!androidx.compose.ui.platform.LocalInspectionMode.current) AndroidView(factory = { StageVideo(it, R.raw.intro_neon) { rolling.value = true } }, modifier = Modifier.fillMaxSize())
+            Row(Modifier.fillMaxSize()) {
+                Half("Navegar", places, Icons.Rounded.Navigation, Neon.Blue, Neon.Sky, Alignment.Start, { left.value }, Modifier.weight(1f), onMap)
+                Half("Música", song, Icons.Rounded.MusicNote, Neon.Red, Neon.Rose, Alignment.End, { right.value }, Modifier.weight(1f), onMusic)
             }
-            Row(Modifier.align(Alignment.TopEnd).padding(end = 44.dp, top = 36.dp).graphicsLayer { alpha = text.value }, verticalAlignment = Alignment.CenterVertically) {
-                Column(horizontalAlignment = Alignment.End) {
-                    if (clock.isNotBlank()) Text(clock, color = Color.White, fontSize = 36.sp, fontWeight = FontWeight.SemiBold, lineHeight = 40.sp)
-                    if (day.isNotBlank()) Text(day, color = Color(0xFFB4BFD0), fontSize = 18.sp)
+            Column(Modifier.align(Alignment.TopCenter).padding(top = 34.dp).graphicsLayer { alpha = text.value; translationY = (1f - text.value) * -18.dp.toPx() }, horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(top, color = Neon.Mist, fontSize = 19.sp, fontFamily = Neon.letter)
+                Spacer(Modifier.height(4.dp))
+                Text(androidx.compose.ui.text.buildAnnotatedString {
+                    append(moment.hello + ", "); pushStyle(androidx.compose.ui.text.SpanStyle(fontWeight = FontWeight.SemiBold)); append(name)
+                }, color = Color.White, fontSize = 41.sp, lineHeight = 48.sp, letterSpacing = (-1).sp, fontWeight = FontWeight.Light, fontFamily = Neon.letter, maxLines = 1)
+                Text(when { listening && heard.isNotBlank() -> "“$heard”"; listening -> "Te escucho…"; else -> "¿Qué hacemos hoy?" },
+                    color = if (listening) Color.White else Neon.Mist, fontSize = 23.sp, fontWeight = FontWeight.Light, fontFamily = Neon.letter, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 420.dp))
+            }
+            Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 36.dp).graphicsLayer { alpha = left.value.coerceIn(0f, 1f) }) {
+                Box(Modifier.press(onMic).size(68.dp).then(if (listening) Modifier.glow(Color.White, 1.8f, 0.45f) else Modifier).clip(CircleShape).background(if (listening) Color.White else Color(0x24FFFFFF)).border(1.dp, Color(0x40FFFFFF), CircleShape), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.Mic, "Hablar", tint = if (listening) Stage else Color.White, modifier = Modifier.size(30.dp))
                 }
-                Spacer(Modifier.width(18.dp))
-                Box(
-                    Modifier.press(onMic).size(60.dp).clip(CircleShape).background(if (listening) Color(0xFF2F7BF5) else Color(0x26FFFFFF)).border(1.dp, Color(0x33FFFFFF), CircleShape),
-                    contentAlignment = Alignment.Center
-                ) { Icon(Icons.Rounded.Mic, "Hablar", tint = Color.White, modifier = Modifier.size(28.dp)) }
-            }
-            Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start = 44.dp, end = 44.dp, bottom = 34.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                IntroButton("Vamos a un lugar", places, Icons.Rounded.Navigation, true, one.value, Modifier.weight(1f), onMap)
-                IntroButton("Escuchar música", song, Icons.Rounded.MusicNote, false, two.value, Modifier.weight(1f), onMusic)
             }
         }
     }
 }
 
+/** Media pantalla que es un solo botón. */
 @Composable
-private fun IntroButton(title: String, sub: String, icon: ImageVector, main: Boolean, shown: Float, modifier: Modifier, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(30.dp)
-    val on = shown > 0.5f
-    Box(modifier.graphicsLayer { alpha = shown.coerceIn(0f, 1f); translationY = (1f - shown) * 70.dp.toPx() }) {
-        // Resplandor propio (una sola pintada, sin animarse: no gasta)
-        Box(Modifier.matchParentSize().graphicsLayer { scaleX = 4.7f; scaleY = 2f }
-            .background(Brush.radialGradient(listOf(if (main) Color(0x662F7BF5) else Color(0x44E0506E), Color.Transparent))))
-        Row(
-            Modifier.press { if (on) onClick() }.fillMaxWidth().height(112.dp).clip(shape)
-                .background(if (main) Brush.linearGradient(listOf(Color(0xFF3B86FF), Color(0xFF1B49BC))) else Brush.linearGradient(listOf(Color(0xF0262036), Color(0xF0121622))))
-                .border(1.dp, Brush.verticalGradient(listOf(if (main) Color(0x99A9CBFF) else Color(0x55FFFFFF), Color(0x14FFFFFF))), shape)
-                .padding(horizontal = 24.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                Modifier.size(66.dp).clip(RoundedCornerShape(22.dp)).background(if (main) Brush.linearGradient(listOf(Color(0x40FFFFFF), Color(0x1FFFFFFF))) else Brush.linearGradient(listOf(Color(0xFFFF7A59), Color(0xFFD83A7C)))),
-                contentAlignment = Alignment.Center
-            ) { Icon(icon, null, tint = Color.White, modifier = Modifier.size(36.dp)) }
-            Spacer(Modifier.width(18.dp))
-            Column(Modifier.weight(1f)) {
-                Text(title, color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(sub, color = if (main) Color(0xFFDBE7FF) else Color(0xFFB9C0D2), fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
+private fun Half(title: String, sub: String, icon: ImageVector, color: Color, soft: Color, side: Alignment.Horizontal, shown: () -> Float, modifier: Modifier, onClick: () -> Unit) {
+    val src = remember { MutableInteractionSource() }
+    val down by src.collectIsPressedAsState()
+    val push by androidx.compose.animation.core.animateFloatAsState(if (down) 1f else 0f, label = "lado")
+    val end = side == Alignment.End
+    Box(
+        modifier.fillMaxSize().clickable(src, null) { if (shown() > 0.5f) onClick() }.drawBehind {
+            // Al tocarlo se enciende todo su lado
+            if (push > 0f) drawRect(Brush.radialGradient(listOf(color.copy(alpha = 0.5f * push), Color.Transparent), androidx.compose.ui.geometry.Offset(if (end) size.width else 0f, size.height), size.height * 1.1f))
+        }
+    ) {
+        Column(Modifier.align(if (end) Alignment.BottomEnd else Alignment.BottomStart).padding(start = 48.dp, end = 48.dp, bottom = 40.dp).graphicsLayer {
+            val s = shown(); alpha = s.coerceIn(0f, 1f); translationY = (1f - s) * 60.dp.toPx(); val k = 1f + 0.05f * push; scaleX = k; scaleY = k
+        }, horizontalAlignment = side) {
+            NeonButton(icon, title, 88.dp, color, null, iconSize = 44.dp)
+            Spacer(Modifier.height(12.dp))
+            Text(title, color = Color.White, fontSize = 46.sp, lineHeight = 50.sp, letterSpacing = (-1).sp, fontWeight = FontWeight.SemiBold, fontFamily = Neon.letter, maxLines = 1)
+            Text(sub, color = soft, fontSize = 19.sp, fontWeight = FontWeight.Light, fontFamily = Neon.letter, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 330.dp))
         }
     }
 }

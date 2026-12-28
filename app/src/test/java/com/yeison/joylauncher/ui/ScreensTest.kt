@@ -29,12 +29,19 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.time.Duration
+import org.junit.Assert.assertEquals
 
 /** Dibuja de verdad las pantallas nuevas, al tamaño de la del carro: que no fallen ni salgan vacías. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], application = Application::class, qualifiers = "w1024dp-h600dp-land-mdpi")
 class ScreensTest {
+    @OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
+    @org.junit.Before fun letra() {
+        Neon.letter = androidx.compose.ui.text.font.FontFamily(listOf(300, 400, 500, 600, 700).map {
+            androidx.compose.ui.text.font.Font(java.io.File("src/main/res/font/outfit.ttf"), androidx.compose.ui.text.font.FontWeight(it),
+                variationSettings = androidx.compose.ui.text.font.FontVariation.Settings(androidx.compose.ui.text.font.FontVariation.weight(it))) })
+    }
     private fun shot(name: String, realMs: Long = 0, content: @Composable () -> Unit) {
         val c = Robolectric.buildActivity(ComponentActivity::class.java).setup(); val a = c.get()
         a.setContent { content() }
@@ -56,12 +63,12 @@ class ScreensTest {
 
     @Test fun intro() = shot("intro", 9000) {
         // Sin el video: aquí no hay chip que lo dibuje
-        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalInspectionMode provides true) { WelcomeOverlay(Greeting.Moment.NIGHT, "Yeison", "10:23", "Domingo · 21°", "Casa, Mis papás, Mi suegra", "Tus playlists y tus Me gusta", { 0 }, false, "", {}, {}, {}, {}) }
+        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalInspectionMode provides true) { WelcomeOverlay(Greeting.Moment.NIGHT, "Yeison", "Domingo  ·  10:23  ·  21°", "Casa, Mis papás, Mi suegra", "Playlists y Me gusta", { 0 }, false, "", {}, {}, {}, {}) }
     }
 
-    @Composable private fun Split() = Row(Modifier.fillMaxSize()) {
+    @Composable private fun Split(tab: Int = 0) = Row(Modifier.fillMaxSize()) {
         val ctx = androidx.compose.ui.platform.LocalContext.current
-        MusicSplit(androidx.compose.runtime.remember { MediaHub(ctx) }, false, false, null, {}, {}, Modifier.weight(1.3f).fillMaxHeight())
+        MusicSplit(androidx.compose.runtime.remember { MediaHub(ctx) }, false, tab, false, null, {}, {}, Modifier.weight(1.5f).fillMaxHeight())
         Box(Modifier.weight(1f).fillMaxHeight().background(Color(0xFF2A4F86))) { SplitMap(Icons.Rounded.TurnRight, "300 m", "Gira a la derecha hacia la Calle 50", 42, 60, "18 min", "9,4 km · 10:42", "Curva cerrada a la derecha", {}) }
     }
     @Test fun musicaSinConectar() { Spotify.disconnect(androidx.test.core.app.ApplicationProvider.getApplicationContext()); shot("conectar") { Split() } }
@@ -70,6 +77,14 @@ class ScreensTest {
         c.getSharedPreferences("spotify", 0).edit().putString("refresh", "x").commit(); Spotify.init(c)
         Spotify.library.playlists = listOf("Para manejar", "Salsa de la buena", "Rancheras de mi papá para el camino", "Fin de semana", "Tranquila", "Gimnasio", "Vallenato").mapIndexed { i, n -> Spotify.SpPlaylist(n, "u$i", null, 40 + i) }
         shot("playlists") { Split() }
+        Spotify.library.liked = List(9) { Spotify.SpTrack(listOf("Vivir mi vida", "Noche en la montaña", "Una canción con el nombre bien largo")[it % 3], "Los del Camino", "t$it", null) }
+        shot("megusta") { Split(1) }
+        shot("buscar") { Split(2) }
         Spotify.disconnect(c)
+    }
+
+    @Test fun elEcualizador_marcaPorDondeVa_yEnPausaSeCalma() {
+        assertEquals(0, Pulse.lit(0f)); assertEquals(40, Pulse.lit(0.5f)); assertEquals(80, Pulse.lit(1.4f))
+        for (b in 0..200) for (i in 0 until Pulse.BARS) { assertTrue(Pulse.height(i, b, true) in 0f..1f); assertTrue(Pulse.height(i, b, false) < 0.45f) }
     }
 }

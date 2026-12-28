@@ -4,10 +4,9 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.LazyHorizontalGrid
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -23,9 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -46,9 +43,8 @@ import com.yeison.joylauncher.media.MediaHub
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private val Ink = Color(0xFF0B0A14)
-private val Soft = Color(0xFFA9ADC2)
-private val Tile = RoundedCornerShape(20.dp)
+private val Ink = Neon.Ink
+private val Tile = RoundedCornerShape(26.dp)
 /** Colores para lo que no trae carátula (o mientras llega). */
 private val Mix = listOf(Color(0xFF1F6FE0) to Color(0xFF25C4B8), Color(0xFFE8483F) to Color(0xFFFFB04A), Color(0xFF6A3DF0) to Color(0xFFE05AC0),
     Color(0xFF0F8F6A) to Color(0xFFB6DC4C), Color(0xFF7A3D1F) to Color(0xFFE2A04A), Color(0xFF1C2B66) to Color(0xFF7F8DF0))
@@ -58,12 +54,12 @@ private val Mix = listOf(Color(0xFF1F6FE0) to Color(0xFF25C4B8), Color(0xFFE8483
  * Solo le pregunta a Spotify al abrirla, y lo que trae se queda guardado mientras Joy esté prendida.
  */
 @Composable
-fun MusicSplit(media: MediaHub, driving: Boolean, listening: Boolean, message: String?, onMic: () -> Unit, onFullMap: () -> Unit, modifier: Modifier = Modifier) {
+fun MusicSplit(media: MediaHub, driving: Boolean, startTab: Int = 0, listening: Boolean, message: String?, onMic: () -> Unit, onFullMap: () -> Unit, modifier: Modifier = Modifier) {
     val ctx = LocalContext.current
     val connected by Spotify.connected.collectAsState()
     val np by media.state.collectAsState()
     val scope = rememberCoroutineScope()
-    var tab by remember { mutableIntStateOf(0) }
+    var tab by remember { mutableIntStateOf(startTab) }
     var lists by remember { mutableStateOf(Spotify.library.playlists) }
     var liked by remember { mutableStateOf(Spotify.library.liked) }
     var found by remember { mutableStateOf<List<Spotify.SpTrack>?>(null) }
@@ -84,217 +80,206 @@ fun MusicSplit(media: MediaHub, driving: Boolean, listening: Boolean, message: S
     }
     // El fondo toma el color de la carátula
     val tint = remember(np.art) {
-        np.art?.let { b -> runCatching { Color(android.graphics.Bitmap.createScaledBitmap(b, 1, 1, true).getPixel(0, 0)) }.getOrNull() } ?: Color(0xFF2F6FD0)
+        np.art?.let { b -> runCatching { Color(android.graphics.Bitmap.createScaledBitmap(b, 1, 1, true).getPixel(0, 0)) }.getOrNull() } ?: Color(0xFF8A1040)
     }
     Scaled(
         modifier.background(Ink).drawBehind {
-            drawRect(Brush.radialGradient(listOf(tint.copy(alpha = 0.55f), Color.Transparent), Offset(size.width * 0.08f, size.height * 0.95f), size.width * 0.9f))
-            drawRect(Brush.radialGradient(listOf(tint.copy(alpha = 0.28f), Color.Transparent), Offset(size.width * 0.95f, 0f), size.width * 0.7f))
+            drawRect(Brush.radialGradient(listOf(tint.copy(alpha = 0.5f), Color.Transparent), Offset(size.width * 0.24f, size.height * 0.28f), size.width * 0.72f))
+            drawRect(Brush.radialGradient(listOf(Color(0x990A2A5C), Color.Transparent), Offset(size.width * 0.85f, size.height), size.width * 0.6f))
         }
     ) {
-        Column(Modifier.fillMaxSize().padding(start = 24.dp, end = 20.dp, top = 20.dp, bottom = 20.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                listOf("Playlists", "Me gusta", "Buscar").forEachIndexed { i, t ->
-                    Box(
-                        Modifier.press { tab = i }.height(50.dp).clip(CircleShape).background(if (tab == i) Color.White else Color(0x1AFFFFFF)).padding(horizontal = 20.dp),
-                        contentAlignment = Alignment.Center
-                    ) { Text(t, color = if (tab == i) Color(0xFF12101C) else Color(0xFFDFE2EE), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) }
+        Box(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize()) {
+                Player(media)
+                Row(Modifier.fillMaxWidth().padding(start = 40.dp, end = 26.dp).height(52.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                    listOf("Playlists", "Me gusta", "Buscar").forEachIndexed { i, t ->
+                        if (tab == 2 && i < 2 && connected && !driving) Box(Modifier.press { tab = i }.size(46.dp).clip(CircleShape).background(Color(0x17FFFFFF)), contentAlignment = Alignment.Center) {
+                            Icon(if (i == 0) Icons.Rounded.LibraryMusic else Icons.Rounded.Favorite, t, tint = Color(0xCCFFFFFF), modifier = Modifier.size(24.dp))
+                        } else if (!(tab == 2 && i == 2 && connected && !driving)) Column(Modifier.press { tab = i }.width(IntrinsicSize.Max).padding(vertical = 4.dp)) {
+                            Text(t, color = if (tab == i) Color.White else Color(0x80FFFFFF), fontSize = 23.sp, fontWeight = FontWeight.Medium, fontFamily = Neon.letter, maxLines = 1)
+                            Spacer(Modifier.height(5.dp))
+                            Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(if (tab == i) Neon.Red else Color.Transparent))
+                        }
+                    }
+                    if (tab == 2 && connected && !driving) {
+                        val kb = LocalSoftwareKeyboardController.current
+                        fun go() { val q = query.trim(); if (q.isEmpty()) return; kb?.hide(); scope.launch { note = "Buscando $q…"; found = Spotify.find(ctx, q); note = Spotify.lastError } }
+                        Row(Modifier.weight(1f).height(52.dp).clip(CircleShape).background(Color(0x1FFFFFFF)).border(1.dp, Color(0x2EFFFFFF), CircleShape).padding(start = 20.dp, end = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.weight(1f)) {
+                                if (query.isEmpty()) Text("Canción o artista", color = Color(0x80FFFFFF), fontSize = 19.sp, fontFamily = Neon.letter, maxLines = 1)
+                                BasicTextField(query, { query = it }, singleLine = true, textStyle = TextStyle(Color.White, 19.sp, fontFamily = Neon.letter), cursorBrush = androidx.compose.ui.graphics.SolidColor(Neon.Red),
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { go() }), modifier = Modifier.fillMaxWidth())
+                            }
+                            NeonButton(Icons.Rounded.Search, "Buscar", 42.dp, Neon.Red, { go() }, glow = false)
+                        }
+                    } else Spacer(Modifier.weight(1f))
+                    NeonButton(Icons.Rounded.Mic, "Pedir una canción", 50.dp, if (listening) Neon.Red else Color(0x24FFFFFF), onMic, glow = listening)
                 }
-                Spacer(Modifier.weight(1f))
-                Box(Modifier.press(onMic).size(54.dp).clip(CircleShape).background(if (listening) Color(0xFFE0506E) else Color(0xFF2F7BF5)), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.Mic, "Pedir una canción", tint = Color.White, modifier = Modifier.size(26.dp))
-                }
-            }
-            Box(Modifier.weight(1f).fillMaxWidth().padding(top = 14.dp, bottom = 12.dp)) {
-                when {
-                    !connected -> Connect(onConnect = { runCatching { Spotify.login(ctx) }.onFailure { note = "No encontré un navegador para entrar a Spotify" } }, onOpen = { Apps.launch(ctx, Apps.SPOTIFY) })
-                    tab == 0 -> lists.let { l ->
-                        if (l == null) Hint("Trayendo tus playlists…")
-                        else if (l.isEmpty()) Retry(Spotify.lastError ?: "No encontré playlists en tu cuenta") { lists = null; retry++ }
-                        else LazyVerticalGrid(GridCells.Fixed(3), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(4.dp)) {
-                            items(l, key = { it.uri }) { p ->
-                                Column(Modifier.press { play(p.uri) { Spotify.playContext(ctx, p.uri, wake) } }) {
-                                    Cover(p.image, picked == p.uri, l.indexOf(p).toString(), Modifier.fillMaxWidth().aspectRatio(1.28f))
-                                    Text(p.name, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
-                                    Text(if (p.count > 0) "${p.count} canciones" else "Playlist", color = Soft, fontSize = 14.sp, maxLines = 1)
+                Box(Modifier.fillMaxWidth().weight(1f).padding(top = 8.dp, bottom = 18.dp)) {
+                    when {
+                        !connected -> Connect(onConnect = { runCatching { Spotify.login(ctx) }.onFailure { note = "No encontré un navegador para entrar a Spotify" } }, onOpen = { Apps.launch(ctx, Apps.SPOTIFY) })
+                        tab == 0 -> lists.let { l ->
+                            if (l == null) Hint("Trayendo tus playlists…")
+                            else if (l.isEmpty()) Retry(Spotify.lastError ?: "No encontré playlists en tu cuenta") { lists = null; retry++ }
+                            else LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(start = 40.dp, end = 40.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxHeight()) {
+                                itemsIndexed(l, key = { _, p -> p.uri }) { i, p ->
+                                    Box(Modifier.press { play(p.uri) { Spotify.playContext(ctx, p.uri, wake) } }.width(150.dp).fillMaxHeight(0.98f).clip(Tile).then(if (picked == p.uri) Modifier.border(3.dp, Neon.Red, Tile) else Modifier)) {
+                                        Cover(p.image, i, Modifier.fillMaxSize())
+                                        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.38f to Color.Transparent, 1f to Color(0xE6000000))))
+                                        Text(p.name, color = Color.White, fontSize = 20.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, fontFamily = Neon.letter, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.align(Alignment.BottomStart).padding(start = 15.dp, end = 10.dp, bottom = 13.dp))
+                                    }
                                 }
                             }
                         }
-                    }
-                    tab == 1 -> liked.let { l ->
-                        if (l == null) Hint("Trayendo tus Me gusta…")
-                        else if (l.isEmpty()) Retry(Spotify.lastError ?: "Todavía no tienes canciones en Me gusta") { liked = null; retry++ }
-                        else Songs(l, np.title) { i -> play(l[i].uri) { Spotify.playList(ctx, l, i, wake) } }
-                    }
-                    else -> Column {
-                        val kb = LocalSoftwareKeyboardController.current
-                        fun go() { val q = query.trim(); if (q.isEmpty()) return; kb?.hide(); scope.launch { note = "Buscando $q…"; found = Spotify.find(ctx, q); note = Spotify.lastError } }
-                        if (driving) Row(
-                            Modifier.press(onMic).fillMaxWidth().height(84.dp).clip(Tile).background(Brush.linearGradient(listOf(Color(0xFF3B86FF), Color(0xFF1B49BC)))).padding(horizontal = 20.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(Icons.Rounded.Mic, null, tint = Color.White, modifier = Modifier.size(32.dp)); Spacer(Modifier.width(14.dp))
-                            Column { Text("Vas manejando: dímelo", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold); Text("Toca y di “pon” y la canción o el artista", color = Color(0xFFDBE7FF), fontSize = 15.sp) }
-                        } else Row(
-                            Modifier.fillMaxWidth().height(58.dp).clip(CircleShape).background(Color(0x1FFFFFFF)).border(1.dp, Color(0x26FFFFFF), CircleShape).padding(start = 20.dp, end = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(Modifier.weight(1f)) {
-                                if (query.isEmpty()) Text("Canción o artista", color = Soft, fontSize = 18.sp)
-                                BasicTextField(query, { query = it }, singleLine = true, textStyle = TextStyle(Color.White, 18.sp), cursorBrush = androidx.compose.ui.graphics.SolidColor(Color.White),
-                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { go() }), modifier = Modifier.fillMaxWidth())
-                            }
-                            Round(Icons.Rounded.Search, "Buscar", 46, Color(0xFF2F7BF5), Color.White) { go() }
+                        tab == 1 -> liked.let { l ->
+                            if (l == null) Hint("Trayendo tus Me gusta…")
+                            else if (l.isEmpty()) Retry(Spotify.lastError ?: "Todavía no tienes canciones en Me gusta") { liked = null; retry++ }
+                            else Songs(l, np.title) { i -> play(l[i].uri) { Spotify.playList(ctx, l, i, wake) } }
                         }
-                        Spacer(Modifier.height(10.dp))
-                        found?.let { l -> if (l.isEmpty()) Hint(Spotify.lastError ?: "No encontré eso") else Songs(l, np.title) { i -> play(l[i].uri) { Spotify.playList(ctx, l, i, wake) } } }
+                        driving && found == null -> Row(Modifier.fillMaxSize().padding(horizontal = 40.dp), verticalAlignment = Alignment.CenterVertically) {
+                            NeonButton(Icons.Rounded.Mic, "Hablar", 92.dp, Neon.Red, onMic); Spacer(Modifier.width(24.dp))
+                            Column { Text("Vas manejando: dímelo", color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.SemiBold, fontFamily = Neon.letter); Text("Toca y di “pon” y la canción o el artista", color = Neon.Rose, fontSize = 18.sp, fontWeight = FontWeight.Light, fontFamily = Neon.letter) }
+                        }
+                        else -> found.let { l -> if (l == null) Hint("Escribe o dime qué quieres oír") else if (l.isEmpty()) Hint(Spotify.lastError ?: "No encontré eso") else Songs(l, np.title) { i -> play(l[i].uri) { Spotify.playList(ctx, l, i, wake) } } }
                     }
-                }
-                (note ?: message?.takeIf { it.isNotBlank() })?.let {
-                    Text(it, color = Color.White, fontSize = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.align(Alignment.BottomCenter).clip(RoundedCornerShape(18.dp)).background(Color(0xF5262A3C)).border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(18.dp)).padding(horizontal = 18.dp, vertical = 11.dp))
                 }
             }
-            NowBar(media)
+            (note ?: message?.takeIf { it.isNotBlank() })?.let {
+                Text(it, color = Color.White, fontSize = 18.sp, fontFamily = Neon.letter, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp).widthIn(max = 520.dp).clip(RoundedCornerShape(24.dp)).background(Color(0xF7221624)).border(1.dp, Neon.Red.copy(alpha = 0.6f), RoundedCornerShape(24.dp)).padding(horizontal = 22.dp, vertical = 13.dp))
+            }
+        }
+    }
+}
+
+/** Lo que está sonando, de cualquier app: carátula redonda con el ecualizador alrededor. */
+@Composable
+private fun Player(media: MediaHub) {
+    val ctx = LocalContext.current
+    val np by media.state.collectAsState()
+    val access by media.hasAccess.collectAsState()
+    var f by remember { mutableFloatStateOf(0f) }
+    var beat by remember { mutableIntStateOf(0) }
+    LaunchedEffect(np.title, np.isPlaying, np.durationMs) {
+        fun read() = if (np.durationMs > 0) (media.currentPosition().toFloat() / np.durationMs).coerceIn(0f, 1f) else 0f
+        f = read()
+        // 5 veces por segundo, y solo mientras suena: se repinta el aro, no la pantalla
+        while (np.isPlaying) { delay(200); beat++; if (beat % 5 == 0) f = read() }
+    }
+    Row(Modifier.fillMaxWidth().height(322.dp).padding(start = 24.dp, top = 14.dp, end = 26.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(300.dp), contentAlignment = Alignment.Center) {
+            PulseRing({ f }, { beat }, np.isPlaying, Neon.Red, Modifier)
+            Box(Modifier.press { Apps.launch(ctx, np.packageName.ifBlank { Apps.SPOTIFY }) }.size(208.dp).clip(CircleShape)) {
+                Cover(null, 1, Modifier.fillMaxSize(), 74)
+                np.art?.let { art -> Image(remember(art) { art.asImageBitmap() }, "Abrir la app de música", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+            }
+        }
+        Column(Modifier.weight(1f).padding(start = 22.dp)) {
+            if (!access) {
+                Text("Dale permiso a Joy", color = Color.White, fontSize = 32.sp, lineHeight = 35.sp, fontWeight = FontWeight.SemiBold, fontFamily = Neon.letter)
+                Text("Para ver y manejar lo que suena", color = Neon.Rose, fontSize = 18.sp, fontWeight = FontWeight.Light, fontFamily = Neon.letter)
+                Spacer(Modifier.height(16.dp))
+                Big("Dar permiso", Neon.Red) { runCatching { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+                return@Column
+            }
+            val title = np.title.ifBlank { "Escoge algo para empezar" }
+            Text(title, color = Color.White, fontSize = if (title.length > 26) 30.sp else 38.sp, lineHeight = if (title.length > 26) 33.sp else 41.sp, letterSpacing = (-0.8).sp, fontWeight = FontWeight.SemiBold, fontFamily = Neon.letter, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (np.artist.isNotBlank()) Text(np.artist, color = Neon.Rose, fontSize = 20.sp, fontWeight = FontWeight.Light, fontFamily = Neon.letter, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 5.dp))
+            Spacer(Modifier.height(18.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                NeonButton(Icons.Rounded.SkipPrevious, "Anterior", 62.dp, Color.Transparent, { media.previous() }, glow = false, iconSize = 44.dp)
+                NeonButton(if (np.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Pausar o seguir", 80.dp, Neon.Red, { if (media.hasSession()) media.playPause() else Spotify.resume(ctx) }, iconSize = 46.dp)
+                NeonButton(Icons.Rounded.SkipNext, "Siguiente", 62.dp, Color.Transparent, { media.next() }, glow = false, iconSize = 44.dp)
+            }
         }
     }
 }
 
 @Composable
-private fun Cover(image: String?, on: Boolean, name: String, modifier: Modifier) {
+private fun Cover(image: String?, i: Int, modifier: Modifier, icon: Int = 40) {
     val ctx = LocalContext.current
-    val (from, to) = Mix[Math.floorMod(name.hashCode(), Mix.size)]
-    Box(modifier.clip(Tile).background(Brush.linearGradient(listOf(from, to))).then(if (on) Modifier.border(3.dp, Color.White, Tile) else Modifier), contentAlignment = Alignment.Center) {
-        Icon(Icons.Rounded.MusicNote, null, tint = Color(0xB3FFFFFF), modifier = Modifier.size(34.dp))
-        // Pequeñas y sin transparencia: ocupan una octava parte de la memoria
+    val (from, to) = Mix[Math.floorMod(i, Mix.size)]
+    Box(modifier.background(Brush.linearGradient(listOf(from, to))), contentAlignment = Alignment.Center) {
+        Icon(Icons.Rounded.MusicNote, null, tint = Color(0x99FFFFFF), modifier = Modifier.size(icon.dp))
+        // Pequeñas y sin transparencia: ocupan mucha menos memoria
         if (image != null) coil.compose.AsyncImage(
             model = remember(image) { coil.request.ImageRequest.Builder(ctx).data(image).size(200).bitmapConfig(android.graphics.Bitmap.Config.RGB_565).allowHardware(false).build() },
             contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
     }
 }
 
+/** Canciones en dos renglones que corren de lado. */
 @Composable
 private fun Songs(l: List<Spotify.SpTrack>, now: String, onPlay: (Int) -> Unit) {
     val cur = Actions.norm(now)
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
-        itemsIndexed(l) { i, t ->
-            val on = cur.isNotEmpty() && Actions.norm(t.name) == cur
+    LazyHorizontalGrid(GridCells.Fixed(2), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(start = 40.dp, end = 40.dp), modifier = Modifier.fillMaxSize()) {
+        items(l.size) { i ->
+            val t = l[i]; val on = cur.isNotEmpty() && Actions.norm(t.name) == cur
             Row(
-                Modifier.press { onPlay(i) }.fillMaxWidth().height(70.dp).clip(Tile).background(if (on) Color(0x33FFFFFF) else Color(0x12FFFFFF)).padding(horizontal = 9.dp),
+                Modifier.press { onPlay(i) }.width(262.dp).fillMaxHeight().clip(Tile).background(if (on) Neon.Red.copy(alpha = 0.28f) else Color(0x14FFFFFF)).then(if (on) Modifier.border(2.dp, Neon.Red, Tile) else Modifier).padding(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(Modifier.size(52.dp).clip(RoundedCornerShape(14.dp))) { Cover(t.image, false, t.name, Modifier.fillMaxSize()) }
-                Spacer(Modifier.width(14.dp))
+                Box(Modifier.fillMaxHeight().aspectRatio(1f).clip(RoundedCornerShape(18.dp))) { Cover(t.image, i, Modifier.fillMaxSize(), 28) }
+                Spacer(Modifier.width(13.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(t.name, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(t.artist, color = Soft, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(t.name, color = Color.White, fontSize = 19.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold, fontFamily = Neon.letter, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(t.artist, color = Color(0x99FFFFFF), fontSize = 16.sp, fontWeight = FontWeight.Light, fontFamily = Neon.letter, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Icon(if (on) Icons.Rounded.GraphicEq else Icons.Rounded.PlayArrow, null, tint = if (on) Color.White else Color(0x88FFFFFF), modifier = Modifier.padding(horizontal = 8.dp).size(28.dp))
             }
         }
     }
 }
 
 @Composable
-private fun Hint(t: String) = Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(t, color = Soft, fontSize = 18.sp) }
+private fun Hint(t: String) = Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(t, color = Color(0x99FFFFFF), fontSize = 21.sp, fontWeight = FontWeight.Light, fontFamily = Neon.letter) }
 
 @Composable
-private fun Retry(t: String, onClick: () -> Unit) = Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
-    Text(t, color = Color(0xFFDFE2EE), fontSize = 18.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+private fun Retry(t: String, onClick: () -> Unit) = Column(Modifier.fillMaxSize().padding(horizontal = 40.dp), Arrangement.Center, Alignment.CenterHorizontally) {
+    Text(t, color = Color.White, fontSize = 20.sp, fontFamily = Neon.letter, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     Spacer(Modifier.height(16.dp))
-    Pill2("Intentar otra vez", Color(0xFF2F7BF5), onClick)
+    Big("Intentar otra vez", Neon.Red, onClick)
 }
 
 @Composable
-private fun Pill2(t: String, bg: Color, onClick: () -> Unit) =
-    Box(Modifier.press(onClick).height(54.dp).clip(CircleShape).background(bg).padding(horizontal = 26.dp), contentAlignment = Alignment.Center) { Text(t, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold) }
+private fun Big(t: String, bg: Color, onClick: () -> Unit) =
+    Box(Modifier.press(onClick).height(58.dp).clip(CircleShape).background(bg).padding(horizontal = 28.dp), contentAlignment = Alignment.Center) { Text(t, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, fontFamily = Neon.letter, maxLines = 1) }
 
 @Composable
-private fun Connect(onConnect: () -> Unit, onOpen: () -> Unit) = Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
-    Box(Modifier.size(84.dp).clip(RoundedCornerShape(28.dp)).background(Brush.linearGradient(listOf(Color(0xFFFF7A59), Color(0xFFD83A7C)))), contentAlignment = Alignment.Center) {
-        Icon(Icons.Rounded.MusicNote, null, tint = Color.White, modifier = Modifier.size(46.dp))
-    }
+private fun Connect(onConnect: () -> Unit, onOpen: () -> Unit) = Column(Modifier.fillMaxSize().padding(horizontal = 40.dp), Arrangement.Center) {
+    Text("Conecta tu Spotify", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.SemiBold, fontFamily = Neon.letter)
+    Text("Una sola vez, y aquí salen tus playlists", color = Neon.Rose, fontSize = 19.sp, fontWeight = FontWeight.Light, fontFamily = Neon.letter)
     Spacer(Modifier.height(16.dp))
-    Text("Tu música, aquí mismo", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-    Text("Conecta Spotify una sola vez para ver tus playlists", color = Soft, fontSize = 17.sp)
-    Spacer(Modifier.height(20.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { Pill2("Conectar Spotify", Color(0xFF2F7BF5), onConnect); Pill2("Abrir Spotify", Color(0x26FFFFFF), onOpen) }
-}
-
-@Composable
-private fun Round(icon: ImageVector, label: String, size: Int, bg: Color, tint: Color, onClick: () -> Unit) =
-    Box(Modifier.press(onClick).size(size.dp).clip(CircleShape).background(bg), contentAlignment = Alignment.Center) { Icon(icon, label, tint = tint, modifier = Modifier.size((size * 0.56f).dp)) }
-
-/** Lo que está sonando, de cualquier app. */
-@Composable
-private fun NowBar(media: MediaHub) {
-    val ctx = LocalContext.current
-    val np by media.state.collectAsState()
-    val access by media.hasAccess.collectAsState()
-    val shape = RoundedCornerShape(28.dp)
-    var f by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(np.title, np.isPlaying, np.durationMs) {
-        fun read() = if (np.durationMs > 0) (media.currentPosition().toFloat() / np.durationMs).coerceIn(0f, 1f) else 0f
-        f = read()
-        while (np.isPlaying && np.durationMs > 0) { delay(1000); f = read() }
-    }
-    Row(
-        Modifier.fillMaxWidth().height(98.dp).clip(shape).background(Color(0xF21B1A29)).border(1.dp, Brush.verticalGradient(listOf(Color(0x40FFFFFF), Color(0x0DFFFFFF))), shape).padding(start = 14.dp, end = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(Modifier.press { Apps.launch(ctx, np.packageName.ifBlank { Apps.SPOTIFY }) }.size(70.dp).clip(RoundedCornerShape(18.dp)).background(Color(0xFF2A2A40)), contentAlignment = Alignment.Center) {
-            val art = np.art
-            if (art != null) Image(remember(art) { art.asImageBitmap() }, "Abrir la app", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            else Icon(Icons.Rounded.MusicNote, null, tint = Soft, modifier = Modifier.size(32.dp))
-        }
-        Spacer(Modifier.width(14.dp))
-        if (!access) {
-            Text("Toca para darle permiso a Joy de manejar la música", color = Color.White, fontSize = 16.sp, maxLines = 2, modifier = Modifier.weight(1f).press {
-                runCatching { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
-            })
-            return@Row
-        }
-        Column(Modifier.weight(1f)) {
-            Text(np.title.ifBlank { "Escoge algo para empezar" }, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (np.artist.isNotBlank()) Text(np.artist, color = Color(0xFFB5B8CA), fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (np.durationMs > 0) Box(Modifier.padding(top = 9.dp).fillMaxWidth().height(5.dp).drawBehind {
-                val r = CornerRadius(size.height); drawRoundRect(Color(0x26FFFFFF), cornerRadius = r); drawRoundRect(Color.White, size = Size(size.width * f, size.height), cornerRadius = r)
-            })
-        }
-        Spacer(Modifier.width(8.dp))
-        Round(Icons.Rounded.SkipPrevious, "Anterior", 54, Color.Transparent, Color.White) { media.previous() }
-        Round(if (np.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "Pausar o seguir", 66, Color.White, Color(0xFF12101C)) { if (media.hasSession()) media.playPause() else Spotify.resume(ctx) }
-        Round(Icons.Rounded.SkipNext, "Siguiente", 54, Color.Transparent, Color.White) { media.next() }
-    }
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { Big("Conectar", Neon.Red, onConnect); Big("Abrir Spotify", Color(0x26FFFFFF), onOpen) }
 }
 
 /** Lo que va encima del mapa cuando está al lado de la música: solo lo necesario para manejar. */
 @Composable
 fun SplitMap(turn: ImageVector?, distance: String, instruction: String, speedKmh: Int, limit: Int?, eta: String?, detail: String, warning: String?, onFullMap: () -> Unit) {
-    val chip = RoundedCornerShape(26.dp); val dark = Color(0xF210131D)
-    Scaled(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize().padding(16.dp)) {
-            Column(Modifier.align(Alignment.TopCenter), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (turn != null) Row(
-                    Modifier.fillMaxWidth().clip(chip).background(Brush.linearGradient(listOf(Color(0xFF3B86FF), Color(0xFF1B49BC)))).padding(horizontal = 18.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(turn, null, tint = Color.White, modifier = Modifier.size(50.dp)); Spacer(Modifier.width(14.dp))
-                    Column { Text(distance, color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold, lineHeight = 34.sp); Text(instruction, color = Color(0xFFE2EBFF), fontSize = 17.sp, lineHeight = 21.sp, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+    Scaled(Modifier.fillMaxSize().drawBehind {
+        // El mapa se funde con la música, y arriba y abajo se oscurece para que se lea
+        drawRect(Brush.horizontalGradient(listOf(Ink, Color.Transparent), 0f, size.width * 0.24f))
+        drawRect(Brush.verticalGradient(0f to Color(0xE6050813), 0.32f to Color.Transparent, 0.74f to Color.Transparent, 1f to Color(0xD9050813)))
+    }) {
+        Box(Modifier.fillMaxSize().padding(start = 18.dp, end = 26.dp, top = 28.dp, bottom = 28.dp)) {
+            Column(Modifier.align(Alignment.TopStart), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                if (turn != null) Row(verticalAlignment = Alignment.CenterVertically) {
+                    NeonButton(turn, "Próximo giro", 76.dp, Neon.Blue, null, iconSize = 50.dp); Spacer(Modifier.width(16.dp))
+                    Column {
+                        Text(distance, color = Color.White, fontSize = 38.sp, lineHeight = 40.sp, fontWeight = FontWeight.SemiBold, fontFamily = Neon.letter, maxLines = 1)
+                        Text(instruction, color = Neon.Sky, fontSize = 19.sp, lineHeight = 22.sp, fontWeight = FontWeight.Light, fontFamily = Neon.letter, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
                 }
-                if (warning != null) Text(warning, color = Color(0xFF1A1300), fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 2, modifier = Modifier.clip(CircleShape).background(Color(0xFFF5B301)).padding(horizontal = 18.dp, vertical = 11.dp))
+                if (warning != null) Text(warning, color = Color(0xFF1A1300), fontSize = 18.sp, fontWeight = FontWeight.SemiBold, fontFamily = Neon.letter, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.clip(RoundedCornerShape(24.dp)).background(Color(0xFFFFC02E)).padding(horizontal = 18.dp, vertical = 11.dp))
             }
-            Row(Modifier.align(Alignment.BottomStart), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.align(Alignment.BottomStart).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 val over = limit != null && speedKmh > limit
-                Column(Modifier.size(84.dp).clip(chip).background(if (over) Color(0xF2B3212F) else dark), Arrangement.Center, Alignment.CenterHorizontally) {
-                    Text("$speedKmh", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold, lineHeight = 33.sp); Text("km/h", color = Color(0xFFB5B8CA), fontSize = 13.sp)
+                Column(Modifier.size(94.dp).then(if (over) Modifier.glow(Neon.Red) else Modifier).clip(CircleShape).background(Color(0xD9050813)).border(3.dp, if (over) Neon.Red else Neon.Blue, CircleShape), Arrangement.Center, Alignment.CenterHorizontally) {
+                    Text("$speedKmh", color = Color.White, fontSize = 35.sp, lineHeight = 37.sp, fontWeight = FontWeight.SemiBold, fontFamily = Neon.letter); Text("km/h", color = Neon.Sky, fontSize = 14.sp, lineHeight = 16.sp, fontFamily = Neon.letter)
                 }
-                if (eta != null) Column(Modifier.height(84.dp).clip(chip).background(dark).padding(horizontal = 20.dp), Arrangement.Center) {
-                    Text(eta, color = Color(0xFF6EE7B7), fontSize = 25.sp, fontWeight = FontWeight.Bold, lineHeight = 29.sp, maxLines = 1); Text(detail, color = Color(0xFFB5B8CA), fontSize = 14.sp, maxLines = 1)
+                Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                    if (eta != null) { Text(eta, color = Color.White, fontSize = 27.sp, lineHeight = 30.sp, fontWeight = FontWeight.SemiBold, fontFamily = Neon.letter, maxLines = 1); Text(detail, color = Neon.Sky, fontSize = 17.sp, fontWeight = FontWeight.Light, fontFamily = Neon.letter, maxLines = 1) }
                 }
-            }
-            Box(Modifier.align(Alignment.BottomEnd).press(onFullMap).size(84.dp).clip(chip).background(dark), contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.OpenInFull, "Mapa completo", tint = Color.White, modifier = Modifier.size(34.dp))
+                NeonButton(Icons.Rounded.OpenInFull, "Mapa completo", 66.dp, Color(0x2EFFFFFF), onFullMap, glow = false, iconSize = 30.dp)
             }
         }
     }

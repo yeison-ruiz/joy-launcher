@@ -1000,7 +1000,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
             while (!voice.isReady && waited < 75) { delay(200); waited++ }
             if (voice.isReady && !listening) {
                 MusicDuck.duck(context, 4000)
-                voice.greet(Greeting.hello(m, "Yeison", cal.get(java.util.Calendar.DAY_OF_YEAR)) + " ¿Qué quieres hacer hoy?", vol)
+                voice.greet(Greeting.hello(m, "Yeison", cal.get(java.util.Calendar.DAY_OF_YEAR)) + " ¿Qué hacemos hoy?", vol)
             }
             kotlinx.coroutines.withTimeoutOrNull(180_000) { androidx.compose.runtime.snapshotFlow { welcome }.first { it == null } }
             delay(300)
@@ -1140,14 +1140,14 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
             if (musicSplit) MusicSplit(
                 media, driving = speed > 10, listening = listening, message = if (listening) heard.ifBlank { "Te escucho…" } else assistantMsg,
                 onMic = { if (listening) { listener.stop(); listening = false } else startListening() },
-                onFullMap = { musicSplit = false }, modifier = Modifier.weight(1.3f).fillMaxHeight()
+                onFullMap = { musicSplit = false }, modifier = Modifier.weight(1.5f).fillMaxHeight()
             )
             // Mapa de borde a borde: sin márgenes arriba, abajo ni a la derecha
             Box(
                 Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .clip(RoundedCornerShape(topStart = 22.dp, bottomStart = 22.dp))
+                    .clip(if (musicSplit) androidx.compose.ui.graphics.RectangleShape else RoundedCornerShape(topStart = 22.dp, bottomStart = 22.dp))
                     .background(JoyColors.MapBg)
             ) {
                 if (useMapbox) {
@@ -1662,10 +1662,9 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
             val np by media.state.collectAsState()
             WelcomeOverlay(
                 m, "Yeison",
-                clock = if (okClock) SimpleDateFormat("h:mm", Locale("es", "CO")).format(now) else "",
-                day = listOfNotNull(if (okClock) SimpleDateFormat("EEEE", Locale("es", "CO")).format(now).replaceFirstChar { it.uppercase() } else null, weather?.let { "${it.tempC}°" }).joinToString(" · "),
+                top = listOfNotNull(if (okClock) SimpleDateFormat("EEEE  ·  h:mm", Locale("es", "CO")).format(now).replaceFirstChar { it.uppercase() } else null, weather?.let { "${it.tempC}°" }).joinToString("  ·  "),
                 places = remember { com.yeison.joylauncher.data.IntroRule.places(listOfNotNull(Favorites.get(context, Favorites.Kind.HOME)?.name) + Favorites.customs(context).map { it.name }) },
-                song = np.title.ifBlank { "Tus playlists y tus Me gusta" },
+                song = np.title.ifBlank { "Playlists y Me gusta" },
                 speedKmh = { location.speedKmh.value }, listening = listening, heard = heard,
                 onMap = { welcome = null }, onMusic = { openMusic() },
                 onMic = { if (listening) { listener.stop(); listening = false } else startListening() },

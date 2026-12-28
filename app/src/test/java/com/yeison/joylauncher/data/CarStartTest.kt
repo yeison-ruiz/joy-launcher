@@ -6,7 +6,6 @@ import android.content.Intent
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.google.android.gms.maps.model.LatLng
-import com.yeison.joylauncher.ui.welcomeVideo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -163,13 +162,10 @@ class CarStartTest {
 
     // ---- El video ----
 
-    @Test fun losVideosVienenYSonLivianos() {
+    @Test fun elVideoVieneYEsLiviano() {
         val dir = listOf(java.io.File("src/main/res/raw"), java.io.File("app/src/main/res/raw")).first { it.exists() }
-        for (m in listOf("dia", "tarde", "noche")) {
-            val b = java.io.File(dir, "saludo_$m.mp4").readBytes()
-            assertEquals("ftyp", String(b, 4, 4)); assertTrue("$m pesa ${b.size / 1024} KB", b.size < 1_200_000)
-            assertTrue("Trae sonido: taparía tu música", !String(b, Charsets.ISO_8859_1).contains("soun"))
-        }
-        assertEquals(3, Greeting.Moment.entries.map { welcomeVideo(it) }.toSet().size)
+        val b = java.io.File(dir, "intro_neon.mp4").readBytes()
+        assertEquals("ftyp", String(b, 4, 4)); assertTrue("Pesa ${b.size / 1024} KB", b.size < 1_500_000)
+        assertTrue("Trae sonido: taparía tu música", !String(b, Charsets.ISO_8859_1).contains("soun"))
     }
 }
