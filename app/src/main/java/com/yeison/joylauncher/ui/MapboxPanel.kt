@@ -553,7 +553,7 @@ fun MapboxPanel(
     val align = remember(route) { route?.takeIf { it.points.size >= 2 }?.let { com.yeison.joylauncher.data.RouteAlign(com.yeison.joylauncher.data.RouteGeometry(it.points, emptyList())) } }
     var alignTick by remember { mutableStateOf(0) }
     // Ruta, tramos con trancón y destino
-    LaunchedEffect(styleReady, align, ((progress?.along ?: 0.0) / 100).toInt(), alignTick) {
+    LaunchedEffect(styleReady, align, ((progress?.along ?: 0.0) / 40).toInt(), alignTick) {
         if (!styleReady) return@LaunchedEffect
         val style = mapView?.mapboxMap?.getStyle() ?: return@LaunchedEffect
         val r = route
