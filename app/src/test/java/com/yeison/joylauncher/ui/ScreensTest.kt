@@ -45,6 +45,16 @@ class ScreensTest {
             androidx.compose.ui.text.font.Font(java.io.File("src/main/res/font/outfit.ttf"), androidx.compose.ui.text.font.FontWeight(it),
                 variationSettings = androidx.compose.ui.text.font.FontVariation.Settings(androidx.compose.ui.text.font.FontVariation.weight(it))) })
     }
+    /**
+     * El reloj de animaciones de Compose vive más que cada prueba. Si la anterior terminó con un cuadro pendiente, el simulador
+     * lo bota, Compose lo sigue esperando y la siguiente pantalla se queda congelada. Aquí se deja como recién prendido.
+     */
+    @org.junit.Before fun relojLimpio() {
+        val d = androidx.compose.ui.platform.AndroidUiDispatcher.Main[kotlin.coroutines.ContinuationInterceptor]!!
+        fun f(n: String) = d.javaClass.getDeclaredField(n).apply { isAccessible = true }
+        f("scheduledTrampolineDispatch").setBoolean(d, false); f("scheduledFrameDispatch").setBoolean(d, false)
+        (f("toRunTrampoline").get(d) as MutableCollection<*>).clear(); (f("toRunOnFrame").get(d) as MutableCollection<*>).clear()
+    }
     private fun shot(name: String, realMs: Long = 0, content: @Composable () -> Unit) {
         val c = Robolectric.buildActivity(ComponentActivity::class.java).setup(); val a = c.get()
         a.setContent { content() }
