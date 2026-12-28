@@ -226,7 +226,10 @@ fun MapboxPanel(
     picks: List<com.google.android.gms.maps.model.LatLng> = emptyList(),
     progressAt: Long = 0L,
     speedKmh: Int = 0,
+    coveredLeft: Int = 0,
 ) {
+    // Píxeles de la izquierda que quedan debajo de la música: el carro se centra en lo que sí se ve
+    val covered by androidx.compose.runtime.rememberUpdatedState(coveredLeft)
     val longPress = androidx.compose.runtime.rememberUpdatedState(onLongPress)
     val ctx = LocalContext.current
     val prefs = remember { Prefs(ctx) }
@@ -602,12 +605,16 @@ fun MapboxPanel(
             @Suppress("DEPRECATION")
             val cam = mv.mapboxMap.cameraForCoordinates(
                 all, CameraOptions.Builder().pitch(0.0).bearing(0.0).build(),
-                EdgeInsets(90 * d, 60 * d, 110 * d, 340 * d), 16.5, null
+                EdgeInsets(90 * d, 60 * d + covered, 110 * d, if (covered > 0) 60 * d else 340 * d), 16.5, null
             )
             mv.camera.easeTo(cam, MapAnimationOptions.mapAnimationOptions { duration(700) })
         }
     }
 
+    LaunchedEffect(mapView, coveredLeft) {
+        val mv = mapView ?: return@LaunchedEffect
+        mv.logo.marginLeft = 20f + coveredLeft; mv.attribution.marginLeft = 220f + coveredLeft
+    }
     val lastCar = remember { mutableStateOf<Point?>(null) }
     val routeLock = remember { com.yeison.joylauncher.data.RouteLock() }
     // Calles del mapa a la memoria. Va en su propio ciclo: antes solo se pedían al llegar una ubicación nueva
@@ -691,7 +698,7 @@ fun MapboxPanel(
             .pitch(if (is3D) 62.0 else 0.0)
             .bearing(if (is3D) heading else 0.0)
             // Relleno arriba: el carro queda en la parte de abajo de la pantalla
-            .padding(EdgeInsets(if (is3D) h * 0.42 else 0.0, 0.0, if (is3D) h * 0.05 else 0.0, 0.0))
+            .padding(EdgeInsets(if (is3D) h * 0.42 else 0.0, covered.toDouble(), if (is3D) h * 0.05 else 0.0, 0.0))
             .build()
         // La cámara va al mismo paso que la flecha
         mv.camera.easeTo(cam, MapAnimationOptions.mapAnimationOptions { duration(plan.durationMs); interpolator(android.view.animation.LinearInterpolator()) })

@@ -17,6 +17,9 @@ import androidx.compose.material.icons.rounded.TurnRight
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.zIndex
 import com.yeison.joylauncher.data.Greeting
 import com.yeison.joylauncher.data.Spotify
 import com.yeison.joylauncher.media.MediaHub
@@ -113,10 +116,15 @@ class ScreensTest {
 
     @Suppress("UNCHECKED_CAST")
     private fun set(m: MediaHub, field: String, v: Any) { val f = MediaHub::class.java.getDeclaredField(field); f.isAccessible = true; (f.get(m) as kotlinx.coroutines.flow.MutableStateFlow<Any>).value = v }
-    @Composable private fun Split(tab: Int = 0, song: com.yeison.joylauncher.media.NowPlaying? = null) = Row(Modifier.fillMaxSize()) {
+    @Composable private fun Split(tab: Int = 0, song: com.yeison.joylauncher.media.NowPlaying? = null) = Row(Modifier.fillMaxSize().drawBehind {
+        // Un mapa de mentiras, para ver cómo se funde con la música
+        drawRect(Color(0xFF2B3A6B)); var x = -600f
+        while (x < size.width + 600f) { drawLine(Color(0xFF7F8AC4), Offset(x, 0f), Offset(x + 420f, size.height), 9f); drawLine(Color(0xFF5B66A3), Offset(x + 90f, size.height), Offset(x + 500f, 0f), 5f); x += 150f }
+        drawLine(Color(0xFF3D8BFF), Offset(size.width * 0.82f, size.height), Offset(size.width * 0.74f, 0f), 16f)
+    }) {
         val ctx = androidx.compose.ui.platform.LocalContext.current
-        MusicSplit(androidx.compose.runtime.remember { MediaHub(ctx).also { m -> if (song != null) { set(m, "_state", song); set(m, "_hasAccess", true) } } }, false, tab, false, null, {}, {}, Modifier.weight(1.5f).fillMaxHeight())
-        Box(Modifier.weight(1f).fillMaxHeight().background(Color(0xFF2A4F86))) { SplitMap(Icons.Rounded.TurnRight, "300 m", "Gira a la derecha hacia la Calle 50", 42, 60, "18 min", "9,4 km · 10:42", "Curva cerrada a la derecha", {}) }
+        MusicSplit(androidx.compose.runtime.remember { MediaHub(ctx).also { m -> if (song != null) { set(m, "_state", song); set(m, "_hasAccess", true) } } }, false, tab, false, null, {}, {}, Modifier.weight(1.5f).fillMaxHeight().zIndex(1f))
+        Box(Modifier.weight(1f).fillMaxHeight()) { SplitMap(Icons.Rounded.TurnRight, "300 m", "Gira a la derecha hacia la Calle 50", 42, 60, "18 min", "9,4 km · 10:42", "Curva cerrada a la derecha", {}) }
     }
     @Test fun musicaSinConectar() { Spotify.disconnect(androidx.test.core.app.ApplicationProvider.getApplicationContext()); shot("conectar") { Split() } }
     @Test fun musicaConPlaylists() {
@@ -125,8 +133,8 @@ class ScreensTest {
         Spotify.library.playlists = listOf("Para manejar", "Salsa de la buena", "Rancheras de mi papá para el camino", "Fin de semana", "Tranquila", "Gimnasio", "Vallenato").mapIndexed { i, n -> Spotify.SpPlaylist(n, "u$i", null, 40 + i) }
         shot("playlists") { Split() }
         shot("sonando", 1200) { Split(0, com.yeison.joylauncher.media.NowPlaying("Noche en la montaña", "Los del Camino", isPlaying = true, durationMs = 220_000)) }
-        Spotify.library.liked = List(9) { Spotify.SpTrack(listOf("Vivir mi vida", "Noche en la montaña", "Una canción con el nombre bien largo")[it % 3], "Los del Camino", "t$it", null) }
-        shot("megusta") { Split(1) }
+        Spotify.library.keep(Spotify.LIKED.uri, Spotify.Songs(List(9) { Spotify.SpTrack(listOf("Vivir mi vida", "Noche en la montaña", "Una canción con el nombre bien largo")[it % 3], "Los del Camino", "t$it", null) }, null, 9))
+        shot("megusta", 1200) { Split(1, com.yeison.joylauncher.media.NowPlaying("Noche en la montaña", "Los del Camino", isPlaying = true, durationMs = 220_000)) }
         shot("buscar") { Split(2) }
         Spotify.disconnect(c)
     }

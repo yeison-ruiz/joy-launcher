@@ -51,6 +51,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
@@ -1131,6 +1132,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub, fresh: Boolean = false) {
 
     val density = androidx.compose.ui.platform.LocalDensity.current
     var mapW by remember { mutableStateOf(0f) }
+    var mapH by remember { mutableStateOf(0f) }
     var boardW by remember { mutableStateOf(242f) }
     Box(
         Modifier
@@ -1157,17 +1159,19 @@ fun HomeScreen(media: MediaHub, location: LocationHub, fresh: Boolean = false) {
             if (musicSplit) MusicSplit(
                 media, driving = speed > 10, listening = listening, message = if (listening) heard.ifBlank { "Te escucho…" } else assistantMsg,
                 onMic = { if (listening) { listener.stop(); listening = false } else startListening() },
-                onFullMap = { musicSplit = false }, modifier = Modifier.weight(1.5f).fillMaxHeight()
+                onFullMap = { musicSplit = false }, modifier = Modifier.weight(1.5f).fillMaxHeight().zIndex(1f)
             )
             // Mapa de borde a borde: sin márgenes arriba, abajo ni a la derecha
             Box(
                 Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .clip(if (musicSplit) androidx.compose.ui.graphics.RectangleShape else RoundedCornerShape(topStart = 22.dp, bottomStart = 22.dp))
+                    .then(if (musicSplit) Modifier else Modifier.clip(RoundedCornerShape(topStart = 22.dp, bottomStart = 22.dp)))
                     .background(JoyColors.MapBg)
-                    .onSizeChanged { mapW = with(density) { it.width.toDp().value } }
+                    .onSizeChanged { mapW = with(density) { it.width.toDp().value }; mapH = with(density) { it.height.toDp().value } }
             ) {
+                // Con la música, el mapa sigue por debajo del borde de ella: se ven fundidos y no pegados
+                Box(Modifier.underMusic(musicSplit)) {
                 if (!mapOn) {
                     // Todavía va la intro
                 } else if (useMapbox) {
@@ -1186,6 +1190,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub, fresh: Boolean = false) {
                         picks = nearbyPlaces.orEmpty().map { it.latLng },
                         progressAt = progressAt,
                         speedKmh = speed,
+                        coveredLeft = if (musicSplit) with(density) { mapH.dp.toPx() * MUSIC_FADE }.toInt() else 0,
                     )
                 } else {
                 MapPanel(
@@ -1210,14 +1215,15 @@ fun HomeScreen(media: MediaHub, location: LocationHub, fresh: Boolean = false) {
                             .background(Brush.verticalGradient(listOf(Color(0xF00B1220), Color(0xB0111B2C), Color(0x40152233), Color.Transparent)))
                     )
                 }
-                Box(
+                }
+                if (!musicSplit) Box(
                     Modifier
                         .fillMaxSize()
                         .background(Brush.horizontalGradient(0f to Color(0x55080C14), 0.12f to Color.Transparent, 0.88f to Color.Transparent, 1f to Color(0x55080C14)))
                 )
 
                 // Niebla arriba para que el horizonte 3D se pierda
-                Box(
+                if (!musicSplit) Box(
                     Modifier
                         .fillMaxWidth()
                         .height(150.dp)

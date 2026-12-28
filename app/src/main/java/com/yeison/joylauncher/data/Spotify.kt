@@ -434,32 +434,98 @@ object Spotify {
         }.filter { it.uri.isNotBlank() }
     }
 
+    /** Algo que se abre para ver sus canciones. */
+    enum class Kind { PLAYLIST, ALBUM, LIKED }
+    data class Source(val kind: Kind, val name: String, val uri: String, val image: String?, val detail: String = "") { val id get() = uri.substringAfterLast(':') }
+    val LIKED = Source(Kind.LIKED, "Me gusta", "joy:liked", null)
+    fun SpPlaylist.source() = Source(Kind.PLAYLIST, name, uri, image)
+
+    /** Lo que va cargado de una lista. [next] es desde dónde seguir, o null si ya están todas. */
+    data class Songs(val list: List<SpTrack>, val next: Int?, val total: Int, val at: Long = 0L)
+
     /** Lo que ya se trajo, para no volver a pedirlo cada vez que abres la música. */
-    class Library { var playlists: List<SpPlaylist>? = null; var liked: List<SpTrack>? = null; fun clear() { playlists = null; liked = null } }
+    class Library {
+        var playlists: List<SpPlaylist>? = null
+        private val pages = object : LinkedHashMap<String, Songs>(16, 0.75f, true) { override fun removeEldestEntry(e: MutableMap.MutableEntry<String, Songs>?) = size > 12 }
+        fun songs(uri: String, now: Long = System.currentTimeMillis()): Songs? = pages[uri]?.takeIf { now - it.at < 15 * 60_000L }
+        fun keep(uri: String, s: Songs, now: Long = System.currentTimeMillis()) { pages[uri] = s.copy(at = now) }
+        fun clear() { playlists = null; pages.clear() }
+    }
     val library = Library()
 
-    /** Tus "Me gusta", las más nuevas primero. */
-    suspend fun liked(c: Context): List<SpTrack> = withContext(Dispatchers.IO) {
-        lastError = null
-        val out = ArrayList<SpTrack>()
-        var limit = 50; var offset = 0
-        while (out.size < 100) {
-            var r = api(c, "GET", "/me/tracks?limit=$limit&offset=$offset") ?: break
-            if (r.code == 400 && limit > 10) { limit = 10; r = api(c, "GET", "/me/tracks?limit=$limit&offset=$offset") ?: break }
-            if (r.code !in 200..299) { lastError = explain(r.code, r.body); break }
-            val page = parseTracks(JSONObject(r.body).optJSONArray("items"))
-            out += page; offset += limit
-            if (page.size < limit) break
-        }
-        out.distinctBy { it.uri }
+    private fun path(s: Source, old: Boolean) = when (s.kind) {
+        Kind.LIKED -> "/me/tracks"
+        Kind.ALBUM -> "/albums/${s.id}/tracks"
+        // Spotify le cambió el nombre en 2026; el viejo queda de respaldo
+        Kind.PLAYLIST -> "/playlists/${s.id}/" + if (old) "tracks" else "items"
     }
 
-    /** Buscar canciones para escogerlas en la lista. */
-    suspend fun find(c: Context, query: String): List<SpTrack> = withContext(Dispatchers.IO) {
+    /** El siguiente pedazo de canciones de una playlist, un álbum o tus Me gusta. null = no se pudo (ver [lastError]). */
+    suspend fun songs(c: Context, s: Source, have: Songs? = null): Songs? = withContext(Dispatchers.IO) {
         lastError = null
-        val r = api(c, "GET", "/search?q=${enc(query)}&type=track&limit=10") ?: return@withContext emptyList()
-        if (r.code !in 200..299) { lastError = explain(r.code, r.body); return@withContext emptyList() }
-        parseTracks(JSONObject(r.body).optJSONObject("tracks")?.optJSONArray("items"))
+        val from = if (have == null) 0 else have.next ?: return@withContext have
+        var limit = 50; var old = false
+        var r = api(c, "GET", "${path(s, old)}?limit=$limit&offset=$from") ?: return@withContext null
+        if (r.code == 400) { limit = 10; r = api(c, "GET", "${path(s, old)}?limit=$limit&offset=$from") ?: return@withContext null }
+        if (s.kind == Kind.PLAYLIST && r.code in listOf(403, 404)) { old = true; r = api(c, "GET", "${path(s, old)}?limit=$limit&offset=$from") ?: return@withContext null }
+        if (r.code !in 200..299) {
+            lastError = if (s.kind == Kind.PLAYLIST && r.code in listOf(403, 404)) "Spotify no deja ver las canciones de esta playlist, pero sí ponerla: toca play" else explain(r.code, r.body)
+            return@withContext null
+        }
+        merge(have, r.body, from, limit, s.image)
+    }
+
+    internal fun merge(have: Songs?, body: String, from: Int, limit: Int, image: String?): Songs {
+        val j = JSONObject(body); val items = j.optJSONArray("items")
+        // Las canciones de un álbum no traen carátula: es la del álbum
+        val new = parseTracks(items).map { if (it.image == null) it.copy(image = image) else it }
+        val total = j.optInt("total", from + (items?.length() ?: 0))
+        val end = from + limit
+        return Songs((have?.list.orEmpty() + new).distinctBy { it.uri }, if (end < total && (items?.length() ?: 0) > 0) end else null, total)
+    }
+
+    class Results(val songs: List<SpTrack>, val sources: List<Source>)
+
+    /** Busca canciones, álbumes y playlists. */
+    suspend fun find(c: Context, query: String): Results? = withContext(Dispatchers.IO) {
+        lastError = null
+        var r = api(c, "GET", "/search?q=${enc(query)}&type=track,album,playlist&limit=10") ?: return@withContext null
+        if (r.code == 400 || r.code == 403) r = api(c, "GET", "/search?q=${enc(query)}&type=track&limit=10") ?: return@withContext null
+        if (r.code !in 200..299) { lastError = explain(r.code, r.body); return@withContext null }
+        parseResults(r.body)
+    }
+
+    internal fun parseResults(body: String): Results {
+        val j = JSONObject(body)
+        fun list(key: String, kind: Kind): List<Source> {
+            val a = j.optJSONObject(key)?.optJSONArray("items") ?: return emptyList()
+            return (0 until a.length()).mapNotNull { a.optJSONObject(it) }.filter { it.optString("uri").isNotBlank() && it.optString("name").isNotBlank() }.map { o ->
+                val by = o.optJSONArray("artists")?.optJSONObject(0)?.optString("name").orEmpty()
+                Source(kind, o.getString("name"), o.getString("uri"), o.optJSONArray("images")?.optJSONObject(0)?.optString("url"), if (kind == Kind.ALBUM) "Álbum" + (if (by.isNotBlank()) " · $by" else "") else "Playlist")
+            }
+        }
+        val al = list("albums", Kind.ALBUM); val pl = list("playlists", Kind.PLAYLIST)
+        // Intercalados: ni todos los álbumes primero ni todas las playlists
+        val mixed = (0 until maxOf(al.size, pl.size)).flatMap { listOfNotNull(al.getOrNull(it), pl.getOrNull(it)) }.take(12)
+        return Results(parseTracks(j.optJSONObject("tracks")?.optJSONArray("items")), mixed)
+    }
+
+    /**
+     * Pone una lista. [track] es la canción que tocaste (null = desde el comienzo). Suena la lista entera en Spotify,
+     * no solo lo que se alcanzó a cargar aquí. [shuffle]: true/false la mezcla o no; null la deja como estaba.
+     */
+    suspend fun playSource(c: Context, s: Source, loaded: List<SpTrack>, track: SpTrack?, shuffle: Boolean?, wake: () -> Unit): Boolean = withContext(Dispatchers.IO) {
+        lastError = null
+        val first = track ?: if (shuffle == true) loaded.randomOrNull() else null
+        val body = if (s.kind == Kind.LIKED) {
+            // "Me gusta" no se puede poner como lista: van las canciones
+            val l = if (shuffle == true) loaded.shuffled() else loaded.drop(loaded.indexOf(track).coerceAtLeast(0))
+            if (l.isEmpty()) { lastError = "Todavía no han cargado tus Me gusta"; return@withContext false }
+            JSONObject().put("uris", org.json.JSONArray().also { a -> l.take(80).forEach { a.put(it.uri) } })
+        } else JSONObject().put("context_uri", s.uri).also { if (first != null) it.put("offset", JSONObject().put("uri", first.uri)) }
+        val ok = playBody(c, body, wake)
+        if (ok && shuffle != null) { delay(400); api(c, "PUT", "/me/player/shuffle?state=${shuffle && s.kind != Kind.LIKED}" + (cachedDevice?.let { "&device_id=${enc(it)}" } ?: "")) }
+        ok
     }
 
     /** Canciones de una respuesta: vienen sueltas, o metidas en "track" o "item". Las que ya no existen se saltan. */

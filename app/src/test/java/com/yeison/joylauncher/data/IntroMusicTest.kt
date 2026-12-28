@@ -84,4 +84,37 @@ class IntroMusicTest {
     @Test fun elErrorDeSpotifySeMuestraTalCual() {
         assertTrue("Premium" in Spotify.explain(403, "")); assertTrue("dueño raro" in Spotify.explain(403, """{"error":{"message":"dueño raro"}}"""))
     }
+
+    // ---- Las canciones de cada playlist ----
+
+    private fun page(from: Int, n: Int, total: Int, key: String) = """{"total":$total,"items":[""" + (from until from + n).joinToString(",") { """{"$key":{"name":"C$it","uri":"spotify:track:$it","artists":[{"name":"A"}]}}""" } + "]}"
+
+    @Test fun playlistLarga_seTraePorPedazos_sinPerderNiRepetir() {
+        var s = Spotify.merge(null, page(0, 50, 120, "item"), 0, 50, null); assertEquals(50, s.next)
+        s = Spotify.merge(s, page(50, 50, 120, "track"), 50, 50, null); assertEquals(100, s.next)   // el nombre viejo también sirve
+        s = Spotify.merge(s, page(100, 20, 120, "item"), 100, 50, null)
+        assertNull("Siguió pidiendo", s.next); assertEquals(120, s.list.size); assertEquals(120, s.total); assertEquals("C119", s.list.last().name)
+    }
+
+    @Test fun pedazoVacio_noSeQuedaPidiendoParaSiempre() = assertNull(Spotify.merge(null, """{"total":80,"items":[]}""", 0, 50, null).next)
+
+    @Test fun cancionesDeAlbum_usanLaCaratulaDelAlbum() =
+        assertEquals("foto", Spotify.merge(null, """{"total":1,"items":[{"name":"X","uri":"spotify:track:1","artists":[{"name":"A"}]}]}""", 0, 50, "foto").list.single().image)
+
+    @Test fun buscar_traeCancionesAlbumesYPlaylists_yAguantaHuecos() {
+        val r = Spotify.parseResults("""{"tracks":{"items":[{"name":"S","uri":"spotify:track:1"}]},"albums":{"items":[{"name":"Al","uri":"spotify:album:9","artists":[{"name":"Grupo"}]}]},"playlists":{"items":[null,{"name":"Pl","uri":"spotify:playlist:7"}]}}""")
+        assertEquals(1, r.songs.size); assertEquals(listOf("Al", "Pl"), r.sources.map { it.name }); assertEquals("Álbum · Grupo", r.sources[0].detail); assertEquals("7", r.sources[1].id)
+    }
+
+    @Test fun loGuardado_seRefrescaAlRato() {
+        val l = Spotify.Library(); l.keep("u", Spotify.Songs(emptyList(), null, 0), 1000)
+        assertTrue(l.songs("u", 60_000) != null); assertNull(l.songs("u", 1000 + 16 * 60_000L))
+        repeat(20) { l.keep("p$it", Spotify.Songs(emptyList(), null, 0), 1000) }; assertNull("Llena la memoria", l.songs("p0", 1000))
+    }
+
+    @Test fun elDifuminado_esParejo() {
+        val f = com.yeison.joylauncher.ui.softFade(androidx.compose.ui.graphics.Color.Black, 0.6f, 1f)
+        assertEquals(1f, f.first().second.alpha, 0.01f); assertEquals(0f, f.last().second.alpha, 0.01f)
+        f.toList().zipWithNext { a, b -> assertTrue(b.first > a.first && b.second.alpha <= a.second.alpha && a.second.alpha - b.second.alpha < 0.13f) }
+    }
 }
