@@ -58,6 +58,7 @@ class ScreensTest {
             val o = java.io.ByteArrayOutputStream(); b.compress(Bitmap.CompressFormat.JPEG, 82, o)
             android.util.Base64.encodeToString(o.toByteArray(), android.util.Base64.NO_WRAP).chunked(3000).forEach { println("SHOT:$name:$it") }
         }
+        a.setContent { }; shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100)); c.pause().stop().destroy()
         assertTrue("$name salió vacía (${colors.size} colores)", colors.size > 60)
     }
 
@@ -89,6 +90,7 @@ class ScreensTest {
         val map = pic("abremapa"); var changed = 0
         for (x in 0 until first.width step 7) for (y in 0 until first.height step 7) if (map.getPixel(x, y) != first.getPixel(x, y)) changed++
         assertTrue("Navegar no abrió el mapa", changed > 500)
+        a.setContent { }; shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100)); c.pause().stop().destroy()
     }
     private fun print(name: String, b: Bitmap) {
         if (System.getenv("JOY_SHOTS") == null) return
