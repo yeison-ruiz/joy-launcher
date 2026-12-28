@@ -23,6 +23,8 @@ jobs:
           path: ~/.m2/repository/org/robolectric
           key: robolectric-4.14.1-31-34
       - name: Pruebas unitarias
+        env:
+          JOY_SHOTS: 1
         run: gradle testDebugUnitTest --no-daemon
       - name: Compila la app
         run: gradle compileReleaseKotlin --no-daemon
@@ -31,6 +33,7 @@ jobs:
         run: |
           for f in app/build/test-results/testDebugUnitTest/*.xml; do
             grep -o 'OK? flecha.*' "$f" || true
+            grep -o 'SHOT:[a-z]*:[A-Za-z0-9+/=]*' "$f" || true
             grep -o '<testcase name="[^"]*"' "$f" | sed 's/<testcase name=/OK? /'
             grep -A3 '<failure' "$f" | head -20
           done

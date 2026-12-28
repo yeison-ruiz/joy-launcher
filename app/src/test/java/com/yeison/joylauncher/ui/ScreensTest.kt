@@ -1,0 +1,71 @@
+package com.yeison.joylauncher.ui
+
+import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.os.Looper
+import android.view.View
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.TurnRight
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import com.yeison.joylauncher.data.Greeting
+import com.yeison.joylauncher.data.Spotify
+import com.yeison.joylauncher.media.MediaHub
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.time.Duration
+
+/** Dibuja de verdad las pantallas nuevas, al tamaño de la del carro: que no fallen ni salgan vacías. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], application = Application::class, qualifiers = "w1024dp-h600dp-land-mdpi")
+class ScreensTest {
+    private fun shot(name: String, content: @Composable () -> Unit) {
+        val c = Robolectric.buildActivity(ComponentActivity::class.java).setup(); val a = c.get()
+        a.setContent { content() }
+        repeat(60) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(120)) }
+        val v = a.findViewById<View>(android.R.id.content)
+        v.measure(View.MeasureSpec.makeMeasureSpec(1024, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(600, View.MeasureSpec.EXACTLY)); v.layout(0, 0, 1024, 600)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(300))
+        val b = Bitmap.createBitmap(1024, 600, Bitmap.Config.ARGB_8888); v.draw(Canvas(b))
+        val colors = HashSet<Int>(); for (x in 0 until 1024 step 9) for (y in 0 until 600 step 9) colors += b.getPixel(x, y)
+        if (System.getenv("JOY_SHOTS") != null) {
+            val o = java.io.ByteArrayOutputStream(); b.compress(Bitmap.CompressFormat.JPEG, 82, o)
+            android.util.Base64.encodeToString(o.toByteArray(), android.util.Base64.NO_WRAP).chunked(3000).forEach { println("SHOT:$name:$it") }
+        }
+        assertTrue("$name salió vacía (${colors.size} colores)", colors.size > 60)
+    }
+
+    @Test fun intro() = shot("intro") {
+        WelcomeOverlay(Greeting.Moment.NIGHT, "Yeison", "10:23", "Domingo · 21°", "Casa, Mis papás, Mi suegra", "Tus playlists y tus Me gusta", { 0 }, false, "", {}, {}, {}, {})
+    }
+
+    @Composable private fun Split() = Row(Modifier.fillMaxSize()) {
+        val ctx = androidx.compose.ui.platform.LocalContext.current
+        MusicSplit(androidx.compose.runtime.remember { MediaHub(ctx) }, false, false, null, {}, {}, Modifier.weight(1.3f).fillMaxHeight())
+        Box(Modifier.weight(1f).fillMaxHeight().background(Color(0xFF2A4F86))) { SplitMap(Icons.Rounded.TurnRight, "300 m", "Gira a la derecha hacia la Calle 50", 42, 60, "18 min", "9,4 km · 10:42", "Curva cerrada a la derecha", {}) }
+    }
+    @Test fun musicaSinConectar() { Spotify.disconnect(androidx.test.core.app.ApplicationProvider.getApplicationContext()); shot("conectar") { Split() } }
+    @Test fun musicaConPlaylists() {
+        val c = androidx.test.core.app.ApplicationProvider.getApplicationContext<Application>()
+        c.getSharedPreferences("spotify", 0).edit().putString("refresh", "x").commit(); Spotify.init(c)
+        Spotify.library.playlists = listOf("Para manejar", "Salsa de la buena", "Rancheras de mi papá para el camino", "Fin de semana", "Tranquila", "Gimnasio", "Vallenato").mapIndexed { i, n -> Spotify.SpPlaylist(n, "u$i", null, 40 + i) }
+        shot("playlists") { Split() }
+        Spotify.disconnect(c)
+    }
+}

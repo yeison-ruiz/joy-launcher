@@ -154,7 +154,7 @@ object CommandParser {
             Regex("^(anterior|la anterior|devuelve|atras|repite)").containsMatchIn(t) -> Command.Previous
             Regex("^(pausa|pausar|para la musica|deten la musica|silencio|para)$").containsMatchIn(t) -> Command.Pause
             Regex("^(play|reproduce|reproducir|continua|sigue|dale play|reanuda)$").containsMatchIn(t) -> Command.Play
-            Regex("^(?:(?:abre|abreme|muestrame|ve a|vamos a|quiero|quiero ver|pon|ponme|pone)(?: (?:a|algo de))? )?(?:(?:escuchar|oir|poner) )?(?:la |mi )?(?:musica|playlists?|listas)$").matches(t) -> Command.OpenMusic
+            Regex("^(?:(?:abre|abreme|muestrame|ve a|vamos a|quiero|quiero ver|pon|ponme|pone)(?: (?:a|algo de))? )?(?:(?:escuchar|oir|poner) )?(?:la |mi |mis )?(?:musica|playlists?|listas)$").matches(t) -> Command.OpenMusic
             Regex("^(inicio|mapa|ve al mapa|centra|mi ubicacion|donde estoy)").containsMatchIn(t) -> Command.Home
             Regex("(cambia|cambiar|otra|siguiente) (la )?voz").containsMatchIn(t) -> Command.NextVoice
             openRx.matches(t) -> Command.OpenApp(openRx.find(t)!!.groupValues[1])
