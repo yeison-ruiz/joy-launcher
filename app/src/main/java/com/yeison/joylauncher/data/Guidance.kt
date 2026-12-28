@@ -34,13 +34,17 @@ class RouteGeometry(val points: List<LatLng>, steps: List<Step>) {
     init {
         for (i in 1 until points.size) cum[i] = cum[i - 1] + dist(points[i - 1], points[i])
         total = if (points.isEmpty()) 0.0 else cum[points.size - 1]
-        stepIdx = IntArray(steps.size) { s -> nearestVertex(steps[s].start) }
+        // Las maniobras vienen en orden: cada una se busca de la anterior en adelante
+        var from = 0
+        stepIdx = IntArray(steps.size) { s -> nearestVertex(steps[s].start, from).also { from = it } }
     }
 
-    private fun nearestVertex(p: LatLng): Int {
-        var best = 0
+    private fun nearestVertex(p: LatLng, from: Int): Int {
+        var best = from
         var bestD = Double.MAX_VALUE
-        for (i in points.indices) {
+        for (i in from until points.size) {
+            // La ruta trae miles de puntos: apenas se encuentra y se pasa de largo, no se sigue buscando
+            if (bestD < 15.0 && cum[i] - cum[best] > 150) break
             val d = dist(points[i], p)
             if (d < bestD) { bestD = d; best = i }
         }

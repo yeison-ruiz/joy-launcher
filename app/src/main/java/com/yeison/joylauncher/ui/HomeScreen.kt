@@ -306,7 +306,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                 // Otra ruta solo si te sales, o si tú dices "cámbiala".
                 // Mientras respondía el internet volviste a tu ruta: se queda la que traías
                 val back = leaving && firstCalc && cur != null && onRouteAt != null
-                val r = if (back) cur else com.yeison.joylauncher.data.RoutePlan.choose(list, if (firstCalc && !leaving) null else cur, mustReplace = firstCalc)
+                val r = if (back) cur else withContext(kotlinx.coroutines.Dispatchers.Default) { com.yeison.joylauncher.data.RoutePlan.choose(list, if (firstCalc && !leaving) null else cur, mustReplace = firstCalc) }
                 if (r != null) {
                     if (r !== cur) route = r
                     routeError = null; ok = true; firstCalc = false
@@ -319,7 +319,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                     }
                     lastEta = eta
                     // ¿Hay otra ruta al menos 4 minutos más rápida?
-                    val alt = list.filter { !com.yeison.joylauncher.data.RoutePlan.samePath(it, r) }.minByOrNull { it.seconds }
+                    val alt = withContext(kotlinx.coroutines.Dispatchers.Default) { list.filter { !com.yeison.joylauncher.data.RoutePlan.samePath(it, r) }.minByOrNull { it.seconds } }
                     val saved = alt?.let { (r.seconds - it.seconds) / 60 } ?: 0
                     if (alt != null && saved >= 4 && r.meters > 1500) {
                         if (fasterAlt == null) trafficSay = "Encontré una ruta $saved minutos más rápida. Di: Oye Joy, cámbiala."
@@ -367,7 +367,8 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
         val r = route ?: return@LaunchedEffect
         val hd = if (l.hasSpeed() && l.speed > 2f && l.hasBearing()) l.bearing else null
         val tr = tracker?.update(LatLng(l.latitude, l.longitude), hd, if (l.hasAccuracy()) l.accuracy else null,
-            l.elapsedRealtimeNanos / 1_000_000L, if (l.hasSpeed()) l.speed else null) ?: return@LaunchedEffect
+            l.elapsedRealtimeNanos / 1_000_000L, if (l.hasSpeed()) l.speed else null,
+            blind = l.provider == com.yeison.joylauncher.data.LocationHub.BLIND) ?: return@LaunchedEffect
         val pr = tr.progress
         onRouteAt = if (!pr.doubtful && pr.offRouteMeters < 35) pr else null
         progressAt = l.elapsedRealtimeNanos

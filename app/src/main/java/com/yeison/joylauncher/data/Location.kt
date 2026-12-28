@@ -80,7 +80,7 @@ class LocationHub(context: Context, private val google: LocationSource = PlayLoc
         val dir = if (v > 1.5) ((Math.toDegrees(Math.atan2(velE, velN)) + 360) % 360).toFloat() else base.bearing
         estimating = true; estAt = now
         _speedKmh.value = (v * 3.6).toInt()
-        _location.value = Location("calculada").apply {
+        _location.value = Location(if (hint == null) BLIND else GUESSED).apply {
             latitude = base.latitude + n / 110_540.0; longitude = base.longitude + e / kx
             // Siempre "imprecisa": así nadie decide con ella que te saliste de la ruta
             accuracy = maxOf(36f, hint?.accuracy ?: (40f + (now - lastGpsAt) / 1000f))
@@ -452,6 +452,10 @@ class LocationHub(context: Context, private val google: LocationSource = PlayLoc
         if (running && !fine) _status.value = "⚠ La ubicación está en APROXIMADA: cámbiala a PRECISA"
     }
 
+    companion object {
+        const val GUESSED = "calculada"            // con ayuda de una lectura imprecisa
+        const val BLIND = "calculada a ciegas"     // el GPS está callado: solo con la velocidad que traías
+    }
     private var googleSteady = 0
     private fun stopDirect() {
         directOn = false; googleSteady = 0; chipTrusted = false; chipSpeed = -1f

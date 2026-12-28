@@ -161,6 +161,8 @@ object Nav {
             .put("routingPreference", "TRAFFIC_AWARE")
             .put("languageCode", "es")
             .put("units", "METRIC")
+            // Con todos sus puntos. Por defecto llega resumida: picos en las curvas y cuadras cortadas
+            .put("polylineQuality", "HIGH_QUALITY")
             .put("extraComputations", JSONArray().put("TRAFFIC_ON_POLYLINE"))
             .put("computeAlternativeRoutes", alternatives)
         val res = request(
@@ -198,13 +200,15 @@ object Nav {
             val sp = spans.getJSONObject(i)
             traffic.add(TrafficSpan(sp.optInt("startPolylinePointIndex", 0), sp.optInt("endPolylinePointIndex", 0), sp.optString("speed", "NORMAL")))
         }
+        val shape = RouteShape.polish(decode(r.getJSONObject("polyline").getString("encodedPolyline")))
+        fun moved(i: Int) = if (shape.index.isEmpty()) 0 else shape.index[i.coerceIn(0, shape.index.size - 1)]
         return RouteInfo(
-            points = decode(r.getJSONObject("polyline").getString("encodedPolyline")),
+            points = shape.points,
             seconds = r.optString("duration", "0s").removeSuffix("s").toDoubleOrNull()?.toInt() ?: 0,
             meters = r.optInt("distanceMeters"),
             // El primer paso es "sal hacia..." y ya estás ahí: lo dejamos igual para el primer aviso
             steps = steps,
-            traffic = traffic,
+            traffic = traffic.map { it.copy(startIdx = moved(it.startIdx), endIdx = moved(it.endIdx)) },
         )
     }
 

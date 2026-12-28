@@ -59,6 +59,8 @@ object RoutePlan {
  * Sigue el avance por la ruta y decide cuándo de verdad te saliste.
  *  - GPS bueno sobre la ruta: manda el GPS.
  *  - GPS dudoso o que brinca: la flecha sigue por la ruta a la velocidad que traías, y eso NO cuenta como salirse.
+ *  - GPS impreciso pero que insiste en que vas MUY lejos de la ruta (más que su propio error): también cuenta, más despacio.
+ *    (Antes no contaba nunca, y la flecha seguía sola por la ruta mientras tú ibas por otra calle.)
  *  - Te saliste solo si varias lecturas buenas y seguidas lo dicen Y el carro avanzó de verdad por otro lado.
  */
 class RouteTracker(private val geo: RouteGeometry) {
@@ -71,12 +73,14 @@ class RouteTracker(private val geo: RouteGeometry) {
     private var elsewhere = 0
     private var leaps = 0
     private var off = 0
+    private var vague = 0             // lecturas imprecisas que te ponen lejísimos de la ruta
+    private var skips = 0
     private var offFrom: LatLng? = null
     private var offAt = 0L
 
     data class Result(val progress: Progress, val leftRoute: Boolean)
 
-    fun update(p: LatLng, heading: Float?, accuracy: Float?, now: Long = lastAt + 1000, speed: Float? = null): Result? {
+    fun update(p: LatLng, heading: Float?, accuracy: Float?, now: Long = lastAt + 1000, speed: Float? = null, blind: Boolean = false): Result? {
         val good = accuracy == null || accuracy <= 30f
         val dt = ((now - lastAt) / 1000.0).coerceIn(0.0, 30.0)
         lastAt = now
@@ -104,16 +108,18 @@ class RouteTracker(private val geo: RouteGeometry) {
         // Lejos de la ruta: mientras no sea seguro que te saliste, la flecha sigue por la ruta
         along = if (joined) expected else m.along
         val here = geo.at(along, m.offRouteMeters)
-        if (!good) return Result(here.copy(doubtful = true), false)
-        if (grace > 0) { grace--; return Result(here.copy(doubtful = true), false) }
+        // Impreciso: solo dice algo si te pone más lejos que lo que él mismo puede fallar. A ciegas no dice nada.
+        val clear = good || (!blind && accuracy != null && m.offRouteMeters > 40 + 1.3 * accuracy)
+        if (!clear) return Result(here.copy(doubtful = true), false)
+        if (good && grace > 0 && off + vague == 0) { grace--; return Result(here.copy(doubtful = true), false) }
         val from = offFrom ?: p.also { offFrom = p; offAt = now }
-        off++
+        if (good) off++ else vague++
         val moved = RouteGeometry.dist(from, p)
         // ¿Vas para otro lado que la ruta? Se nota pronto. Si vas paralelo puede ser el GPS corrido: se espera más.
         val dir = heading ?: if (moved > 25) RouteGeometry.bearing(from, p) else here.bearing
         val turned = angle(dir, here.bearing) > 35f
-        val left = moved >= 25 && now - offAt >= 2900 && off >= (if (turned) 4 else 9)
-        return Result(here, left)
+        val left = moved >= 25 && now - offAt >= 2900 && off + vague / 2 >= (if (turned) 4 else 9) && (vague == 0 || moved >= 60)
+        return Result(here.copy(doubtful = off == 0 && vague < 6), left)
     }
 
     /** Busca cerca de donde deberías ir; si ahí no estás, en toda la ruta (tras un hueco puedes ir más adelante). */
@@ -125,13 +131,14 @@ class RouteTracker(private val geo: RouteGeometry) {
         val all = geo.progress(p, 0, heading)
         if (all != null && all.offRouteMeters < 30) {
             // Más adelante: puede ser. Más atrás: solo si insiste (una ruta que se cruza consigo misma engaña)
-            if (all.along >= along || ++elsewhere >= 3) { elsewhere = 0; return all }
-        } else elsewhere = 0
+            // Más adelante sin que hubiera hueco: que lo diga dos veces
+            if ((all.along >= along && (dt > 2.5 || ++skips >= 2)) || ++elsewhere >= 3) { elsewhere = 0; skips = 0; return all }
+        } else { elsewhere = 0; skips = 0 }
         return n ?: all ?: geo.at(along, 0.0)
     }
 
     private fun angle(a: Float, b: Float) = Math.abs(((a - b + 540f) % 360f) - 180f)
-    private fun clearOff() { off = 0; offFrom = null }
+    private fun clearOff() { off = 0; vague = 0; offFrom = null }
     fun rerouted() { clearOff() }
 
     private companion object { const val LEFT = 55.0 }

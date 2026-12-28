@@ -145,15 +145,16 @@ private fun applyTheme(m: com.mapbox.maps.MapboxMap, day: Boolean) {
 }
 
 /** Calles que el mapa ya dibujó alrededor de un punto (sin internet). */
-private suspend fun mapRoadsAround(mv: MapView, lat: Double, lng: Double): List<List<DoubleArray>> =
+private suspend fun mapRoadsAround(mv: MapView, lat: Double, lng: Double, ahead: Boolean = false): List<List<DoubleArray>> =
     kotlinx.coroutines.suspendCancellableCoroutine { cont ->
         runCatching {
             val m = mv.mapboxMap
             val px = m.pixelForCoordinate(Point.fromLngLat(lng, lat))
             val r = 220.0
+            val up = if (ahead) 380.0 else r     // con ruta interesa lo que viene
             m.queryRenderedFeatures(
                 com.mapbox.maps.RenderedQueryGeometry(com.mapbox.maps.ScreenBox(
-                    com.mapbox.maps.ScreenCoordinate(px.x - r, px.y - r), com.mapbox.maps.ScreenCoordinate(px.x + r, px.y + r))),
+                    com.mapbox.maps.ScreenCoordinate(px.x - r, px.y - up), com.mapbox.maps.ScreenCoordinate(px.x + r, px.y + r))),
                 com.mapbox.maps.RenderedQueryOptions(listOf("joy-roads-q"), null)
             ) { res ->
                 val lines = ArrayList<List<DoubleArray>>()
@@ -176,8 +177,8 @@ private fun routeColors(key: String): Pair<String, String> = when (key) {
     "lavender" -> "#f3f0ff" to "#a397e6"   // lavanda suave
     else -> "#e4f1ff" to "#79acf2"         // azul hielo
 }
-private const val W_MIDBLUR = """["interpolate",["linear"],["zoom"],12,2,17,5,19,9]"""
-private const val W_CORE = """["interpolate",["exponential",1.5],["zoom"],12,2.5,15,5,17,10,19,20]"""
+private const val W_MIDBLUR = """["interpolate",["linear"],["zoom"],12,1.5,17,4,19,7]"""
+private const val W_CORE = """["interpolate",["exponential",1.5],["zoom"],12,4.5,15,9.5,17,18,19,38]"""
 
 // Calles por donde puede ir un carro (sin peatonales, caminos ni rieles)
 private const val ROAD_FILTER = """["match",["get","class"],["motorway","motorway_link","trunk","trunk_link","primary","primary_link","secondary","secondary_link","tertiary","tertiary_link","street","street_limited","service"],true,false]"""
@@ -198,9 +199,9 @@ private const val TRAFFIC_COLOR = """["match",["get","congestion"],
 private const val TRAFFIC_OPACITY = """["match",["get","congestion"],"low",0.0,"moderate",0.9,"heavy",0.95,"severe",1.0,0.0]"""
 private const val TRAFFIC_WIDTH = """["interpolate",["exponential",1.5],["zoom"],12,2.0,16,4.5,19,9.0]"""
 // Anchos de la ruta según el zoom (de lejos fina, de cerca bien gruesa como en los carros nuevos)
-private const val W_GLOW = """["interpolate",["exponential",1.5],["zoom"],12,12,15,26,17,46,19,90]"""
+private const val W_GLOW = """["interpolate",["exponential",1.5],["zoom"],12,13,15,30,17,54,19,106]"""
 private const val W_BLUR = """["interpolate",["linear"],["zoom"],12,6,17,16,19,28]"""
-private const val W_CASING = """["interpolate",["exponential",1.5],["zoom"],12,7,15,14,17,26,19,52]"""
+private const val W_CASING = """["interpolate",["exponential",1.5],["zoom"],12,8,15,17,17,30,19,62]"""
 private const val W_LINE = """["interpolate",["exponential",1.5],["zoom"],12,4.5,15,9.5,17,19,19,40]"""
 // Rojo: accidente / vía cerrada · Naranja: obras · Amarillo: otros
 private const val INCIDENT_COLOR = """["match",["get","class"],
@@ -548,28 +549,32 @@ fun MapboxPanel(
         }
     }
 
+    // La ruta centrada en las calles que dibuja el mapa. Se afina a medida que avanzas y el mapa carga lo que viene
+    val align = remember(route) { route?.takeIf { it.points.size >= 2 }?.let { com.yeison.joylauncher.data.RouteAlign(com.yeison.joylauncher.data.RouteGeometry(it.points, emptyList())) } }
+    var alignTick by remember { mutableStateOf(0) }
     // Ruta, tramos con trancón y destino
-    LaunchedEffect(styleReady, route, (progress?.segIndex ?: 0) / 30) {
+    LaunchedEffect(styleReady, align, ((progress?.along ?: 0.0) / 100).toInt(), alignTick) {
         if (!styleReady) return@LaunchedEffect
         val style = mapView?.mapboxMap?.getStyle() ?: return@LaunchedEffect
         val r = route
         val routeSrc = style.getSourceAs<GeoJsonSource>("joy-route")
         val spansSrc = style.getSourceAs<GeoJsonSource>("joy-spans")
-        if (r == null || r.points.size < 2) {
+        if (r == null || align == null) {
             routeSrc?.featureCollection(FeatureCollection.fromFeatures(emptyList()))
             spansSrc?.featureCollection(FeatureCollection.fromFeatures(emptyList()))
             return@LaunchedEffect
         }
-        val from = (((progress?.segIndex ?: 0) / 30) * 30).coerceIn(0, r.points.size - 2)
-        val pts = r.points.subList(from, r.points.size).map { Point.fromLngLat(it.longitude, it.latitude) }
-        routeSrc?.featureCollection(FeatureCollection.fromFeature(Feature.fromGeometry(LineString.fromLngLats(pts))))
-        val spans = r.traffic.filter { it.speed != "NORMAL" && it.endIdx > from }.mapNotNull { sp ->
-            val a = maxOf(sp.startIdx, from).coerceAtMost(r.points.size - 1)
-            val b = sp.endIdx.coerceAtMost(r.points.size - 1)
-            if (b <= a) null else Feature.fromGeometry(
-                LineString.fromLngLats(r.points.subList(a, b + 1).map { Point.fromLngLat(it.longitude, it.latitude) })
-            ).also { it.addStringProperty("c", if (sp.speed == "TRAFFIC_JAM") "jam" else "slow") }
+        val from = ((progress?.along ?: 0.0) - 12).coerceAtLeast(0.0)
+        fun List<com.google.android.gms.maps.model.LatLng>.shape() = LineString.fromLngLats(map { Point.fromLngLat(it.longitude, it.latitude) })
+        // La ruta trae miles de puntos: se arma aparte para no trabar la flecha
+        val (line, spans) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            Feature.fromGeometry(align.line(from).shape()) to r.traffic.filter { it.speed != "NORMAL" }.mapNotNull { sp ->
+                val a = maxOf(align.metersAt(sp.startIdx), from); val b = align.metersAt(sp.endIdx)
+                if (b - a < 5) null else Feature.fromGeometry(align.line(a, b).shape())
+                    .also { it.addStringProperty("c", if (sp.speed == "TRAFFIC_JAM") "jam" else "slow") }
+            }
         }
+        routeSrc?.featureCollection(FeatureCollection.fromFeature(line))
         spansSrc?.featureCollection(FeatureCollection.fromFeatures(spans))
     }
     LaunchedEffect(styleReady, destination) {
@@ -610,6 +615,7 @@ fun MapboxPanel(
     val roadsReady = remember { mutableStateOf(RoadMatcher.roadCount > 0) }
     val curLoc = androidx.compose.runtime.rememberUpdatedState(location)
     val curProgress = androidx.compose.runtime.rememberUpdatedState(progress)
+    val curAlign = androidx.compose.runtime.rememberUpdatedState(align)
     LaunchedEffect(mapView, styleReady) {
         val mv = mapView ?: return@LaunchedEffect
         if (!styleReady) return@LaunchedEffect
@@ -618,14 +624,16 @@ fun MapboxPanel(
             val l = curLoc.value
             val pr = curProgress.value
             val now = android.os.SystemClock.elapsedRealtime()
-            val needed = pr == null || pr.offRouteMeters > 25   // pegado a la ruta no hacen falta
-            if (l != null && needed && policy.shouldQuery(now, l.latitude, l.longitude, RoadMatcher.roadCount)) {
+            val onRoute = pr != null && pr.offRouteMeters <= 25
+            if (l != null && policy.shouldQuery(now, l.latitude, l.longitude, RoadMatcher.roadCount, onRoute)) {
                 policy.queried(now, l.latitude, l.longitude)
-                val lines = withTimeoutOrNull(6000) { mapRoadsAround(mv, l.latitude, l.longitude) }
+                val lines = withTimeoutOrNull(6000) { mapRoadsAround(mv, l.latitude, l.longitude, ahead = onRoute) }
                 if (!lines.isNullOrEmpty()) {
                     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { RoadMatcher.addLines(lines, l.latitude, l.longitude) }
                     roadsReady.value = true
                 }
+                val al = curAlign.value; val net = RoadMatcher.roads
+                if (al != null && net != null && kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { al.update(curProgress.value?.along ?: 0.0, net) }) alignTick++
             }
             kotlinx.coroutines.delay(500)
         }
@@ -651,8 +659,8 @@ fun MapboxPanel(
             val pts = route?.points
             if (pts != null && progress.segIndex < pts.size - 1) {
                 val (p, b) = com.yeison.joylauncher.data.ArrowMotion.walk(pts, progress.segIndex, progress.snapped, plan.meters)
-                spot = p; heading = b
-            } else { spot = progress.snapped; heading = progress.bearing.toDouble() }
+                spot = align?.place(p, progress.along + plan.meters) ?: p; heading = b
+            } else { spot = align?.place(progress.snapped, progress.along) ?: progress.snapped; heading = progress.bearing.toDouble() }
         } else {
             // Cálculo rápido con las calles que ya están en memoria (siempre termina: la flecha siempre se mueve)
             val m = RoadMatcher.match(l.latitude, l.longitude, if (l.hasAccuracy()) l.accuracy else 20f,
@@ -753,7 +761,7 @@ private fun CarLightsEffect(mapView: MapView?, styleReady: Boolean, on: Boolean,
                     checkedAt = now
                     night = com.yeison.joylauncher.data.Sun.lampsOn(System.currentTimeMillis(), l.latitude, l.longitude)
                 }
-                if (now - sampledAt >= 250) { sampledAt = now; braking = brake.update(now, kmh.value, l?.provider != "calculada") }
+                if (now - sampledAt >= 250) { sampledAt = now; braking = brake.update(now, kmh.value, l?.provider != com.yeison.joylauncher.data.LocationHub.GUESSED && l?.provider != com.yeison.joylauncher.data.LocationHub.BLIND) }
                 var changing = false
                 doubleArrayOf(if (night) 1.0 else 0.0, if (braking) 1.0 else 0.0).forEachIndexed { i, goal ->
                     val was = level[i]
