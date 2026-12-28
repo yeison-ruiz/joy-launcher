@@ -22,12 +22,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.graphics.asImageBitmap
@@ -70,10 +67,14 @@ fun Modifier.underMusic(on: Boolean) = this.layout { m, c ->
     layout(c.maxWidth, c.maxHeight) { p.place(-extra, 0) }
 }
 
-/** Lo que pasa por el borde derecho se desvanece. */
-private fun Modifier.fadeRight(from: Float = 0.8f, to: Float = 0.97f) = graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen).drawWithContent {
-    drawContent(); drawRect(Brush.horizontalGradient(*softFade(Color.White, from, to)), blendMode = BlendMode.DstIn)
+/** La tarjeta [i] se va desvaneciendo al pasar por el borde, encima del mapa. */
+private fun Modifier.fadeOut(state: androidx.compose.foundation.lazy.LazyListState, i: Int) = graphicsLayer {
+    val info = state.layoutInfo; val it = info.visibleItemsInfo.firstOrNull { v -> v.index == i } ?: return@graphicsLayer
+    alpha = cardAlpha((it.offset - info.viewportStartOffset + it.size / 2f) / info.viewportSize.width.coerceAtLeast(1))
 }
+
+/** Opacidad según por dónde va el centro de la tarjeta (0 = izquierda, 1 = borde derecho). */
+fun cardAlpha(at: Float): Float { val t = ((at - 0.78f) / 0.27f).coerceIn(0f, 1f); return 1f - t * t * (3 - 2 * t) }
 
 /**
  * La música, al lado del mapa: tus playlists con todas sus canciones, tus Me gusta y buscar. Lo que suena, siempre a la mano.
@@ -89,6 +90,7 @@ fun MusicSplit(media: MediaHub, driving: Boolean, startTab: Int = 0, listening: 
     var open by remember { mutableStateOf(if (startTab == 1) Spotify.LIKED else null) }   // la lista abierta
     var searching by remember { mutableStateOf(startTab == 2) }
     var lists by remember { mutableStateOf(Spotify.library.playlists) }
+    val row = rememberLazyListState()
     var note by remember { mutableStateOf<String?>(null) }
     var picked by remember { mutableStateOf<String?>(null) }   // lo último que tocaste (para marcarlo)
     var retry by remember { mutableIntStateOf(0) }
@@ -145,10 +147,10 @@ fun MusicSplit(media: MediaHub, driving: Boolean, startTab: Int = 0, listening: 
                         else lists.let { l ->
                             if (l == null) Hint("Trayendo tus playlists…")
                             else if (l.isEmpty()) Retry(why ?: "No encontré playlists en tu cuenta", relog) { lists = null; retry++ }
-                            else LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(start = 40.dp, end = 110.dp), modifier = Modifier.fillMaxHeight().fadeRight()) {
+                            else LazyRow(state = row, horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(start = 40.dp, end = 150.dp), modifier = Modifier.fillMaxHeight()) {
                                 itemsIndexed(l, key = { _, p -> p.uri }) { i, p ->
                                     val s = Spotify.Source(Spotify.Kind.PLAYLIST, p.name, p.uri, p.image)
-                                    Card(s, i, 150, picked == p.uri, onPlay = { start(s, emptyList(), null, null) }) { open = s }
+                                    Box(Modifier.fadeOut(row, i)) { Card(s, i, 150, picked == p.uri, onPlay = { start(s, emptyList(), null, null) }) { open = s } }
                                 }
                             }
                         }
@@ -235,6 +237,7 @@ private fun SearchPage(deck: Deck, picked: String?, driving: Boolean, listening:
     var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     var found by remember { mutableStateOf<Spotify.Results?>(null) }
     var state by remember { mutableStateOf<String?>(null) }
+    val row = rememberLazyListState()
     LaunchedEffect(query) {
         val q = query.trim(); if (q.length < 2) { state = null; return@LaunchedEffect }
         delay(600); if (found == null) state = "Buscando…"
@@ -259,8 +262,8 @@ private fun SearchPage(deck: Deck, picked: String?, driving: Boolean, listening:
             if (state != null) Hint(state!!)
             else if (r == null) Hint("Escribe o dime qué quieres oír")
             else Column(Modifier.fillMaxSize()) {
-                if (r.sources.isNotEmpty()) LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(start = 22.dp, end = 110.dp), modifier = Modifier.height(132.dp).fadeRight()) {
-                    itemsIndexed(r.sources) { i, s -> Card(s, i, 132, false, null) { kb?.hide(); onOpen(s) } }
+                if (r.sources.isNotEmpty()) LazyRow(state = row, horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(start = 22.dp, end = 150.dp), modifier = Modifier.height(132.dp)) {
+                    itemsIndexed(r.sources) { i, s -> Box(Modifier.fadeOut(row, i)) { Card(s, i, 132, false, null) { kb?.hide(); onOpen(s) } } }
                 }
                 SongList(r.songs, deck, picked, rememberLazyListState(), false) { kb?.hide(); onPlay(r.songs, it) }
             }

@@ -9,6 +9,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.yeison.joylauncher.ui.cardAlpha
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -111,6 +112,8 @@ class IntroMusicTest {
         assertTrue(l.songs("u", 60_000) != null); assertNull(l.songs("u", 1000 + 16 * 60_000L))
         repeat(20) { l.keep("p$it", Spotify.Songs(emptyList(), null, 0), 1000) }; assertNull("Llena la memoria", l.songs("p0", 1000))
     }
+
+    @Test fun lasTarjetasSeDesvanecenAlSalir() { assertEquals(1f, cardAlpha(0.7f), 0f); assertTrue(cardAlpha(0.98f) < 0.35f); assertEquals(0f, cardAlpha(1.1f), 0f) }
 
     @Test fun elDifuminado_esParejo() {
         val f = com.yeison.joylauncher.ui.softFade(androidx.compose.ui.graphics.Color.Black, 0.6f, 1f)
