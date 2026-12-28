@@ -119,7 +119,7 @@ fun WelcomeOverlay(
         ready.value = true
         delay(1300)      // cuando prenden las farolas
         text.animateTo(1f, tween(900, easing = FastOutSlowInEasing))
-        delay(2300)
+        delay(3000)
         settled()        // ya no se mueve nada: hora de cargar el mapa por detrás
     }
     LaunchedEffect(ready.value) {
@@ -221,7 +221,7 @@ private class StageVideo(context: android.content.Context, private val res: Int,
     /** [file] es tu video; null es el de Joy. Si el tuyo falla, sale el de Joy y no una pantalla negra. */
     private fun play(st: SurfaceTexture, file: java.io.File?): Boolean {
         runCatching { player?.release() }; player = null
-        own = file != null; ratio = 1024f / 600f
+        own = file != null; ratio = 16f / 9f
         return runCatching {
             player = MediaPlayer().apply {
                 if (file != null) setDataSource(file.path) else setDataSource(context, Uri.parse("android.resource://${context.packageName}/$res"))
@@ -235,7 +235,7 @@ private class StageVideo(context: android.content.Context, private val res: Int,
         }.isSuccess
     }
     private var own = false
-    private var ratio = 1024f / 600f
+    private var ratio = 16f / 9f
     override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) = fill(w, h)
     override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean { runCatching { player?.release() }; player = null; return true }
     private var seen = false
@@ -246,7 +246,7 @@ private class StageVideo(context: android.content.Context, private val res: Int,
         if (w <= 0 || h <= 0) return
         val video = ratio; val view = w.toFloat() / h
         val m = Matrix()
-        if (view > video) m.setScale(1f, view / video, w / 2f, h * (if (own) 0.5f else 0.6f)) else m.setScale(video / view, 1f, w / 2f, h / 2f)
+        if (view > video) m.setScale(1f, view / video, w / 2f, h * (if (own) 0.5f else 0.35f)) else m.setScale(video / view, 1f, w / 2f, h / 2f)
         setTransform(m)
     }
 }

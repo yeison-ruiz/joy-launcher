@@ -3424,7 +3424,7 @@ private fun ExtrasSettings(here: LatLng?, streetName: String?, routePoints: List
             if (!savingIntro) runCatching { pickDoc.launch(arrayOf("video/*", "image/*")) }.recoverCatching { pickAny.launch("*/*") }
                 .onFailure { introMsg = "Esta pantalla no trae explorador de archivos. Instala uno y vuelve a intentar" }
         }
-        if (mine && !savingIntro) SettingsButton("Volver al sedán blanco", Icons.Rounded.Delete, primary = false) { com.yeison.joylauncher.data.MyIntro.clear(ctx); mine = false; introMsg = "Listo, volvió la intro de Joy" }
+        if (mine && !savingIntro) SettingsButton("Volver a la intro de Joy", Icons.Rounded.Delete, primary = false) { com.yeison.joylauncher.data.MyIntro.clear(ctx); mine = false; introMsg = "Listo, volvió la intro de Joy" }
         Text(introMsg ?: "Es el fondo de la intro. Mejor acostado, de unos 5 segundos y en 1080p. Queda solo en esta pantalla y sale sin sonido.", color = if (introMsg != null) Color(0xFFFFB547) else JoyColors.TextDim, fontSize = 12.sp)
         SettingsButton("Ver el saludo", Icons.Rounded.RecordVoiceOver, primary = false) { onHello() }
         Text(remember { com.yeison.joylauncher.data.PowerWatch.note(ctx) }, color = JoyColors.TextDim, fontSize = 12.sp)
