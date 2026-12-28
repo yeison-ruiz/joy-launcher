@@ -129,7 +129,7 @@ class ScreensTest {
     @Test fun musicaSinConectar() { Spotify.disconnect(androidx.test.core.app.ApplicationProvider.getApplicationContext()); shot("conectar") { Split() } }
     @Test fun musicaConPlaylists() {
         val c = androidx.test.core.app.ApplicationProvider.getApplicationContext<Application>()
-        c.getSharedPreferences("spotify", 0).edit().putString("refresh", "x").commit(); Spotify.init(c)
+        c.getSharedPreferences("spotify", 0).edit().putString("refresh", "x").putString("access", "x").putLong("expires", Long.MAX_VALUE).commit(); Spotify.init(c)
         Spotify.library.playlists = listOf("Para manejar", "Salsa de la buena", "Rancheras de mi papá para el camino", "Fin de semana", "Tranquila", "Gimnasio", "Vallenato").mapIndexed { i, n -> Spotify.SpPlaylist(n, "u$i", null, 40 + i) }
         shot("playlists") { Split() }
         shot("sonando", 1200) { Split(0, com.yeison.joylauncher.media.NowPlaying("Noche en la montaña", "Los del Camino", isPlaying = true, durationMs = 220_000)) }

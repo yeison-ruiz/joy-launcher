@@ -55,11 +55,11 @@ private val Mix = listOf(Color(0xFF1F6FE0) to Color(0xFF25C4B8), Color(0xFFE8483
     Color(0xFF0F8F6A) to Color(0xFFB6DC4C), Color(0xFF7A3D1F) to Color(0xFFE2A04A), Color(0xFF1C2B66) to Color(0xFF7F8DF0))
 
 /** Franja donde la música y el mapa se funden, como parte del alto de la pantalla. */
-const val MUSIC_FADE = 0.25f
+const val MUSIC_FADE = 0.38f
 
 /** Bajada suave (sin escalones ni una raya donde empieza o termina). */
 fun softFade(color: Color, from: Float, to: Float): Array<Pair<Float, Color>> = Array(17) { i ->
-    val t = i / 16f; val s = t * t * t * (t * (t * 6 - 15) + 10)
+    val t = i / 16f; val s = t * t * (3 - 2 * t)
     (from + (to - from) * t) to color.copy(alpha = color.alpha * (1 - s))
 }
 
