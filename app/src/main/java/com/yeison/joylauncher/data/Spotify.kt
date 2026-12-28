@@ -156,16 +156,19 @@ object Spotify {
         if (!ok) { lastError = "Spotify ${conn.responseCode}: $body".take(160); null } else JSONObject(body)
     }.getOrElse { lastError = it.message; null }
 
-    internal var base = "https://api.spotify.com/v1"
+    /** Para las pruebas: un Spotify de mentiras y un oído de mentiras. */
+    internal var fake: ((String, String) -> Resp)? = null
+    internal var ear: (Context) -> Boolean = { (it.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager).isMusicActive }
     internal var pace = 1.0          // las pruebas lo aceleran
     private suspend fun rest(ms: Long) = delay((ms * pace).toLong())
 
     internal class Resp(val code: Int, val body: String)
 
     internal fun api(c: Context, method: String, path: String, json: String? = null): Resp? {
+        fake?.let { return it(method, path) }
         val t = token(c) ?: return null
         return runCatching {
-            val conn = URL("$base$path").openConnection() as HttpURLConnection
+            val conn = URL("https://api.spotify.com/v1$path").openConnection() as HttpURLConnection
             conn.requestMethod = method
             conn.setRequestProperty("Authorization", "Bearer $t")
             if (json != null) {
@@ -350,8 +353,7 @@ object Spotify {
 
     /** Pone [body] en un equipo y se queda oyendo si de verdad suena en esta pantalla. */
     private suspend fun attempt(c: Context, d: Device, body: JSONObject, sure: Boolean): Out {
-        val am = c.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
-        val before = am.isMusicActive
+        val before = ear(c)
         step("a ${d.name.ifBlank { "sin nombre" }} (${d.type})")
         var r = api(c, "PUT", "/me/player/play?device_id=${enc(d.id)}", body.toString())
         var tries = 0
@@ -365,7 +367,7 @@ object Spotify {
         if (r == null) { step("sin conexión"); lastError = lastError ?: "Sin conexión con Spotify"; return Out.NO }
         if (r.code !in 200..299) { step("${r.code}"); lastError = if (r.code == 404) "Spotify no encontró el reproductor de esta pantalla" else explain(r.code, r.body); return Out.NO }
         // Si ya había música antes, el oído no sirve: se le pregunta a Spotify
-        for (n in 1..24) { rest(300); if (!before && am.isMusicActive) { step("suena"); return Out.SOUNDS } ; if (before && n >= 4) break }
+        for (n in 1..24) { rest(300); if (!before && ear(c)) { step("suena"); return Out.SOUNDS } ; if (before && n >= 4) break }
         val st = api(c, "GET", "/me/player")
         val there = st != null && st.code == 200 && runCatching { JSONObject(st.body).let { it.optBoolean("is_playing") && it.optJSONObject("device")?.optString("id") == d.id } }.getOrDefault(false)
         if (there && (sure || before)) { step("suena según Spotify"); return Out.SOUNDS }
@@ -405,7 +407,7 @@ object Spotify {
         if (!withContext(Dispatchers.Main) { openApp(c, uri) }) { lastError = "No pude abrir Spotify"; return false }
         var ok = false
         for (n in 1..7) { rest(900); if (round()) { ok = true; break }; if (fatal()) break }
-        if (!ok && (c.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager).isMusicActive) { ok = true; step("suena") }
+        if (!ok && ear(c)) { ok = true; step("suena") }
         withContext(Dispatchers.Main) { backToJoy(c) }
         if (!ok && lastError == null) lastError = "Spotify no apareció en esta pantalla. Ábrelo y revisa que estés con la misma cuenta"
         return ok

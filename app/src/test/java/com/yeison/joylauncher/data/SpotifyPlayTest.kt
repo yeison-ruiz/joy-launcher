@@ -1,11 +1,8 @@
 package com.yeison.joylauncher.data
 
 import android.app.Application
-import android.content.Context
 import android.content.pm.PackageInfo
-import android.media.AudioManager
 import androidx.test.core.app.ApplicationProvider
-import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
@@ -17,7 +14,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import java.net.InetSocketAddress
 
 /** Poner una canción, contra un Spotify de mentiras: que suene AQUÍ, y que si no suena lo diga. */
 @RunWith(RobolectricTestRunner::class)
@@ -31,34 +27,25 @@ class SpotifyPlayTest {
     private var playCode = 204; private var playBody = ""
     private val played = java.util.Collections.synchronizedList(ArrayList<String>()); private val paused = java.util.Collections.synchronizedList(ArrayList<String>())
     @Volatile private var now: String? = null
-    private lateinit var server: HttpServer
-    private val audio by lazy { shadowOf(c.getSystemService(Context.AUDIO_SERVICE) as AudioManager) }
+    @Volatile private var sound = false
 
     @Before fun prende() {
         shadowOf(c.packageManager).installPackage(PackageInfo().apply { packageName = "com.spotify.music" })
-        c.getSharedPreferences("spotify", 0).edit().clear().putString("refresh", "x").putString("access", "x").putLong("expires", Long.MAX_VALUE).commit()
-        audio.setMusicActive(false)
-        server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-        server.createContext("/") { x ->
-            val p = x.requestURI.path; val dev = Regex("device_id=([^&]+)").find(x.requestURI.query.orEmpty())?.groupValues?.get(1)
-            x.requestBody.readBytes()
-            val opened = shadowOf(c).peekNextStartedActivity()?.data != null
-            val list = if (opened) devices + afterOpen else devices
-            var code = 200; var body = "{}"
+        c.getSharedPreferences("spotify", 0).edit().clear().commit()
+        Spotify.pace = 0.01; Spotify.ear = { sound }
+        Spotify.fake = { method, url ->
+            val p = url.substringBefore('?'); val dev = Regex("device_id=([^&]+)").find(url)?.groupValues?.get(1)
+            val list = if (shadowOf(c).peekNextStartedActivity()?.data != null) devices + afterOpen else devices
             when {
-                p == "/me/player/devices" -> body = """{"devices":[""" + list.joinToString(",") { """{"id":"${it.id}","name":"${it.name}","type":"${it.type}","is_active":false,"is_restricted":false}""" } + "]}"
-                p == "/me/player/play" -> { code = playCode; body = playBody
-                    if (code == 204) { played += dev!!; now = dev; audio.setMusicActive(list.first { it.id == dev }.here) } }
-                p == "/me/player/pause" -> { paused += dev!!; now = null; code = 204 }
-                p == "/me/player" && x.requestMethod == "GET" -> body = """{"is_playing":${now != null},"device":{"id":"$now"}}"""
-                else -> code = 204
+                p == "/me/player/devices" -> Spotify.Resp(200, """{"devices":[""" + list.joinToString(",") { """{"id":"${it.id}","name":"${it.name}","type":"${it.type}","is_active":false,"is_restricted":false}""" } + "]}")
+                p == "/me/player/play" -> { if (playCode == 204) { played += dev!!; now = dev; sound = list.first { it.id == dev }.here }; Spotify.Resp(playCode, playBody) }
+                p == "/me/player/pause" -> { paused += dev!!; now = null; Spotify.Resp(204, "") }
+                p == "/me/player" && method == "GET" -> Spotify.Resp(200, """{"is_playing":${now != null},"device":{"id":"$now"}}""")
+                else -> Spotify.Resp(204, "")
             }
-            val b = if (code == 204) ByteArray(0) else body.toByteArray()
-            x.sendResponseHeaders(code, if (b.isEmpty()) -1 else b.size.toLong()); if (b.isNotEmpty()) x.responseBody.write(b); x.close()
         }
-        server.start(); Spotify.base = "http://127.0.0.1:${server.address.port}"; Spotify.pace = 0.01
     }
-    @After fun apaga() { server.stop(0); Spotify.base = "https://api.spotify.com/v1"; Spotify.pace = 1.0 }
+    @After fun apaga() { Spotify.fake = null; Spotify.pace = 1.0; Spotify.ear = { false } }
 
     private fun play(): Boolean = runBlocking {
         val r = async(Dispatchers.IO) { Spotify.playContext(c, "spotify:playlist:1") {} }
@@ -75,7 +62,7 @@ class SpotifyPlayTest {
     @Test fun celularYCarro_noSeQuedaSonandoEnElCelular_yLoRecuerda() {
         devices = listOf(Dev("cel", "Celular de Yeison", "Smartphone", false), Dev("car", "Android", "Tablet", true))
         assertTrue(play()); assertEquals("car", played.last()); assertEquals("El celular siguió sonando", listOf("cel"), paused)
-        played.clear(); audio.setMusicActive(false); now = null
+        played.clear(); sound = false; now = null
         assertTrue(play()); assertEquals("Volvió a probar en el celular", listOf("car"), played)
     }
 
