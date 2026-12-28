@@ -66,7 +66,7 @@ class IntroMusicTest {
         val c = ApplicationProvider.getApplicationContext<Application>(); val sp = c.getSharedPreferences("spotify", Context.MODE_PRIVATE)
         sp.edit().clear().commit(); Spotify.init(c); assertFalse(Spotify.connected.value)
         sp.edit().putString("refresh", "x").commit(); Spotify.init(c); assertTrue("Pidió entrar otra vez", Spotify.connected.value)
-        Spotify.library.liked = listOf(Spotify.SpTrack("a", "b", "c", null)); Spotify.disconnect(c); assertFalse(Spotify.connected.value); assertNull(Spotify.library.liked)
+        Spotify.library.keep("joy:liked", Spotify.Songs(listOf(Spotify.SpTrack("a", "b", "c", null)), null, 1)); Spotify.disconnect(c); assertFalse(Spotify.connected.value); assertNull(Spotify.library.songs("joy:liked"))
     }
 
     @Test fun conexionVencida_seNota_peroSinInternetNo() {
