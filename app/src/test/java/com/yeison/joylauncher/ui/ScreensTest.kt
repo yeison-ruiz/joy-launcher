@@ -66,6 +66,36 @@ class ScreensTest {
         androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalInspectionMode provides true) { WelcomeOverlay(Greeting.Moment.NIGHT, "Yeison", "Domingo  ·  10:23  ·  21°", "Casa, Mis papás, Mi suegra", "Playlists y Me gusta", { 0 }, false, "", {}, {}, {}, {}) }
     }
 
+    /** La app completa abierta de cero: lo primero que se ve es la intro, y el mapa sale al tocar Navegar. */
+    @Config(qualifiers = "w840dp-h378dp-land-xhdpi")
+    @Test fun alAbrir_primeroLaIntro_yLuegoElMapa() {
+        val c = Robolectric.buildActivity(ComponentActivity::class.java).setup(); val a = c.get()
+        shadowOf(a.application).grantPermissions(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION, android.Manifest.permission.RECORD_AUDIO)
+        a.setContent { androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalInspectionMode provides true) {
+            HomeScreen(androidx.compose.runtime.remember { MediaHub(a) }, androidx.compose.runtime.remember { com.yeison.joylauncher.data.LocationHub(a) }, fresh = true) } }
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(20))
+        val v = a.findViewById<View>(android.R.id.content)
+        fun pic(name: String): Bitmap { val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888); v.draw(Canvas(b)); print(name, b); return b }
+        val first = pic("abre")
+        // Ni la barra de la izquierda ni el mapa ni las tarjetas: solo el fondo oscuro de la intro
+        for (x in 0 until first.width step 7) for (y in 0 until first.height step 7) { val p = first.getPixel(x, y); assertTrue("Se vio otra cosa en $x,$y", android.graphics.Color.red(p) < 40 && android.graphics.Color.green(p) < 40 && android.graphics.Color.blue(p) < 40) }
+        val end = System.currentTimeMillis() + 9000
+        while (System.currentTimeMillis() < end) { Thread.sleep(40); shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(40)) }
+        pic("abreintro")
+        val t = android.os.SystemClock.uptimeMillis()
+        listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP).forEachIndexed { i, act ->
+            a.window.decorView.dispatchTouchEvent(android.view.MotionEvent.obtain(t, t + i * 60L, act, v.width * 0.2f, v.height * 0.6f, 0)); shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(60)) }
+        repeat(30) { Thread.sleep(20); shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(60)) }
+        val map = pic("abremapa"); var changed = 0
+        for (x in 0 until first.width step 7) for (y in 0 until first.height step 7) if (map.getPixel(x, y) != first.getPixel(x, y)) changed++
+        assertTrue("Navegar no abrió el mapa", changed > 500)
+    }
+    private fun print(name: String, b: Bitmap) {
+        if (System.getenv("JOY_SHOTS") == null) return
+        val o = java.io.ByteArrayOutputStream(); b.compress(Bitmap.CompressFormat.JPEG, 82, o)
+        android.util.Base64.encodeToString(o.toByteArray(), android.util.Base64.NO_WRAP).chunked(3000).forEach { println("SHOT:$name:$it") }
+    }
+
     @Suppress("UNCHECKED_CAST")
     private fun set(m: MediaHub, field: String, v: Any) { val f = MediaHub::class.java.getDeclaredField(field); f.isAccessible = true; (f.get(m) as kotlinx.coroutines.flow.MutableStateFlow<Any>).value = v }
     @Composable private fun Split(tab: Int = 0, song: com.yeison.joylauncher.media.NowPlaying? = null) = Row(Modifier.fillMaxSize()) {

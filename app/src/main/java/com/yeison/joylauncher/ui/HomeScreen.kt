@@ -50,6 +50,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
@@ -136,7 +137,7 @@ import java.util.Locale
 private val Pill = RoundedCornerShape(50)
 
 @Composable
-fun HomeScreen(media: MediaHub, location: LocationHub) {
+fun HomeScreen(media: MediaHub, location: LocationHub, fresh: Boolean = false) {
     val context = LocalContext.current
     var showDrawer by remember { mutableStateOf(false) }
     var is3D by remember { mutableStateOf(true) }
@@ -181,6 +182,17 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
         }
     }
 
+    // Se da cuenta de cuándo prendes el carro. Se decide antes de dibujar: la intro sale de primera y no el mapa
+    val power = remember { com.yeison.joylauncher.data.PowerWatch(context) }
+    var welcome by remember { mutableStateOf<Greeting.Moment?>(if (power.opening(fresh)) Greeting.now() else null) }
+    // El mapa se carga cuando la animación ya terminó: así ni se ve antes ni la traba
+    var mapOn by remember { mutableStateOf(welcome == null) }
+    LaunchedEffect(Unit) {
+        if (mapOn) return@LaunchedEffect
+        kotlinx.coroutines.withTimeoutOrNull(12_000) { androidx.compose.runtime.snapshotFlow { welcome }.first { it == null } }
+        mapOn = true
+    }
+
     var permsTick by remember { mutableStateOf(0) }
     // ---- Permiso de ubicación ----
     var hasLocation by remember {
@@ -201,12 +213,12 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
         // Ubicación y micrófono en una sola pregunta (si se piden a la vez por separado, Android cancela una)
         val need = listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.RECORD_AUDIO)
             .filter { ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED }
-        if (need.isNotEmpty()) permLauncher.launch(need.toTypedArray())
+        if (need.isEmpty()) return@LaunchedEffect
+        androidx.compose.runtime.snapshotFlow { welcome }.first { it == null }   // la pregunta no tapa la intro
+        permLauncher.launch(need.toTypedArray())
     }
 
     var appResumed by remember { mutableStateOf(true) }
-    // Se da cuenta de cuándo prendes el carro (para saludar)
-    val power = remember { com.yeison.joylauncher.data.PowerWatch(context) }
     DisposableEffect(Unit) { power.start(); onDispose { power.stop() } }
     // ---- Revisar acceso a música al volver a la app ----
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -214,6 +226,8 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
         val obs = LifecycleEventObserver { _, e ->
             if (e == Lifecycle.Event.ON_RESUME) {
                 power.touch()
+                // Volvió a prender con Joy abierto: la intro tapa el mapa de una vez
+                if (power.started.value != 0L && destination == null && location.speedKmh.value <= 15) welcome = Greeting.now()
                 media.checkAccess(); appResumed = true; permsTick++
                 hasLocation = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
                     ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
@@ -956,7 +970,6 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
     }
     // ---- Saludo al prender el carro ----
     val carStarted by power.started.collectAsState()
-    var welcome by remember { mutableStateOf<Greeting.Moment?>(null) }
     // Escogiste algo que tapa la intro (por voz o tocando): se quita
     LaunchedEffect(mapAsked) { if (mapAsked > 0) welcome = null }
     LaunchedEffect(destination, showSearch, nearbyPlaces, musicSplit) { if (destination != null || showSearch || nearbyPlaces != null || musicSplit) welcome = null }
@@ -971,9 +984,9 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
         }
     }
     val showHello by com.yeison.joylauncher.data.PowerWatch.preview.collectAsState()
-    LaunchedEffect(carStarted, appResumed, hasLocation, showHello) {
+    LaunchedEffect(carStarted, appResumed, showHello) {
         val demo = showHello > 0
-        if ((carStarted == 0L && !demo) || !appResumed || !hasLocation) return@LaunchedEffect
+        if ((carStarted == 0L && !demo) || !appResumed) return@LaunchedEffect
         if (demo) com.yeison.joylauncher.data.PowerWatch.preview.value = 0
         else {
             // Si ya vas andando, con ruta puesta o Joy apareció tarde, no se atraviesa
@@ -984,13 +997,13 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                 else -> null
             }
             power.consume(no == null, no ?: "")
-            if (no != null) return@LaunchedEffect
+            if (no != null) { welcome = null; return@LaunchedEffect }
         }
         scope.launch {
             val okClock = StartRule.clockOk(System.currentTimeMillis())
             val cal = java.util.Calendar.getInstance()
             val hour = if (okClock) cal.get(java.util.Calendar.HOUR_OF_DAY) else 12
-            val m = if (okClock) Greeting.moment(hour) else Greeting.Moment.UNKNOWN
+            val m = Greeting.now(cal)
             musicSplit = false
             welcome = m
             // Recién prendida, la voz de la pantalla se demora en cargar: se le espera hasta 15 s
@@ -998,7 +1011,8 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
             delay(900)
             var waited = 0
             while (!voice.isReady && waited < 75) { delay(200); waited++ }
-            if (voice.isReady && !listening) {
+            // Si ya escogiste o ya arrancaste, no habla encima
+            if (voice.isReady && !listening && welcome != null && location.speedKmh.value <= 15) {
                 MusicDuck.duck(context, 4000)
                 voice.greet(Greeting.hello(m, "Yeison", cal.get(java.util.Calendar.DAY_OF_YEAR)) + " ¿Qué hacemos hoy?", vol)
             }
@@ -1115,6 +1129,9 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
         }
     }
 
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    var mapW by remember { mutableStateOf(0f) }
+    var boardW by remember { mutableStateOf(242f) }
     Box(
         Modifier
             .fillMaxSize()
@@ -1149,8 +1166,11 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                     .fillMaxHeight()
                     .clip(if (musicSplit) androidx.compose.ui.graphics.RectangleShape else RoundedCornerShape(topStart = 22.dp, bottomStart = 22.dp))
                     .background(JoyColors.MapBg)
+                    .onSizeChanged { mapW = with(density) { it.width.toDp().value } }
             ) {
-                if (useMapbox) {
+                if (!mapOn) {
+                    // Todavía va la intro
+                } else if (useMapbox) {
                     MapboxPanel(
                         buildings = buildings3D,
                         trafficAll = trafficAll,
@@ -1325,7 +1345,11 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                     }
                 }
 
+                // En pantallas angostas la tarjeta se acorta y Joy arranca donde ella termina: nunca se montan
+                val parts = com.yeison.joylauncher.data.Board.fit(mapW, destination != null)
                 SpeedWeather(
+                    parts = parts,
+                    onWidth = { px -> boardW = with(density) { px.toDp().value } },
                     speed = speed,
                     limit = speedLimit,
                     weather = weather,
@@ -1409,7 +1433,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                         // A la derecha del velocímetro y el clima, sin montarse encima
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
-                            .padding(start = 270.dp, end = 14.dp, bottom = 14.dp)
+                            .padding(start = (boardW + 28f).dp, end = 14.dp, bottom = 14.dp)
                     )
                 }
                 if (nearbyPlaces == null) {
@@ -1668,7 +1692,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                 speedKmh = { location.speedKmh.value }, listening = listening, heard = heard,
                 onMap = { welcome = null }, onMusic = { openMusic() },
                 onMic = { if (listening) { listener.stop(); listening = false } else startListening() },
-                onDone = { welcome = null },
+                onDone = { welcome = null }, onSettled = { mapOn = true },
             )
         }
     }
@@ -2270,13 +2294,13 @@ private fun UpdateCard(tag: String, downloading: Boolean, percent: Int, error: S
 }
 
 @Composable
-private fun SpeedWeather(speed: Int, limit: Int?, weather: Weather?, now: Date, tripMinutes: Int?, modifier: Modifier) {
+private fun SpeedWeather(parts: com.yeison.joylauncher.data.Board.Parts, onWidth: (Int) -> Unit, speed: Int, limit: Int?, weather: Weather?, now: Date, tripMinutes: Int?, modifier: Modifier) {
     val over = limit != null && speed > limit + 5
     val es = Locale("es", "CO")
     val hora = remember(now.time / 1000) { SimpleDateFormat("h:mm", es).format(now) }
     val ampm = remember(now.time / 60000) { SimpleDateFormat("a", es).format(now).replace(".", "").replace(" ", "").lowercase() }
     val fecha = remember(now.time / 60000) { SimpleDateFormat("EEE d MMM", es).format(now).replace(".", "").replaceFirstChar { it.uppercase() } }
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom) {
+    Row(modifier.onSizeChanged { onWidth(it.width) }, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom) {
         // Velocímetro con anillo
         Box {
         Box(
@@ -2338,7 +2362,7 @@ private fun SpeedWeather(speed: Int, limit: Int?, weather: Weather?, now: Date, 
                 Text(fecha, color = JoyColors.TextDim, fontSize = 11.sp, maxLines = 1)
             }
             // Clima
-            if (weather != null) {
+            if (weather != null && parts.weather) {
                 val (c1, c2) = weatherColors(weather)
                 DashDivider()
                 Box(
@@ -2348,7 +2372,7 @@ private fun SpeedWeather(speed: Int, limit: Int?, weather: Weather?, now: Date, 
                 Spacer(Modifier.width(10.dp))
                 Column {
                     Text("${weather.tempC}°", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold, lineHeight = 26.sp)
-                    Text(weather.label, color = JoyColors.TextDim, fontSize = 11.sp, maxLines = 1)
+                    if (parts.label) Text(weather.label, color = JoyColors.TextDim, fontSize = 11.sp, maxLines = 1)
                 }
             }
             // Tiempo del viaje (solo cuando vas con ruta)

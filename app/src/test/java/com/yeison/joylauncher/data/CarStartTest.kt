@@ -88,6 +88,26 @@ class CarStartTest {
         w2.stop()
     }
 
+    @Test fun abiertaDeCero_laIntroVaSiempreDePrimera() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val a = PowerWatch(app); assertTrue(a.opening(true)); a.consume()
+        // La cierras y la abres al ratico: sale igual
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(20))
+        val b = PowerWatch(app); assertTrue("Abrió en el mapa", b.opening(true)); b.consume()
+        // Android la cerró por memoria mientras usabas Waze, o vuelves de Spotify: directo al mapa
+        val c = PowerWatch(app); assertTrue("Se atravesó", !c.opening(false))
+        // Pero si de verdad se apagó el carro, sí
+        app.getSharedPreferences("joy_power", Context.MODE_PRIVATE).edit().putBoolean("off", true).commit()
+        ShadowSystemClock.advanceBy(Duration.ofHours(1))
+        assertTrue(PowerWatch(app).opening(false))
+    }
+
+    @Test fun lasTarjetasDeAbajoCaben() {
+        assertEquals("Pantalla del carro", Board.Parts(true, true), Board.fit(920f, false))
+        assertEquals("Celular", Board.Parts(true, false), Board.fit(723f, false))
+        assertEquals("Celular con ruta", Board.Parts(false, false), Board.fit(723f, true))
+    }
+
     // ---- Qué dice ----
 
     @Test fun saludaSegunLaHora() {

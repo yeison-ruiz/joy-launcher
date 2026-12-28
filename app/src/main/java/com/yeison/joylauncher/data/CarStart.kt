@@ -67,6 +67,13 @@ class PowerWatch(context: Context, private val version: Int = com.yeison.joylaun
         save(m)
     }
 
+    /** Al abrir Joy, antes de dibujar nada: ¿va la intro de primera? [fresh]: se abrió de cero. */
+    fun opening(fresh: Boolean): Boolean {
+        touch()
+        if (fresh && started.value == 0L) started.value = SystemClock.elapsedRealtime()
+        return started.value != 0L
+    }
+
     /** Ya se atendió. [greeted]: sí salió el saludo; si no, [why] dice por qué (se ve en Ajustes). */
     fun consume(greeted: Boolean = true, why: String = "") {
         started.value = 0L
@@ -129,6 +136,9 @@ object Greeting {
     enum class Moment(val hello: String) { MORNING("Buenos días"), AFTERNOON("Buenas tardes"), NIGHT("Buenas noches"), UNKNOWN("Hola") }
 
     fun moment(hour: Int): Moment = when (hour) { in 4..11 -> Moment.MORNING; in 12..17 -> Moment.AFTERNOON; else -> Moment.NIGHT }
+
+    /** El saludo de este momento. Sin hora buena, un "Hola". */
+    fun now(cal: Calendar = Calendar.getInstance()): Moment = if (StartRule.clockOk(cal.timeInMillis)) moment(cal.get(Calendar.HOUR_OF_DAY)) else Moment.UNKNOWN
 
     /** Cambia según el día para que no suene siempre igual. */
     fun hello(m: Moment, name: String, day: Int): String = when (Math.floorMod(day, 3)) {

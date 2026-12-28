@@ -33,8 +33,10 @@ class MainActivity : ComponentActivity() {
         if (BuildConfig.MAPBOX_TOKEN.isNotBlank()) runCatching { com.mapbox.common.MapboxOptions.accessToken = BuildConfig.MAPBOX_TOKEN }
         com.yeison.joylauncher.data.Spotify.init(applicationContext)
         handleSpotify(intent)
+        // Abierta de cero (no restaurada por Android ni de vuelta de Spotify): la intro va de primera
+        val fresh = savedInstanceState == null && intent?.data?.scheme != "joylauncher"
         setContent {
-            HomeScreen(media = media, location = location)
+            HomeScreen(media = media, location = location, fresh = fresh)
         }
     }
 

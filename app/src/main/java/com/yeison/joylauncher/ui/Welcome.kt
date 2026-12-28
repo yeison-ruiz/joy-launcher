@@ -97,15 +97,16 @@ fun Modifier.press(onClick: () -> Unit): Modifier {
 fun WelcomeOverlay(
     moment: Greeting.Moment, name: String, top: String, places: String, song: String,
     speedKmh: () -> Int, listening: Boolean, heard: String,
-    onMap: () -> Unit, onMusic: () -> Unit, onMic: () -> Unit, onDone: () -> Unit,
+    onMap: () -> Unit, onMusic: () -> Unit, onMic: () -> Unit, onDone: () -> Unit, onSettled: () -> Unit = {},
 ) {
+    val settled by rememberUpdatedState(onSettled)
     val done by rememberUpdatedState(onDone)
     val busy by rememberUpdatedState(listening)
     val kmh by rememberUpdatedState(speedKmh)
     val text = remember { Animatable(0f) }
     val left = remember { Animatable(0f) }
     val right = remember { Animatable(0f) }
-    // Al prender, la pantalla se traba unos segundos cargando el mapa. La intro empieza cuando ya se ve
+    // Al prender, la pantalla se puede trabar mientras abre todo. La intro empieza cuando ya se ve
     val rolling = remember { androidx.compose.runtime.mutableStateOf(false) }
     val ready = remember { androidx.compose.runtime.mutableStateOf(false) }
     LaunchedEffect(Unit) {
@@ -117,6 +118,8 @@ fun WelcomeOverlay(
         ready.value = true
         delay(1300)      // cuando prenden las farolas
         text.animateTo(1f, tween(900, easing = FastOutSlowInEasing))
+        delay(2300)
+        settled()        // ya no se mueve nada: hora de cargar el mapa por detrás
     }
     LaunchedEffect(ready.value) {
         if (!ready.value) return@LaunchedEffect
