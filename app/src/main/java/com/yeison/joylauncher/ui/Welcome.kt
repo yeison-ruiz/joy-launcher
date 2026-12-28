@@ -173,7 +173,7 @@ private fun IntroButton(title: String, sub: String, icon: ImageVector, main: Boo
     val on = shown > 0.5f
     Box(modifier.graphicsLayer { alpha = shown.coerceIn(0f, 1f); translationY = (1f - shown) * 70.dp.toPx() }) {
         // Resplandor propio (una sola pintada, sin animarse: no gasta)
-        Box(Modifier.matchParentSize().graphicsLayer { scaleX = 1.06f; scaleY = 1.5f }
+        Box(Modifier.matchParentSize().graphicsLayer { scaleX = 4.7f; scaleY = 2f }
             .background(Brush.radialGradient(listOf(if (main) Color(0x662F7BF5) else Color(0x44E0506E), Color.Transparent))))
         Row(
             Modifier.press { if (on) onClick() }.fillMaxWidth().height(112.dp).clip(shape)
