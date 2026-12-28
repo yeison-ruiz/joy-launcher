@@ -69,7 +69,7 @@ class SpotifyPlayTest {
     @Test fun soloElComputador_noLaMandaAlla_abreSpotifyYSuena() {
         devices = listOf(Dev("pc", "DESKTOP", "Computer", false)); afterOpen = listOf(Dev("car", "Android", "Tablet", true))
         assertTrue(Spotify.lastError, play()); assertEquals(listOf("car"), played)
-        val back = generateSequence { shadowOf(c).nextStartedActivity }.toList()
+        val back = generateSequence { shadowOf(c).nextStartedActivity }.toList().reversed()   // las entrega de la última a la primera
         assertEquals("spotify:playlist:1", back.first().dataString); assertEquals("No volvió al mapa", "com.yeison.joylauncher.MainActivity", back.last().component?.className)
     }
 
