@@ -66,9 +66,11 @@ class ScreensTest {
         androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalInspectionMode provides true) { WelcomeOverlay(Greeting.Moment.NIGHT, "Yeison", "Domingo  ·  10:23  ·  21°", "Casa, Mis papás, Mi suegra", "Playlists y Me gusta", { 0 }, false, "", {}, {}, {}, {}) }
     }
 
-    @Composable private fun Split(tab: Int = 0) = Row(Modifier.fillMaxSize()) {
+    @Suppress("UNCHECKED_CAST")
+    private fun set(m: MediaHub, field: String, v: Any) { val f = MediaHub::class.java.getDeclaredField(field); f.isAccessible = true; (f.get(m) as kotlinx.coroutines.flow.MutableStateFlow<Any>).value = v }
+    @Composable private fun Split(tab: Int = 0, song: com.yeison.joylauncher.media.NowPlaying? = null) = Row(Modifier.fillMaxSize()) {
         val ctx = androidx.compose.ui.platform.LocalContext.current
-        MusicSplit(androidx.compose.runtime.remember { MediaHub(ctx) }, false, tab, false, null, {}, {}, Modifier.weight(1.5f).fillMaxHeight())
+        MusicSplit(androidx.compose.runtime.remember { MediaHub(ctx).also { m -> if (song != null) { set(m, "_state", song); set(m, "_hasAccess", true) } } }, false, tab, false, null, {}, {}, Modifier.weight(1.5f).fillMaxHeight())
         Box(Modifier.weight(1f).fillMaxHeight().background(Color(0xFF2A4F86))) { SplitMap(Icons.Rounded.TurnRight, "300 m", "Gira a la derecha hacia la Calle 50", 42, 60, "18 min", "9,4 km · 10:42", "Curva cerrada a la derecha", {}) }
     }
     @Test fun musicaSinConectar() { Spotify.disconnect(androidx.test.core.app.ApplicationProvider.getApplicationContext()); shot("conectar") { Split() } }
@@ -77,6 +79,7 @@ class ScreensTest {
         c.getSharedPreferences("spotify", 0).edit().putString("refresh", "x").commit(); Spotify.init(c)
         Spotify.library.playlists = listOf("Para manejar", "Salsa de la buena", "Rancheras de mi papá para el camino", "Fin de semana", "Tranquila", "Gimnasio", "Vallenato").mapIndexed { i, n -> Spotify.SpPlaylist(n, "u$i", null, 40 + i) }
         shot("playlists") { Split() }
+        shot("sonando", 1200) { Split(0, com.yeison.joylauncher.media.NowPlaying("Noche en la montaña", "Los del Camino", isPlaying = true, durationMs = 220_000)) }
         Spotify.library.liked = List(9) { Spotify.SpTrack(listOf("Vivir mi vida", "Noche en la montaña", "Una canción con el nombre bien largo")[it % 3], "Los del Camino", "t$it", null) }
         shot("megusta") { Split(1) }
         shot("buscar") { Split(2) }

@@ -144,6 +144,8 @@ fun MusicSplit(media: MediaHub, driving: Boolean, startTab: Int = 0, listening: 
                     }
                 }
             }
+            // El borde se deshace contra el mapa (deja pasar los toques)
+            Box(Modifier.fillMaxSize().drawBehind { drawRect(Brush.horizontalGradient(0f to Color.Transparent, 1f to Ink, startX = size.width * 0.88f, endX = size.width)) })
             (note ?: message?.takeIf { it.isNotBlank() })?.let {
                 Text(it, color = Color.White, fontSize = 18.sp, fontFamily = Neon.letter, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp).widthIn(max = 520.dp).clip(RoundedCornerShape(24.dp)).background(Color(0xF7221624)).border(1.dp, Neon.Red.copy(alpha = 0.6f), RoundedCornerShape(24.dp)).padding(horizontal = 22.dp, vertical = 13.dp))
@@ -176,7 +178,7 @@ private fun Player(media: MediaHub) {
         }
         Column(Modifier.weight(1f).padding(start = 22.dp)) {
             if (!access) {
-                Text("Dale permiso a Joy", color = Color.White, fontSize = 32.sp, lineHeight = 35.sp, fontWeight = FontWeight.SemiBold, fontFamily = Neon.letter)
+                Text("Falta un permiso", color = Color.White, fontSize = 32.sp, lineHeight = 35.sp, fontWeight = FontWeight.SemiBold, fontFamily = Neon.letter)
                 Text("Para ver y manejar lo que suena", color = Neon.Rose, fontSize = 18.sp, fontWeight = FontWeight.Light, fontFamily = Neon.letter)
                 Spacer(Modifier.height(16.dp))
                 Big("Dar permiso", Neon.Red) { runCatching { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } }
