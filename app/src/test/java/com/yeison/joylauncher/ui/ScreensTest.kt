@@ -51,9 +51,11 @@ class ScreensTest {
      */
     @org.junit.Before fun relojLimpio() {
         val d = androidx.compose.ui.platform.AndroidUiDispatcher.Main[kotlin.coroutines.ContinuationInterceptor]!!
-        fun f(n: String) = d.javaClass.getDeclaredField(n).apply { isAccessible = true }
-        f("scheduledTrampolineDispatch").setBoolean(d, false); f("scheduledFrameDispatch").setBoolean(d, false)
-        (f("toRunTrampoline").get(d) as MutableCollection<*>).clear(); (f("toRunOnFrame").get(d) as MutableCollection<*>).clear()
+        for (f in d.javaClass.declaredFields) {
+            if (java.lang.reflect.Modifier.isStatic(f.modifiers)) continue
+            f.isAccessible = true
+            if (f.type == Boolean::class.javaPrimitiveType) f.setBoolean(d, false) else (f.get(d) as? MutableCollection<*>)?.clear()
+        }
     }
     private fun shot(name: String, realMs: Long = 0, content: @Composable () -> Unit) {
         val c = Robolectric.buildActivity(ComponentActivity::class.java).setup(); val a = c.get()
