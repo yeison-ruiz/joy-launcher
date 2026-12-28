@@ -62,7 +62,7 @@ class ScreensTest {
         assertTrue("$name salió vacía (${colors.size} colores)", colors.size > 60)
     }
 
-    @Test fun intro() = shot("intro", 9000) {
+    @Test fun intro() = shot("intro", 16_000) {
         // Sin el video: aquí no hay chip que lo dibuje
         androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalInspectionMode provides true) { WelcomeOverlay(Greeting.Moment.NIGHT, "Yeison", "Domingo  ·  10:23  ·  21°", "Casa, Mis papás, Mi suegra", "Playlists y Me gusta", { 0 }, false, "", {}, {}, {}, {}) }
     }
