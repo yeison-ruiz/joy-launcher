@@ -138,7 +138,7 @@ fun WelcomeOverlay(
     Scaled(Modifier.fillMaxSize().background(Stage).clickable(remember { MutableInteractionSource() }, null) {}) {
         Box(Modifier.fillMaxSize()) {
             // Video sin sonido (lo dibuja el chip de video, no el procesador). Al acabar queda la última imagen
-            AndroidView(factory = { StageVideo(it, welcomeVideo(moment)) { rolling.value = true } }, modifier = Modifier.fillMaxSize().graphicsLayer { translationY = -26.dp.toPx() })
+            if (!androidx.compose.ui.platform.LocalInspectionMode.current) AndroidView(factory = { StageVideo(it, welcomeVideo(moment)) { rolling.value = true } }, modifier = Modifier.fillMaxSize().graphicsLayer { translationY = -26.dp.toPx() })
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color(0xCC030407), 0.4f to Color.Transparent, 0.52f to Color.Transparent, 0.84f to Color(0xF0030407))))
             Column(Modifier.padding(start = 44.dp, top = 30.dp).graphicsLayer { alpha = text.value; translationY = (1f - text.value) * 24.dp.toPx() }) {
                 Text(moment.hello + ",", color = Color.White, fontSize = 38.sp, fontWeight = FontWeight.Light, lineHeight = 44.sp)

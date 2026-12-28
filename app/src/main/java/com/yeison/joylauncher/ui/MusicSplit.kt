@@ -49,6 +49,9 @@ import kotlinx.coroutines.launch
 private val Ink = Color(0xFF0B0A14)
 private val Soft = Color(0xFFA9ADC2)
 private val Tile = RoundedCornerShape(20.dp)
+/** Colores para lo que no trae carátula (o mientras llega). */
+private val Mix = listOf(Color(0xFF1F6FE0) to Color(0xFF25C4B8), Color(0xFFE8483F) to Color(0xFFFFB04A), Color(0xFF6A3DF0) to Color(0xFFE05AC0),
+    Color(0xFF0F8F6A) to Color(0xFFB6DC4C), Color(0xFF7A3D1F) to Color(0xFFE2A04A), Color(0xFF1C2B66) to Color(0xFF7F8DF0))
 
 /**
  * La música, al lado del mapa: tus playlists, tus Me gusta y buscar. Lo que suena, siempre abajo.
@@ -111,7 +114,7 @@ fun MusicSplit(media: MediaHub, driving: Boolean, listening: Boolean, message: S
                         else LazyVerticalGrid(GridCells.Fixed(3), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(4.dp)) {
                             items(l, key = { it.uri }) { p ->
                                 Column(Modifier.press { play(p.uri) { Spotify.playContext(ctx, p.uri, wake) } }) {
-                                    Cover(p.image, picked == p.uri, Modifier.fillMaxWidth().aspectRatio(1.18f))
+                                    Cover(p.image, picked == p.uri, p.name, Modifier.fillMaxWidth().aspectRatio(1.28f))
                                     Text(p.name, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
                                     Text(if (p.count > 0) "${p.count} canciones" else "Playlist", color = Soft, fontSize = 14.sp, maxLines = 1)
                                 }
@@ -158,10 +161,11 @@ fun MusicSplit(media: MediaHub, driving: Boolean, listening: Boolean, message: S
 }
 
 @Composable
-private fun Cover(image: String?, on: Boolean, modifier: Modifier) {
+private fun Cover(image: String?, on: Boolean, name: String, modifier: Modifier) {
     val ctx = LocalContext.current
-    Box(modifier.clip(Tile).background(Brush.linearGradient(listOf(Color(0xFF3A3560), Color(0xFF1C2338)))).then(if (on) Modifier.border(3.dp, Color.White, Tile) else Modifier), contentAlignment = Alignment.Center) {
-        Icon(Icons.Rounded.MusicNote, null, tint = Color(0x66FFFFFF), modifier = Modifier.size(34.dp))
+    val (from, to) = Mix[Math.floorMod(name.hashCode(), Mix.size)]
+    Box(modifier.clip(Tile).background(Brush.linearGradient(listOf(from, to))).then(if (on) Modifier.border(3.dp, Color.White, Tile) else Modifier), contentAlignment = Alignment.Center) {
+        Icon(Icons.Rounded.MusicNote, null, tint = Color(0xB3FFFFFF), modifier = Modifier.size(34.dp))
         // Pequeñas y sin transparencia: ocupan una octava parte de la memoria
         if (image != null) coil.compose.AsyncImage(
             model = remember(image) { coil.request.ImageRequest.Builder(ctx).data(image).size(200).bitmapConfig(android.graphics.Bitmap.Config.RGB_565).allowHardware(false).build() },
@@ -179,7 +183,7 @@ private fun Songs(l: List<Spotify.SpTrack>, now: String, onPlay: (Int) -> Unit) 
                 Modifier.press { onPlay(i) }.fillMaxWidth().height(70.dp).clip(Tile).background(if (on) Color(0x33FFFFFF) else Color(0x12FFFFFF)).padding(horizontal = 9.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(Modifier.size(52.dp).clip(RoundedCornerShape(14.dp))) { Cover(t.image, false, Modifier.fillMaxSize()) }
+                Box(Modifier.size(52.dp).clip(RoundedCornerShape(14.dp))) { Cover(t.image, false, t.name, Modifier.fillMaxSize()) }
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text(t.name, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)

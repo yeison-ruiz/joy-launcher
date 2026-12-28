@@ -52,7 +52,8 @@ class ScreensTest {
     }
 
     @Test fun intro() = shot("intro") {
-        WelcomeOverlay(Greeting.Moment.NIGHT, "Yeison", "10:23", "Domingo · 21°", "Casa, Mis papás, Mi suegra", "Tus playlists y tus Me gusta", { 0 }, false, "", {}, {}, {}, {})
+        // Sin el video: aquí no hay chip que lo dibuje
+        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalInspectionMode provides true) { WelcomeOverlay(Greeting.Moment.NIGHT, "Yeison", "10:23", "Domingo · 21°", "Casa, Mis papás, Mi suegra", "Tus playlists y tus Me gusta", { 0 }, false, "", {}, {}, {}, {}) }
     }
 
     @Composable private fun Split() = Row(Modifier.fillMaxSize()) {
