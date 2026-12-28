@@ -39,6 +39,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.text.input.ImeAction
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -951,28 +952,39 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
             Departure.record(context, Departure.Spot(d.name, d.address, d.latLng.latitude, d.latLng.longitude))
         }
     }
-    LaunchedEffect(carStarted, appResumed) {
-        if (carStarted == 0L || !appResumed) return@LaunchedEffect
-        val late = android.os.SystemClock.elapsedRealtime() - carStarted > 60_000
-        power.consume()
-        // Si ya vas andando, con ruta puesta o Joy apareció tarde, no se atraviesa
-        if (late || !hasLocation || destination != null || location.speedKmh.value > 5) return@LaunchedEffect
+    val showHello by com.yeison.joylauncher.data.PowerWatch.preview.collectAsState()
+    LaunchedEffect(carStarted, appResumed, hasLocation, showHello) {
+        val demo = showHello > 0
+        if ((carStarted == 0L && !demo) || !appResumed || !hasLocation) return@LaunchedEffect
+        if (demo) com.yeison.joylauncher.data.PowerWatch.preview.value = 0
+        else {
+            // Si ya vas andando, con ruta puesta o Joy apareció tarde, no se atraviesa
+            val no = when {
+                android.os.SystemClock.elapsedRealtime() - carStarted > 180_000 -> "Joy se abrió mucho después de prender"
+                destination != null -> "ya había una ruta puesta"
+                location.speedKmh.value > 15 -> "ya ibas andando"
+                else -> null
+            }
+            power.consume(no == null, no ?: "")
+            if (no != null) return@LaunchedEffect
+        }
         scope.launch {
             val okClock = StartRule.clockOk(System.currentTimeMillis())
             val cal = java.util.Calendar.getInstance()
             val hour = if (okClock) cal.get(java.util.Calendar.HOUR_OF_DAY) else 12
             val m = if (okClock) Greeting.moment(hour) else Greeting.Moment.UNKNOWN
             welcome = m to if (okClock) SimpleDateFormat("h:mm · EEEE", Locale("es", "CO")).format(Date()) else ""
-            // La voz sale con el carro; si a los 3,5 s no ha cargado, se queda callada en vez de hablar tarde
-            var waited = 900L
-            delay(waited)
-            while (!voice.isReady && waited < 3500) { delay(200); waited += 200 }
+            // Recién prendida, la voz de la pantalla se demora en cargar: se le espera hasta 15 s
             val vol = Greeting.volume(hour)
+            delay(900)
+            var waited = 0
+            while (!voice.isReady && waited < 75) { delay(200); waited++ }
             if (voice.isReady && !listening) {
                 MusicDuck.duck(context, 4000)
                 voice.greet(Greeting.hello(m, "Yeison", cal.get(java.util.Calendar.DAY_OF_YEAR)), vol)
             }
-            delay((WELCOME_MS - waited).coerceAtLeast(0) + 300)
+            kotlinx.coroutines.withTimeoutOrNull(15_000) { androidx.compose.runtime.snapshotFlow { welcome }.first { it == null } }
+            delay(300)
             if (destination != null) return@launch
             val here = location.location.value
             val opts = Departure.options(context, here?.latitude, here?.longitude)
@@ -1586,6 +1598,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub) {
                         routePoints = route?.points,
                         useMapbox = useMapbox,
                         onGo = { p -> showSettings = false; goTo(p) },
+                        onHello = { showSettings = false; com.yeison.joylauncher.data.PowerWatch.preview.value++ },
                     )
                 },
             )
@@ -3300,7 +3313,7 @@ private fun SettingsPanel(
 
 /** Casa/Trabajo, mensajes, velocidad, mapas sin internet, actualizaciones y arranque. */
 @Composable
-private fun ExtrasSettings(here: LatLng?, streetName: String?, routePoints: List<LatLng>?, useMapbox: Boolean, onGo: (Place) -> Unit = {}) {
+private fun ExtrasSettings(here: LatLng?, streetName: String?, routePoints: List<LatLng>?, useMapbox: Boolean, onGo: (Place) -> Unit = {}, onHello: () -> Unit = {}) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val prefs = remember { Prefs(ctx) }
@@ -3458,6 +3471,15 @@ private fun ExtrasSettings(here: LatLng?, streetName: String?, routePoints: List
             runCatching { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_HOME_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
                 .onFailure { toast("Busca en Ajustes → Apps → Apps predeterminadas → App de inicio") }
         }
+        // ¿Android la abre sola? Si no es la app de inicio, al prender el carro sale otra pantalla y no hay saludo
+        val isHome = remember {
+            ctx.packageManager.resolveActivity(android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_HOME),
+                android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName == ctx.packageName
+        }
+        Text(if (isHome) "✔ Joy es la app de inicio" else "⚠ Joy NO es la app de inicio: al prender el carro no se abre sola ni saluda",
+            color = if (isHome) Color(0xFF81C995) else Color(0xFFFFB547), fontSize = 13.sp)
+        SettingsButton("Ver el saludo", Icons.Rounded.RecordVoiceOver, primary = false) { onHello() }
+        Text(remember { com.yeison.joylauncher.data.PowerWatch.note(ctx) }, color = JoyColors.TextDim, fontSize = 12.sp)
         Text("Escoge “Joy Launcher” como app de inicio: así abre sola al prender la pantalla y con el botón de inicio.", color = JoyColors.TextDim, fontSize = 12.sp)
     }
 }

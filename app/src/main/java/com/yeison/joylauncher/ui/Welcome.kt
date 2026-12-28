@@ -54,6 +54,7 @@ import com.yeison.joylauncher.R
 import com.yeison.joylauncher.data.Departure
 import com.yeison.joylauncher.data.Greeting
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 
 private val Stage = Color(0xFF030407)
 const val WELCOME_MS = 4400L
@@ -70,11 +71,25 @@ fun WelcomeOverlay(moment: Greeting.Moment, name: String, line: String, onDone: 
     val done by rememberUpdatedState(onDone)
     val text = remember { Animatable(0f) }
     val out = remember { Animatable(1f) }
+    // Al prender, la pantalla se traba unos segundos cargando el mapa. El saludo empieza a contar cuando ya se ve:
+    // antes se acababa durante la trabada y no se alcanzaba a ver
+    val rolling = remember { androidx.compose.runtime.mutableStateOf(false) }
+    val ready = remember { androidx.compose.runtime.mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        delay(1100)
+        kotlinx.coroutines.withTimeoutOrNull(5000) { androidx.compose.runtime.snapshotFlow { rolling.value }.first { it } }
+        val t0 = System.nanoTime(); var prev = androidx.compose.runtime.withFrameNanos { it }; var smooth = 0
+        while (smooth < 4 && System.nanoTime() - t0 < 5_000_000_000L) {
+            val f = androidx.compose.runtime.withFrameNanos { it }; if (f - prev < 150_000_000L) smooth++ else smooth = 0; prev = f
+        }
+        ready.value = true
+    }
+    LaunchedEffect(ready.value) {
+        if (!ready.value) return@LaunchedEffect
+        delay(300)
         text.animateTo(1f, tween(800, easing = FastOutSlowInEasing))
     }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(ready.value) {
+        if (!ready.value) return@LaunchedEffect
         delay(WELCOME_MS - 500)
         out.animateTo(0f, tween(500))
         done()
@@ -84,7 +99,7 @@ fun WelcomeOverlay(moment: Greeting.Moment, name: String, line: String, onDone: 
             .clickable(remember { MutableInteractionSource() }, null) { done() }
     ) {
         // Video sin sonido (lo dibuja el chip de video, no el procesador). Si falla, queda el saludo escrito.
-        AndroidView(factory = { StageVideo(it, welcomeVideo(moment)) }, modifier = Modifier.fillMaxSize())
+        AndroidView(factory = { StageVideo(it, welcomeVideo(moment)) { rolling.value = true } }, modifier = Modifier.fillMaxSize())
         Column(Modifier.padding(start = 44.dp, top = 40.dp).graphicsLayer { alpha = text.value; translationY = (1f - text.value) * 24.dp.toPx() }) {
             Text(moment.hello + ",", color = Color.White, fontSize = 44.sp, fontWeight = FontWeight.Light, lineHeight = 50.sp)
             Text(name, color = Color.White, fontSize = 58.sp, fontWeight = FontWeight.Bold, lineHeight = 64.sp)
@@ -97,7 +112,7 @@ fun WelcomeOverlay(moment: Greeting.Moment, name: String, line: String, onDone: 
 }
 
 /** Reproduce el video llenando la pantalla, sin tocar la música que suena. */
-private class StageVideo(context: android.content.Context, private val res: Int) : TextureView(context), TextureView.SurfaceTextureListener {
+private class StageVideo(context: android.content.Context, private val res: Int, private val onFirst: () -> Unit) : TextureView(context), TextureView.SurfaceTextureListener {
     private var player: MediaPlayer? = null
     init { isOpaque = false; surfaceTextureListener = this }
 
@@ -116,7 +131,8 @@ private class StageVideo(context: android.content.Context, private val res: Int)
     }
     override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) = fill(w, h)
     override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean { runCatching { player?.release() }; player = null; return true }
-    override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
+    private var seen = false
+    override fun onSurfaceTextureUpdated(st: SurfaceTexture) { if (!seen) { seen = true; onFirst() } }
 
     /** El video es 1024×600: en otras proporciones se recorta, no se estira. */
     private fun fill(w: Int, h: Int) {

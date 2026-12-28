@@ -38,10 +38,19 @@ class CarStartTest {
         assertTrue("Dormida sin avisar que se apagó", StartRule.shouldGreet(mark(t0, 5 * hour, 5 * hour), mark(t0 + 9 * hour, 14 * hour, 5 * hour + min)))
     }
 
-    @Test fun alTanquear_noSaluda() {
-        assertFalse("Apagada del todo", StartRule.shouldGreet(mark(t0, 5 * hour), mark(t0 + 12 * min, min)))
-        assertFalse("Dormida", StartRule.shouldGreet(mark(t0, 5 * hour, 5 * hour, true), mark(t0 + 12 * min, 5 * hour + 12 * min, 5 * hour)))
+    @Test fun cadaPrendida_saluda_aunqueSeaCorta() {
+        assertTrue("Tanqueando, apagada del todo", StartRule.shouldGreet(mark(t0, 5 * hour), mark(t0 + 5 * min, min)))
+        assertTrue("Tanqueando, dormida", StartRule.shouldGreet(mark(t0, 5 * hour, 5 * hour, true), mark(t0 + 5 * min, 5 * hour + 5 * min, 5 * hour)))
+        assertTrue("Dormida sin avisar", StartRule.shouldGreet(mark(t0, 5 * hour, 5 * hour), mark(t0 + 10 * min, 5 * hour + 10 * min, 5 * hour + min)))
+        assertTrue("Viaje cortico y se reinició", StartRule.shouldGreet(mark(t0, 2 * min).copy(boot = 7), mark(t0 + 9 * min, 4 * min).copy(boot = 8)))
     }
+
+    @Test fun unParpadeo_oDarArranque_noSaludaDosVeces() {
+        assertFalse(StartRule.shouldGreet(mark(t0, 5 * hour, 5 * hour, true), mark(t0 + 20_000, 5 * hour + 20_000, 5 * hour + 20_000)))
+        assertFalse("Al dar arranque se reinició otra vez", StartRule.shouldGreet(mark(t0, 40_000).copy(boot = 8), mark(t0 + 50_000, 30_000).copy(boot = 9), greetedAt = t0))
+    }
+
+    @Test fun alInstalarUnaVersionNueva_saluda() = assertTrue(StartRule.shouldGreet(mark(t0, hour).copy(version = 129), mark(t0 + min, hour + min).copy(version = 130)))
 
     @Test fun conWazeDosHoras_noSaludaAlVolver() =
         assertFalse(StartRule.shouldGreet(mark(t0, hour), mark(t0 + 2 * hour, 3 * hour)))
@@ -64,7 +73,12 @@ class CarStartTest {
         w.touch(); assertEquals("Saludó al volver de otra app", 0L, w.started.value)
         app.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF)); shadowOf(Looper.getMainLooper()).idle()
         pass(Duration.ofMinutes(10)); app.sendBroadcast(Intent(Intent.ACTION_SCREEN_ON)); shadowOf(Looper.getMainLooper()).idle()
-        assertEquals("Saludó por apagar 10 minutos", 0L, w.started.value)
+        assertTrue("No saludó al prender", w.started.value > 0L); w.consume()
+        assertTrue(PowerWatch.note(app), "saludó" in PowerWatch.note(app))
+        // Radios que avisan la llave y no la pantalla
+        app.sendBroadcast(Intent("com.microntek.acc.off")); shadowOf(Looper.getMainLooper()).idle(); pass(Duration.ofMinutes(5))
+        app.sendBroadcast(Intent("com.microntek.acc.on")); shadowOf(Looper.getMainLooper()).idle()
+        assertTrue("No saludó con el aviso de la llave", w.started.value > 0L); w.consume()
         w.stop()
         // Toda la noche apagada: arranca Joy de nuevo
         app.getSharedPreferences("joy_power", Context.MODE_PRIVATE).edit().putBoolean("off", true).commit()

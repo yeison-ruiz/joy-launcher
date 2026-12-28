@@ -11,29 +11,30 @@ import android.os.SystemClock
 import kotlinx.coroutines.flow.MutableStateFlow
 import java.util.Calendar
 
-/** ¿Acabas de prender el carro después de un buen rato? Regla pura, sin Android. */
+/** ¿Acabas de prender el carro? Regla pura, sin Android. */
 object StartRule {
-    const val MIN_OFF_MS = 60 * 60_000L          // apagado menos de una hora (tanquear, una vuelta): no saluda
-    private const val IN_USE_MS = 30 * 60_000L
+    const val MIN_OFF_MS = 2 * 60_000L           // menos de dos minutos es un parpadeo, no una prendida
+    private const val AGAIN_MS = 90_000L         // al dar arranque algunas pantallas se reinician dos veces
 
     /**
      * Última señal de vida de la pantalla.
      * @param wall hora del reloj  @param elapsed ms desde que arrancó Android (cuenta dormida)
      * @param uptime ms despierta  @param screenOff si lo último fue apagarse la pantalla
+     * @param boot número de arranque de Android (0 = no se sabe)  @param version versión de Joy instalada
      */
-    data class Mark(val wall: Long, val elapsed: Long, val uptime: Long, val screenOff: Boolean)
+    data class Mark(val wall: Long, val elapsed: Long, val uptime: Long, val screenOff: Boolean, val boot: Int = 0, val version: Int = 0)
 
-    fun shouldGreet(last: Mark?, now: Mark): Boolean {
-        if (last == null) return true
-        if (now.elapsed >= last.elapsed) {
-            // No se ha reiniciado: manda el reloj interno, que no cambia cuando el internet corrige la hora
-            if (now.elapsed - last.elapsed < MIN_OFF_MS) return false
-            // Android cerró Joy mientras usabas otra app (Waze): la pantalla siguió despierta, el carro no se apagó
-            return last.screenOff || now.uptime - last.uptime < IN_USE_MS
-        }
-        // Arrancó de cero
-        val gap = now.wall - last.wall
-        return gap >= MIN_OFF_MS || gap < 0   // hora atrasada: el reloj se borró, o sea que estuvo sin corriente
+    /** @param greetedAt hora del reloj del último saludo (0 = nunca) */
+    fun shouldGreet(last: Mark?, now: Mark, greetedAt: Long = 0L): Boolean {
+        if (last == null) return true                        // primera vez que abres Joy
+        if (last.version != now.version) return true         // recién instalada o actualizada
+        val restarted = if (last.boot > 0 && now.boot > 0) last.boot != now.boot else now.elapsed < last.elapsed
+        if (restarted) return greetedAt == 0L || now.wall - greetedAt !in 0 until AGAIN_MS
+        // No se ha reiniciado: manda el reloj interno, que no cambia cuando el internet corrige la hora
+        val gap = now.elapsed - last.elapsed
+        if (gap < MIN_OFF_MS) return false
+        // Se apagó la pantalla o se durmió. Si siguió despierta era que usabas otra app (Waze): ahí no se saluda
+        return last.screenOff || gap - (now.uptime - last.uptime) >= MIN_OFF_MS
     }
 
     /** Recién prendida, algunas pantallas todavía no tienen la hora buena. */
@@ -41,7 +42,7 @@ object StartRule {
 }
 
 /** Está pendiente de cuándo se prende la pantalla del carro (arranque de cero o despertar). */
-class PowerWatch(context: Context) {
+class PowerWatch(context: Context, private val version: Int = com.yeison.joylauncher.BuildConfig.VERSION_CODE) {
     private val app = context.applicationContext
     private val sp = app.getSharedPreferences("joy_power", Context.MODE_PRIVATE)
     private val h = Handler(Looper.getMainLooper())
@@ -50,21 +51,29 @@ class PowerWatch(context: Context) {
     /** Momento (elapsedRealtime) en que se prendió el carro; 0 = nada por saludar. */
     val started = MutableStateFlow(0L)
 
-    private fun now(off: Boolean) = StartRule.Mark(System.currentTimeMillis(), SystemClock.elapsedRealtime(), SystemClock.uptimeMillis(), off)
+    private val boot = runCatching { android.provider.Settings.Global.getInt(app.contentResolver, android.provider.Settings.Global.BOOT_COUNT) }.getOrDefault(0)
+    private fun now(off: Boolean) = StartRule.Mark(System.currentTimeMillis(), SystemClock.elapsedRealtime(), SystemClock.uptimeMillis(), off, boot, version)
     private fun last(): StartRule.Mark? =
         if (!sp.contains("wall")) null
-        else StartRule.Mark(sp.getLong("wall", 0), sp.getLong("elapsed", 0), sp.getLong("uptime", 0), sp.getBoolean("off", false))
+        else StartRule.Mark(sp.getLong("wall", 0), sp.getLong("elapsed", 0), sp.getLong("uptime", 0), sp.getBoolean("off", false), sp.getInt("boot", 0), sp.getInt("version", 0))
     private fun save(m: StartRule.Mark) =
-        sp.edit().putLong("wall", m.wall).putLong("elapsed", m.elapsed).putLong("uptime", m.uptime).putBoolean("off", m.screenOff).apply()
+        sp.edit().putLong("wall", m.wall).putLong("elapsed", m.elapsed).putLong("uptime", m.uptime).putBoolean("off", m.screenOff)
+            .putInt("boot", m.boot).putInt("version", m.version).commit()   // ya mismo: el carro puede cortar la corriente
 
     /** Se llama al prender, al volver a la app y cada minuto. Primero mira cuánto pasó y después marca. */
     fun touch() {
         val m = now(false)
-        if (StartRule.shouldGreet(last(), m)) started.value = m.elapsed
+        if (StartRule.shouldGreet(last(), m, sp.getLong("greeted", 0))) started.value = m.elapsed
         save(m)
     }
 
-    fun consume() { started.value = 0L }
+    /** Ya se atendió. [greeted]: sí salió el saludo; si no, [why] dice por qué (se ve en Ajustes). */
+    fun consume(greeted: Boolean = true, why: String = "") {
+        started.value = 0L
+        val e = sp.edit().putString("note", if (greeted) "saludó" else "no saludó: $why").putLong("noteAt", System.currentTimeMillis())
+        if (greeted) e.putLong("greeted", System.currentTimeMillis())
+        e.apply()
+    }
 
     private val beat = object : Runnable {
         override fun run() {
@@ -76,14 +85,15 @@ class PowerWatch(context: Context) {
     }
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context?, i: Intent?) {
-            if (i?.action == Intent.ACTION_SCREEN_OFF) save(now(true)) else touch()
+            // Si ya estaba apagada, no se corre la hora en que se apagó
+            if (i?.action in OFF) { if (last()?.screenOff != true) save(now(true)) } else touch()
         }
     }
 
     fun start() {
         if (on) return
         on = true
-        runCatching { app.registerReceiver(receiver, IntentFilter().apply { addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_SCREEN_OFF) }) }
+        runCatching { androidx.core.content.ContextCompat.registerReceiver(app, receiver, IntentFilter().apply { (ON + OFF).forEach { addAction(it) } }, androidx.core.content.ContextCompat.RECEIVER_EXPORTED) }
         touch()
         h.postDelayed(beat, 60_000)
     }
@@ -93,6 +103,24 @@ class PowerWatch(context: Context) {
         on = false
         h.removeCallbacks(beat)
         runCatching { app.unregisterReceiver(receiver) }
+    }
+
+    companion object {
+        // Además de la pantalla, los avisos de llave (ACC) que usan distintas marcas de radios Android. La que no los tenga, no los manda
+        private val ON = listOf(Intent.ACTION_SCREEN_ON, "android.intent.action.ACC_ON", "com.microntek.acc.on", "com.fyt.boot.ACCON", "com.glsx.boot.ACCON",
+            "autochips.intent.action.QB_POWERON", "android.intent.action.ACTION_MT_COMMAND_SLEEP_OUT", "com.ts.main.uiwake")
+        private val OFF = listOf(Intent.ACTION_SCREEN_OFF, "android.intent.action.ACC_OFF", "com.microntek.acc.off", "com.fyt.boot.ACCOFF", "com.glsx.boot.ACCOFF",
+            "autochips.intent.action.QB_POWEROFF", "android.intent.action.ACTION_MT_COMMAND_SLEEP_IN")
+
+        /** "Ver el saludo" en Ajustes. */
+        val preview = MutableStateFlow(0)
+
+        /** Qué pasó la última vez que se prendió, para mostrarlo en Ajustes. */
+        fun note(c: Context): String {
+            val sp = c.getSharedPreferences("joy_power", Context.MODE_PRIVATE)
+            val what = sp.getString("note", null) ?: return "Todavía no he notado una prendida"
+            return "Última prendida: " + java.text.SimpleDateFormat("EEE d, h:mm a", java.util.Locale("es", "CO")).format(java.util.Date(sp.getLong("noteAt", 0))) + ", $what"
+        }
     }
 }
 
