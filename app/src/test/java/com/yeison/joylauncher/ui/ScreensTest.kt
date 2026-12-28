@@ -68,7 +68,8 @@ class ScreensTest {
     }
 
     /** La app completa abierta de cero: lo primero que se ve es la intro, y el mapa sale al tocar Navegar. */
-    @Config(qualifiers = "w840dp-h378dp-land-xhdpi")
+    // Otra versión de Android: así tiene su propio reloj de animaciones y no se cruza con las demás pruebas
+    @Config(sdk = [33], qualifiers = "w840dp-h378dp-land-xhdpi")
     @Test fun alAbrir_primeroLaIntro_yLuegoElMapa() {
         val c = Robolectric.buildActivity(ComponentActivity::class.java).setup(); val a = c.get()
         shadowOf(a.application).grantPermissions(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION, android.Manifest.permission.RECORD_AUDIO)
