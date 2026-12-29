@@ -23,20 +23,21 @@ class SpotifyPlayTest {
     private class Dev(val id: String, val name: String, val type: String, val here: Boolean)
 
     private var devices = listOf<Dev>()
-    private var afterOpen = listOf<Dev>()          // los que aparecen cuando se abre Spotify
+    private var afterWake = listOf<Dev>()          // los que aparecen cuando se despierta Spotify
     private var playCode = 204; private var playBody = ""
     private val played = java.util.Collections.synchronizedList(ArrayList<String>()); private val paused = java.util.Collections.synchronizedList(ArrayList<String>())
     @Volatile private var now: String? = null
     @Volatile private var sound = false
+    @Volatile private var woke = false
     private var lag = false          // Spotify demorado en contar qué suena
 
     @Before fun prende() {
         shadowOf(c.packageManager).installPackage(PackageInfo().apply { packageName = "com.spotify.music" })
         c.getSharedPreferences("spotify", 0).edit().clear().commit()
-        Spotify.pace = 0.01; Spotify.ear = { sound }; Spotify.openedAt = 0L; lag = false
+        Spotify.pace = 0.01; Spotify.ear = { sound }; woke = false; lag = false
         Spotify.fake = { method, url ->
             val p = url.substringBefore('?'); val dev = Regex("device_id=([^&]+)").find(url)?.groupValues?.get(1)
-            val list = if (shadowOf(c).peekNextStartedActivity()?.data != null) devices + afterOpen else devices
+            val list = if (woke) devices + afterWake else devices
             when {
                 p == "/me/player/devices" -> Spotify.Resp(200, """{"devices":[""" + list.joinToString(",") { """{"id":"${it.id}","name":"${it.name}","type":"${it.type}","is_active":false,"is_restricted":false}""" } + "]}")
                 p == "/me/player/play" -> { if (playCode == 204) { played += dev!!; now = dev; sound = list.first { it.id == dev }.here }; Spotify.Resp(playCode, playBody) }
@@ -49,7 +50,7 @@ class SpotifyPlayTest {
     @After fun apaga() { Spotify.fake = null; Spotify.pace = 1.0; Spotify.ear = { false } }
 
     private fun play(): Boolean = runBlocking {
-        val r = async(Dispatchers.IO) { Spotify.playContext(c, "spotify:playlist:1") {} }
+        val r = async(Dispatchers.IO) { Spotify.playContext(c, "spotify:playlist:1") { woke = true } }
         while (!r.isCompleted) { shadowOf(android.os.Looper.getMainLooper()).idle(); Thread.sleep(5) }
         r.await()
     }
@@ -67,11 +68,9 @@ class SpotifyPlayTest {
         assertTrue(play()); assertEquals("Volvió a probar en el celular", listOf("car"), played)
     }
 
-    @Test fun soloElComputador_noLaMandaAlla_abreSpotifyYSuena() {
-        devices = listOf(Dev("pc", "DESKTOP", "Computer", false)); afterOpen = listOf(Dev("car", "Android", "Tablet", true))
-        assertTrue(Spotify.lastError, play()); assertEquals(listOf("car"), played)
-        val back = generateSequence { shadowOf(c).nextStartedActivity }.toList().reversed()   // las entrega de la última a la primera
-        assertEquals("spotify:playlist:1", back.first().dataString); assertEquals("No volvió al mapa", "com.yeison.joylauncher.MainActivity", back.last().component?.className)
+    @Test fun soloElComputador_noLaMandaAlla_despiertaElDeAqui_sinSalirseDelMapa() {
+        devices = listOf(Dev("pc", "DESKTOP", "Computer", false)); afterWake = listOf(Dev("car", "Android", "Tablet", true))
+        assertTrue(Spotify.lastError, play()); assertEquals(listOf("car"), played); assertEquals("Abrió otra pantalla", 0, opened())
     }
 
     private fun opened() = generateSequence { shadowOf(c).nextStartedActivity }.count { it.data != null }
@@ -84,19 +83,14 @@ class SpotifyPlayTest {
         assertEquals("Se salió del mapa", 0, opened()); assertEquals(6, played.size)
     }
 
-    @Test fun siTocaAbrirlo_esUnaSolaVez() {
-        afterOpen = listOf(Dev("pc", "PC", "Computer", false))
-        assertFalse(play()); assertEquals(1, opened())
-        assertFalse(play()); assertFalse(play()); assertEquals("Volvió a sacarte del mapa", 0, opened()); assertTrue("Ábrelo una vez" in Spotify.lastError!!)
-    }
-
     @Test fun conMusicaSonando_siSeVaParaOtroEquipo_seDaCuenta() {
         sound = true; devices = listOf(Dev("cel", "Celular de Yeison", "Smartphone", false), Dev("car", "Android", "Tablet", true))
         assertTrue(Spotify.trace, play()); assertEquals("car", played.last()); assertEquals(listOf("cel"), paused)
     }
 
     @Test fun siNoSuena_loDice_conElDetalle() {
-        assertFalse(play()); assertTrue(Spotify.lastError!!, "misma cuenta" in Spotify.lastError!!); assertTrue(Spotify.trace, "abriendo Spotify" in Spotify.trace)
+        assertFalse(play()); assertTrue(Spotify.lastError!!, "dormido" in Spotify.lastError!!); assertTrue(Spotify.trace, "despertando" in Spotify.trace)
+        assertEquals("Te sacó del mapa", 0, opened())
     }
 
     @Test fun sinPremium_noDaVueltas() {

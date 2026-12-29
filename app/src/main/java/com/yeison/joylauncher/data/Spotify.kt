@@ -350,17 +350,6 @@ object Spotify {
             .getActiveSessions(android.content.ComponentName(c, com.yeison.joylauncher.media.MediaListenerService::class.java)).firstOrNull { it.packageName == SPOTIFY_PKG }
     }.getOrNull()
 
-    /** Cuándo se abrió la pantalla de Spotify por última vez. Una por salida: sacarte del mapa en cada canción no va. */
-    internal var openedAt = 0L
-    private const val OPEN_AGAIN_MS = 3 * 3_600_000L
-
-    /** Vuelve a Joy Launcher (al mapa) después de abrir Spotify un momento. */
-    private fun backToJoy(c: Context) {
-        val i = Intent(c, com.yeison.joylauncher.MainActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
-        runCatching { c.startActivity(i) }
-    }
-
     /** Abre la canción o la lista en la app de Spotify. */
     fun openApp(c: Context, uri: String): Boolean = runCatching {
         c.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(uri)).setPackage(SPOTIFY_PKG).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -404,8 +393,8 @@ object Spotify {
     }
 
     /**
-     * Pone algo aquí. Va de lo más discreto a lo más fuerte: 1) mandarlo al Spotify de esta pantalla; 2) despertarlo por detrás;
-     * 3) abrir Spotify unos segundos y volver. Solo dice que sí cuando de verdad suena.
+     * Pone algo aquí, siempre por detrás: 1) mandarlo al Spotify de esta pantalla; 2) despertarlo y volver a intentar;
+     * 3) pedírselo directo al Spotify instalado. Solo dice que sí cuando de verdad suena, y nunca abre otra pantalla.
      */
     internal suspend fun playBody(c: Context, body: JSONObject, wake: () -> Unit): Boolean {
         trace = ""
@@ -427,29 +416,16 @@ object Spotify {
         if (fatal()) return false
         step("despertando")
         withContext(Dispatchers.Main) { hold(c); session(c)?.transportControls?.play() ?: run { wake(); mediaButtonToSpotify(c) } }
-        for (n in 1..4) { rest(1000); if (round()) return true; if (fatal()) return false }
+        for (n in 1..8) { rest(1000); if (round()) return true; if (fatal()) return false }
         // Con el permiso de música se le puede pedir directo, sin pasar por internet
         session(c)?.let { m ->
             step("directo")
             withContext(Dispatchers.Main) { runCatching { m.transportControls.playFromUri(Uri.parse(uri), null) } }
             for (n in 1..16) { rest(300); if (ear(c)) { step("suena"); lastError = null; return true } }
         }
-        val clock = android.os.SystemClock.elapsedRealtime()
-        if (openedAt > 0 && clock - openedAt < OPEN_AGAIN_MS) { lastError = "Spotify se durmió en esta pantalla. Ábrelo una vez y vuelve"; return false }
-        openedAt = clock.coerceAtLeast(1)
-        step("abriendo Spotify")
-        wrong.clear()
-        val opened = withContext(Dispatchers.Main) {
-            runCatching { android.widget.Toast.makeText(c, "Despertando Spotify, ya vuelvo al mapa…", android.widget.Toast.LENGTH_LONG).show() }
-            openApp(c, uri)
-        }
-        if (!opened) { lastError = "No pude abrir Spotify"; return false }
-        var ok = false
-        for (n in 1..7) { rest(900); if (round()) { ok = true; break }; if (fatal()) break }
-        if (!ok && ear(c)) { ok = true; step("suena") }
-        withContext(Dispatchers.Main) { backToJoy(c) }
-        if (!ok && lastError == null) lastError = "Spotify no apareció en esta pantalla. Ábrelo y revisa que estés con la misma cuenta"
-        return ok
+        // Hasta aquí: Joy nunca te saca del mapa por su cuenta. Si quieres abrirlo, es tu botón
+        if (lastError == null) lastError = "Spotify sigue dormido en esta pantalla. Toca “Abrir en Spotify” para despertarlo"
+        return false
     }
 
     /** Toca una canción del panel: suena esa y siguen las demás (así "siguiente" funciona). */

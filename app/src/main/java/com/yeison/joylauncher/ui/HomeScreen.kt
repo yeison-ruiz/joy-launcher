@@ -564,6 +564,13 @@ fun HomeScreen(media: MediaHub, location: LocationHub, fresh: Boolean = false) {
             else reply(Spotify.lastError ?: "No encontré $what")
         }
     }
+    // Al prender el carro se despierta a Spotify por detrás, para que esté listo cuando escojas una canción
+    val spotifyOn by Spotify.connected.collectAsState()
+    LaunchedEffect(introRun, spotifyOn) {
+        if (!spotifyOn) return@LaunchedEffect
+        Spotify.hold(context); delay(90_000)
+        if (!musicSplit) Spotify.release(context)      // si no vas a oír música, se le devuelve la memoria al mapa
+    }
     // Volviste de conectar tu cuenta: se abre la música
     val justConnected by Spotify.justConnected.collectAsState()
     LaunchedEffect(justConnected) { if (justConnected) { Spotify.justConnected.value = false; musicSplit = true } }
