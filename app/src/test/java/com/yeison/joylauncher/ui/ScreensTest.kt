@@ -17,6 +17,7 @@ import androidx.compose.material.icons.rounded.TurnRight
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.zIndex
@@ -75,6 +76,17 @@ class ScreensTest {
             android.util.Base64.encodeToString(o.toByteArray(), android.util.Base64.NO_WRAP).chunked(3000).forEach { println("SHOT:$name:$it") }
         }
         assertTrue("$name salió vacía (${colors.size} colores)", colors.size > 60)
+    }
+
+    @Test fun letreros() {
+        val ctx = org.robolectric.RuntimeEnvironment.getApplication(); val art = SignArt(ctx, 3f)
+        val all = listOf("trancon" to "Trancón", "lento" to "Tráfico lento", "lluvia" to "Lluvia", "aguacero" to "Aguacero").map { (i, t) ->
+            art.draw(com.yeison.joylauncher.data.RoadSign(com.google.android.gms.maps.model.LatLng(0.0, 0.0), i, t, if (i[0] == 'l' && i != "lento" || i == "aguacero") "en unos 15 min" else "400 m")) }
+        shot("letreros") {
+            androidx.compose.foundation.layout.Column(Modifier.fillMaxSize().background(Color(0xFF333E72))) {
+                all.forEach { androidx.compose.foundation.Image(it.asImageBitmap(), null) }
+            }
+        }
     }
 
     @Test fun intro() = shot("intro", 9000) {

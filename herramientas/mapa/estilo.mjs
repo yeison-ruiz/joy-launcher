@@ -5,7 +5,7 @@ const W=(a,b,c,d)=>['interpolate',['exponential',1.6],['zoom'],12,a,15,b,17,c,19
 const cls=(...c)=>['match',['get','class'],c,true,false]
 const minor=cls('minor','service','busway'),mid=cls('tertiary','secondary'),big=cls('primary','trunk'),mot=cls('motorway')
 const nom=['coalesce',['get','name:es'],['get','name']]
-const iconos=Object.keys(JSON.parse(fs.readFileSync(out+'/iconos.json'))).filter(k=>!k.startsWith('flecha'))
+const iconos=Object.keys(JSON.parse(fs.readFileSync(out+'/iconos.json'))).filter(k=>!/^(flecha|flecha_dia|trancon|lento|lluvia|aguacero)$/.test(k))
 const KEY=['case',['in',['get','subclass'],['literal',iconos]],['get','subclass'],['in',['get','class'],['literal',iconos]],['get','class'],'x']
 const vacio={type:'geojson',data:{type:'FeatureCollection',features:[]}}
 const P={
@@ -16,7 +16,7 @@ for(const[n,p]of Object.entries(P)){
  const line=(id,f,color,w,extra={})=>({id,type:'line',source:'calles','source-layer':'transportation',filter:f,layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':color,'line-width':w,...extra}})
  const ruta=(id,color)=>({id,type:'line',source:id,layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':color,'line-width':W(5,8,22,64)}})
  const s={version:8,name:'Joy '+n,glyphs:'asset://mapa/letras/{fontstack}/{range}.pbf',sprite:'asset://mapa/iconos',
- sources:{calles:'__CALLES__',ruta:vacio,tramos:vacio,destino:vacio,lugares:vacio},
+ sources:{calles:'__CALLES__',ruta:vacio,tramos:vacio,destino:vacio,lugares:vacio,avisos:vacio},
  layers:[{id:'piso',type:'background',paint:{'background-color':p.piso}},
  {id:'verde',type:'fill',source:'calles','source-layer':'landcover',filter:cls('grass','wood','farmland'),paint:{'fill-color':p.verde,'fill-opacity':['interpolate',['linear'],['zoom'],10,.35,15,p.vo]}},
  {id:'uso',type:'fill',source:'calles','source-layer':'landuse',filter:cls('commercial','retail','school','university','hospital','industrial','stadium'),paint:{'fill-color':p.uso}},
@@ -34,6 +34,7 @@ for(const[n,p]of Object.entries(P)){
  {id:'ciudades',type:'symbol',source:'calles','source-layer':'place',maxzoom:14,filter:cls('city'),layout:{'text-field':nom,'text-font':['joy600'],'text-size':24},paint:{'text-color':p.ciudad,...halo}},
  {id:'destino-halo',type:'circle',source:'destino',paint:{'circle-radius':16,'circle-color':'#ff4d5e','circle-opacity':.25}},
  {id:'destino',type:'circle',source:'destino',paint:{'circle-radius':8,'circle-color':'#ff4d5e','circle-stroke-color':'#ffffff','circle-stroke-width':3}},
+ {id:'avisos',type:'symbol',source:'avisos',layout:{'icon-image':['get','i'],'icon-anchor':'bottom','icon-allow-overlap':true,'icon-padding':2,'icon-size':['interpolate',['linear'],['zoom'],11,.8,16,1]}},
  {id:'lugares',type:'circle',source:'lugares',paint:{'circle-radius':13,'circle-color':'#10141b','circle-stroke-color':'#6ee7b7','circle-stroke-width':2.5,'circle-pitch-alignment':'viewport'}},
  {id:'lugares-num',type:'symbol',source:'lugares',layout:{'text-field':['get','n'],'text-font':['joy600'],'text-size':13,'text-allow-overlap':true,'text-ignore-placement':true},paint:{'text-color':'#ffffff'}}]}
  fs.writeFileSync(`${out}/${n}.json`,JSON.stringify(s))}

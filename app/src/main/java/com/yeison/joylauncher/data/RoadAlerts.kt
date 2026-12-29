@@ -90,8 +90,9 @@ class CurveCoach(private val curves: List<Curve>) {
 
 /** Lluvia en el camino (Open-Meteo, gratis). Es un pronóstico, no un radar: por eso dice "puede". */
 object RainAhead {
-    data class Stop(val at: LatLng, val minutes: Int)
-    data class Rain(val minutes: Int, val heavy: Boolean)
+    data class Stop(val at: LatLng, val minutes: Int, val meters: Double = 0.0)
+    /** [meters]: en qué punto de la ruta, desde el inicio. */
+    data class Rain(val minutes: Int, val heavy: Boolean, val meters: Double = 0.0)
     const val WET = 0.25           // mm en 15 minutos
     const val HEAVY = 1.5
 
@@ -101,7 +102,7 @@ object RainAhead {
         if (left < 6000 || metersPerSec <= 1) return emptyList()
         val reach = minOf(left, metersPerSec * 75 * 60)
         val n = (reach / 5000).toInt().coerceIn(2, 6)
-        return (0..n).map { i -> val m = reach * i / n; Stop(geo.at(along + m, 0.0).snapped, (m / metersPerSec / 60).toInt()) }
+        return (0..n).map { i -> val m = reach * i / n; Stop(geo.at(along + m, 0.0).snapped, (m / metersPerSec / 60).toInt(), along + m) }
     }
 
     fun url(stops: List<Stop>): String {
@@ -124,7 +125,7 @@ object RainAhead {
         if (mm(0, nowSec) >= WET) return null
         for (i in 1 until stops.size) {
             val x = mm(i, nowSec + stops[i].minutes * 60L)
-            if (x >= WET) return Rain(stops[i].minutes, x >= HEAVY)
+            if (x >= WET) return Rain(stops[i].minutes, x >= HEAVY, stops[i].meters)
         }
         return null
     }

@@ -891,6 +891,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub, fresh: Boolean = false) {
         if (askReplyTick > 0) { delay(2200); if (pendingReply != null && !listening) startListening() }
     }
     // ---- Curvas cerradas y lluvia en el camino ----
+    var rainAhead by remember { mutableStateOf<com.yeison.joylauncher.data.RainAhead.Rain?>(null) }
     var roadBanner by remember { mutableStateOf<String?>(null) }
     if (com.yeison.joylauncher.data.Features.ROAD_ALERTS) {
         var coach by remember { mutableStateOf<com.yeison.joylauncher.data.CurveCoach?>(null) }
@@ -908,14 +909,16 @@ fun HomeScreen(media: MediaHub, location: LocationHub, fresh: Boolean = false) {
             r.voice?.let { voice.say(it) }
         }
         LaunchedEffect(destination) {
+            rainAhead = null
             if (destination == null) return@LaunchedEffect
             delay(45_000)     // primero "Ruta lista" y el primer giro
             var toldAt = 0L
             while (true) {
                 val g = geo; val p = progress; val r = route
-                if (g != null && p != null && r != null && r.seconds > 0 && System.currentTimeMillis() - toldAt > 40 * 60_000L) {
+                if (g != null && p != null && r != null && r.seconds > 0) {
                     val rain = com.yeison.joylauncher.data.RainAhead.check(com.yeison.joylauncher.data.RainAhead.stops(g, p.along, r.meters.toDouble() / r.seconds))
-                    if (rain != null) {
+                    rainAhead = rain?.takeIf { geo === g }      // el letrero en el mapa; con la voz se avisa una sola vez
+                    if (rain != null && System.currentTimeMillis() - toldAt > 40 * 60_000L) {
                         // Espera un momento libre: ni encima de un giro ni de otra frase
                         var t = 0
                         while (t++ < 60 && (voice.isSpeaking || listening || (progress?.metersToNext ?: 1e9) < 300)) delay(1000)
@@ -1198,6 +1201,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub, fresh: Boolean = false) {
                         picks = nearbyPlaces.orEmpty().map { it.latLng },
                         progressAt = progressAt,
                         speedKmh = speed,
+                        rain = rainAhead,
                         coveredLeft = if (musicSplit) with(density) { mapH.dp.toPx() * MUSIC_FADE }.toInt() else 0,
                     )
                 } else {

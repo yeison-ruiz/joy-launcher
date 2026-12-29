@@ -16,6 +16,11 @@ jobs:
         with: { distribution: temurin, java-version: "17" }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: "8.11.1" }
+      - name: Rutas de ejemplo
+        run: |
+          mkdir -p app/src/debug/assets/paseo && cd app/src/debug/assets/paseo
+          r(){ curl -sSf "https://router.project-osrm.org/route/v1/driving/$2?overview=full&geometries=geojson" -o $1.json; }
+          r armenia "-75.6755,4.5315;-75.6690,4.5410"; r bogota "-74.0672,4.6660;-74.0480,4.6690"; r pereira "-75.6720,4.5600;-75.6946,4.8133"; ls -la
       - run: gradle assembleDebug assembleRelease --no-daemon -q
       - run: ls -la app/build/outputs/apk/*/*.apk && pip install -q pillow
       - name: Permitir KVM
@@ -28,5 +33,5 @@ jobs:
           arch: x86_64
           target: google_apis
           ram-size: 3072M
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          emulator-options: -skin 1024x600 -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: bash herramientas/mapa/pantalla.sh

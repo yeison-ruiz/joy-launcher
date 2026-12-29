@@ -27,7 +27,7 @@ class FreeMapTest {
     @Test fun losDosEstilos_traenTodo_yEnElMismoOrden() {
         val night = layers(style("noche")).map { it.getString("id") }; val day = layers(style("dia")).map { it.getString("id") }
         assertEquals(night, day); assertEquals("Capas repetidas", night.size, night.toSet().size)
-        for (id in listOf("c1", "c2", "c3", "c4", "ruta", "tramos", "nombres", "negocios", "barrios", "destino", "lugares")) assertTrue("Falta $id", id in night)
+        for (id in listOf("c1", "c2", "c3", "c4", "ruta", "tramos", "nombres", "negocios", "barrios", "destino", "lugares", "avisos")) assertTrue("Falta $id", id in night)
         assertTrue("La ruta tapa los nombres", night.indexOf("ruta") < night.indexOf("nombres"))
         assertTrue("La ruta queda debajo de la calle", night.indexOf("ruta") > night.indexOf("c4"))
     }
@@ -45,13 +45,13 @@ class FreeMapTest {
 
     @Test fun losIconos_existenEnLaHoja() {
         for (sfx in listOf("", "@2x")) {
-            val j = JSONObject(File(dir, "iconos$sfx.json").readText()); val pic = javax.imageio.ImageIO.read(File(dir, "iconos$sfx.png"))
-            for (k in j.keys()) j.getJSONObject(k).let { assertTrue("$k por fuera", it.getInt("x") + it.getInt("width") <= pic.width && it.getInt("y") + it.getInt("height") <= pic.height) }
+            val j = JSONObject(File(dir, "iconos$sfx.json").readText()); val png = java.nio.ByteBuffer.wrap(File(dir, "iconos$sfx.png").readBytes()); val w = png.getInt(16); val h = png.getInt(20)
+            for (k in j.keys()) j.getJSONObject(k).let { assertTrue("$k por fuera", it.getInt("x") + it.getInt("width") <= w && it.getInt("y") + it.getInt("height") <= h) }
             val used = HashSet<String>()
             fun walk(a: JSONArray) { for (i in 0 until a.length()) when (val v = a.get(i)) { is JSONArray -> if (v.optString(0) == "literal") v.getJSONArray(1).let { l -> for (x in 0 until l.length()) used += l.getString(x) } else walk(v) } }
             layers(style("noche")).first { it.getString("id") == "negocios" }.getJSONObject("layout").getJSONArray("icon-image").let { walk(it) }
             assertTrue(used.size > 30); for (u in used) assertTrue("Falta el icono $u", j.has(u))
-            assertTrue(j.has("flecha") && j.has("flecha_dia"))
+            for (k in listOf("trancon", "lento", "lluvia", "aguacero")) assertTrue("Falta $k", j.has(k)); assertTrue(j.has("flecha") && j.has("flecha_dia"))
         }
     }
 
@@ -97,6 +97,27 @@ class FreeMapTest {
         val c = CamCatch(a, 0); assertTrue(c.mix(b, 0).near(a)); assertTrue(c.mix(b, 650).near(b)); assertTrue(c.done(650)); assertFalse(c.done(600))
         var z = 15.0; for (t in 0L..650L step 20) { val m = c.mix(b, t); assertTrue(m.zoom >= z); z = m.zoom }
         assertTrue(b.near(b)); assertFalse(b.near(b.copy(bearing = 21.0)))
+    }
+
+    @Test fun trancones_unLetreroPorCadaUno_yElQueYaPaso_no() {
+        val pts = (0..100).map { LatLng(4.5 + it * 1e-3, -75.6) }; val geo = RouteGeometry(pts, emptyList())       // un punto cada 110 m
+        val spans = listOf(TrafficSpan(0, 10, "NORMAL"), TrafficSpan(10, 14, "SLOW"), TrafficSpan(14, 24, "TRAFFIC_JAM"), TrafficSpan(24, 40, "NORMAL"),
+            TrafficSpan(40, 41, "TRAFFIC_JAM"), TrafficSpan(41, 60, "NORMAL"), TrafficSpan(60, 66, "SLOW"))
+        val s = RoadSigns.traffic(geo, spans, 0.0)
+        assertEquals(listOf("trancon", "lento"), s.map { it.icon }); assertEquals("1,5 km", s[0].detail); assertEquals("650 m", s[1].detail)
+        assertEquals(4.51, s[0].at.latitude, 1e-6)
+        assertEquals("El que ya estás viviendo no sale", listOf("lento"), RoadSigns.traffic(geo, spans, geo.alongAt(12)).map { it.icon })
+        assertTrue(RoadSigns.traffic(geo, spans, geo.total).isEmpty())
+    }
+
+    @Test fun lluvia_seClavaDondeEmpieza_yDesapareceAlPasar() {
+        val pts = (0..300).map { LatLng(4.5 + it * 1e-3, -75.6) }; val geo = RouteGeometry(pts, emptyList())
+        val stops = RainAhead.stops(geo, 1000.0, 15.0); val now = 1_800_000_000L
+        fun spot(mm: Double) = JSONObject().put("minutely_15", JSONObject().put("time", JSONArray((1..8).map { now + it * 900L })).put("precipitation", JSONArray(List(8) { mm })))
+        val rain = RainAhead.read(JSONArray(stops.mapIndexed { i, _ -> spot(if (i >= 3) 2.0 else 0.0) }).toString(), stops, now)!!
+        val s = RoadSigns.rain(geo, rain, 1000.0)!!
+        assertEquals("aguacero", s.icon); assertEquals(0.0, RouteGeometry.dist(s.at, stops[3].at), 5.0)
+        assertNull(RoadSigns.rain(geo, rain, stops[3].meters)); assertNull(RoadSigns.rain(geo, null, 0.0))
     }
 
     @Test fun descargas_dentroDeLasReglas() {

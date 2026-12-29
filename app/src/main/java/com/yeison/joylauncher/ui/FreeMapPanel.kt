@@ -111,6 +111,7 @@ fun FreeMapPanel(
     progressAt: Long = 0L,
     speedKmh: Int = 0,
     coveredLeft: Int = 0,
+    rain: com.yeison.joylauncher.data.RainAhead.Rain? = null,
 ) {
     val ctx = LocalContext.current
     val prefs = remember { Prefs(ctx) }
@@ -212,6 +213,20 @@ fun FreeMapPanel(
         }
         if (style !== st) return@LaunchedEffect
         st.data("ruta", FeatureCollection.fromFeature(line)); st.data("tramos", FeatureCollection.fromFeatures(spans))
+    }
+    // Letreros en el camino: trancones y lluvia
+    val art = remember { SignArt(ctx) }
+    val geo = remember(route) { route?.takeIf { it.points.size >= 2 }?.let { RouteGeometry(it.points, emptyList()) } }
+    LaunchedEffect(style, geo, rain, ((progress?.along ?: 0.0) / 60).toInt()) {
+        val st = style ?: return@LaunchedEffect
+        val g = geo; val r = route
+        if (g == null || r == null) { st.data("avisos", nothing); return@LaunchedEffect }
+        val along = progress?.along ?: 0.0
+        val signs = withContext(Dispatchers.Default) { com.yeison.joylauncher.data.RoadSigns.traffic(g, r.traffic, along) + listOfNotNull(com.yeison.joylauncher.data.RoadSigns.rain(g, rain, along)) }
+        runCatching {
+            signs.forEach { if (st.getImage(it.key) == null) st.addImage(it.key, art.draw(it)) }
+            st.data("avisos", FeatureCollection.fromFeatures(signs.map { s -> Feature.fromGeometry(Point.fromLngLat(s.at.longitude, s.at.latitude)).also { it.addStringProperty("i", s.key) } }))
+        }
     }
     LaunchedEffect(style, destination) {
         style?.data("destino", destination?.let { FeatureCollection.fromFeature(Feature.fromGeometry(Point.fromLngLat(it.latLng.longitude, it.latLng.latitude))) } ?: nothing)

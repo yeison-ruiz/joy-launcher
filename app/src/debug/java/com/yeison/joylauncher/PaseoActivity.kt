@@ -27,11 +27,11 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import kotlin.random.Random
 
-/** adb shell am start -n com.yeison.joylauncher/.PaseoActivity --es de lng,lat --es a lng,lat --ez ruta true --es tema night --ez plano false --ei kmh 40 */
+/** adb shell am start -n com.yeison.joylauncher/.PaseoActivity --es viaje armenia --ez ruta true --es tema night --ez plano false --ei kmh 40 */
 class PaseoActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val from = intent.getStringExtra("de") ?: "-75.6755,4.5315"; val to = intent.getStringExtra("a") ?: "-75.6690,4.5410"
+        val trip = intent.getStringExtra("viaje") ?: "armenia"
         val withRoute = intent.getBooleanExtra("ruta", true); val kmh = intent.getIntExtra("kmh", 40); val skip = intent.getIntExtra("salto", 0).toDouble()
         Prefs(this).mapTheme = intent.getStringExtra("tema") ?: "night"
         Log.i("PASEO", "mapa libre disponible: ${FreeMap.available(this)}")
@@ -42,7 +42,7 @@ class PaseoActivity : ComponentActivity() {
             var at by remember { mutableStateOf(0L) }
             LaunchedEffect(Unit) {
                 val p = withContext(Dispatchers.IO) {
-                    val j = JSONObject(java.net.URL("https://router.project-osrm.org/route/v1/driving/$from;$to?overview=full&geometries=geojson").readText())
+                    val j = JSONObject(assets.open("paseo/$trip.json").bufferedReader().readText())
                         .getJSONArray("routes").getJSONObject(0).getJSONObject("geometry").getJSONArray("coordinates")
                     (0 until j.length()).map { LatLng(j.getJSONArray(it).getDouble(1), j.getJSONArray(it).getDouble(0)) }
                 }
@@ -60,9 +60,12 @@ class PaseoActivity : ComponentActivity() {
                     delay(1000); along = (along + kmh / 3.6).coerceAtMost(geo.total)
                 }
             }
-            val route = remember(pts) { pts?.takeIf { withRoute }?.let { RouteInfo(it, 600, 3000) } }
+            val route = remember(pts) { pts?.takeIf { withRoute }?.let { RouteInfo(it, 600, 3000, traffic = RouteGeometry(it, emptyList()).let { g ->
+                fun near(m: Double) = it.indices.firstOrNull { i -> g.alongAt(i) >= m } ?: it.lastIndex
+                listOf(com.yeison.joylauncher.data.TrafficSpan(near(skip + 330), near(skip + 850), "TRAFFIC_JAM")) }) } }
             FreeMapPanel(location = loc, is3D = !intent.getBooleanExtra("plano", false), follow = true, onUserMoved = {}, route = route,
-                destination = route?.let { Place("Destino", "", it.points.last()) }, progress = prog, progressAt = at, speedKmh = kmh)
+                destination = route?.let { Place("Destino", "", it.points.last()) }, progress = prog, progressAt = at, speedKmh = kmh,
+                rain = if (intent.getBooleanExtra("lluvia", false)) com.yeison.joylauncher.data.RainAhead.Rain(12, false, skip + 1500) else null)
         }
     }
 }
