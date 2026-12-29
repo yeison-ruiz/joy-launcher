@@ -10,11 +10,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      # El Android simulado de las pruebas pesa mucho y a veces no baja: se guarda
-      - uses: actions/cache@v4
-        with:
-          path: ~/.m2/repository/org/robolectric
-          key: robolectric-4.14.1-33-34
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -26,7 +21,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.m2/repository/org/robolectric
-          key: robolectric-4.14.1-31-34
+          key: robolectric-4.14.1-33-34
       - name: Pruebas unitarias
         env:
           JOY_SHOTS: 1

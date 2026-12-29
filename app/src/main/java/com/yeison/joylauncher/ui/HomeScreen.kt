@@ -1317,7 +1317,8 @@ fun HomeScreen(media: MediaHub, location: LocationHub, fresh: Boolean = false) {
                 Column(
                     Modifier
                         .align(Alignment.TopEnd)
-                        .padding(top = 190.dp, end = 14.dp)
+                        // En pantallas bajitas (celular acostado) va más arriba: si no, la barra de Joy lo tapa
+                        .padding(top = if (mapH in 1f..480f) 72.dp else 190.dp, end = if (mapH in 1f..480f) 76.dp else 14.dp)
                         .width(340.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
