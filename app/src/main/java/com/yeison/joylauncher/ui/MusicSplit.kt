@@ -67,6 +67,12 @@ fun Modifier.underMusic(on: Boolean) = this.layout { m, c ->
     layout(c.maxWidth, c.maxHeight) { p.place(-extra, 0) }
 }
 
+/** Fondo redondeado a la izquierda que se deshace hacia el mapa: nunca se le ve el borde derecho. */
+private fun Modifier.melt(color: Color, corner: androidx.compose.ui.unit.Dp) = drawBehind {
+    val r = androidx.compose.ui.geometry.CornerRadius(corner.toPx())
+    drawRoundRect(Brush.horizontalGradient(*softFade(color, 0.25f, 0.92f)), cornerRadius = r)
+}
+
 /** La tarjeta [i] se va desvaneciendo al pasar por el borde, encima del mapa. */
 private fun Modifier.fadeOut(state: androidx.compose.foundation.lazy.LazyListState, i: Int) = graphicsLayer {
     val info = state.layoutInfo; val it = info.visibleItemsInfo.firstOrNull { v -> v.index == i } ?: return@graphicsLayer
@@ -141,7 +147,7 @@ fun MusicSplit(media: MediaHub, driving: Boolean, startTab: Int = 0, listening: 
                     onPlay = { l, i -> play(l[i].uri, l[i].name) { Spotify.playList(ctx, l, i, wake) } })
                 else -> Column(Modifier.fillMaxSize()) {
                     Player(deck)
-                    Row(Modifier.fillMaxWidth().padding(start = 40.dp, end = 90.dp).height(52.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                    Row(Modifier.fillMaxWidth().padding(start = 40.dp, end = 86.dp).height(80.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                         Column(Modifier.width(IntrinsicSize.Max).padding(vertical = 4.dp)) {
                             Text("Playlists", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Medium, fontFamily = Neon.letter, maxLines = 1)
                             Spacer(Modifier.height(5.dp)); Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(Neon.Red))
@@ -152,7 +158,7 @@ fun MusicSplit(media: MediaHub, driving: Boolean, startTab: Int = 0, listening: 
                             Chip("Buscar", Icons.Rounded.Search) { if (driving) onMic() else searching = true }
                         }
                         Spacer(Modifier.weight(1f))
-                        NeonButton(Icons.Rounded.Mic, "Pedir una canción", 50.dp, if (listening) Neon.Red else Color(0x24FFFFFF), onMic, glow = listening)
+                        MicButton(76.dp, listening, onMic, "Pedir una canción")
                     }
                     Box(Modifier.fillMaxWidth().weight(1f).padding(top = 10.dp, bottom = 18.dp)) {
                         if (!connected) Connect(onConnect = relog, onOpen = { Apps.launch(ctx, Apps.SPOTIFY) })
@@ -170,10 +176,10 @@ fun MusicSplit(media: MediaHub, driving: Boolean, startTab: Int = 0, listening: 
                 }
             }
             fail?.let { (msg, detail, uri) ->
-                Failed(msg, detail, Modifier.align(Alignment.BottomCenter).padding(bottom = 20.dp, start = 20.dp, end = 60.dp), onOpen = { fail = null; if (!Spotify.openApp(ctx, uri)) note = "No pude abrir Spotify" }, onClose = { fail = null })
+                Failed(msg, detail, Modifier.align(Alignment.BottomCenter).padding(bottom = 20.dp, start = 20.dp, end = 110.dp), onOpen = { fail = null; if (!Spotify.openApp(ctx, uri)) note = "No pude abrir Spotify" }, onClose = { fail = null })
             } ?: (busy ?: note ?: message?.takeIf { it.isNotBlank() })?.let {
                 Text(it, color = Color.White, fontSize = 18.sp, fontFamily = Neon.letter, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp).widthIn(max = 520.dp).clip(RoundedCornerShape(24.dp)).background(Color(0xF7221624)).border(1.dp, Neon.Red.copy(alpha = 0.6f), RoundedCornerShape(24.dp)).padding(horizontal = 22.dp, vertical = 13.dp))
+                    modifier = Modifier.align(Alignment.BottomStart).padding(start = 22.dp, bottom = 24.dp).widthIn(max = 420.dp).clip(RoundedCornerShape(24.dp)).background(Color(0xF7221624)).border(1.dp, Neon.Red.copy(alpha = 0.6f), RoundedCornerShape(24.dp)).padding(horizontal = 22.dp, vertical = 13.dp))
             }
         }
     }
@@ -279,7 +285,7 @@ private fun SearchPage(deck: Deck, picked: String?, driving: Boolean, listening:
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { kb?.hide() }), modifier = Modifier.fillMaxWidth())
                 }
             }
-            NeonButton(Icons.Rounded.Mic, "Pedir una canción", 58.dp, if (listening) Neon.Red else Color(0x24FFFFFF), onMic, glow = listening)
+            MicButton(74.dp, listening, onMic, "Pedir una canción")
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             val r = found
@@ -303,16 +309,19 @@ private fun Back(onClick: () -> Unit) = NeonButton(Icons.Rounded.ArrowBack, "Vol
 @Composable
 private fun SongList(l: List<Spotify.SpTrack>, deck: Deck, picked: String?, state: androidx.compose.foundation.lazy.LazyListState, more: Boolean, onPlay: (Int) -> Unit) {
     val cur = Actions.norm(deck.title)
-    LazyColumn(state = state, contentPadding = PaddingValues(start = 22.dp, end = 70.dp, top = 6.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxSize()) {
+    LazyColumn(state = state, contentPadding = PaddingValues(start = 22.dp, end = 0.dp, top = 6.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxSize()) {
         itemsIndexed(l, key = { _, t -> t.uri }) { i, t ->
             val on = if (cur.isNotEmpty()) Actions.norm(t.name) == cur else picked == t.uri
-            Row(Modifier.press { onPlay(i) }.fillMaxWidth().height(70.dp).clip(RoundedCornerShape(20.dp)).background(if (on) Neon.Red.copy(alpha = 0.24f) else Color.Transparent).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(56.dp).clip(RoundedCornerShape(15.dp))) { Cover(t.image, i, Modifier.fillMaxSize(), 26) }
+            Row(Modifier.press { onPlay(i) }.fillMaxWidth().height(70.dp).then(if (on) Modifier.melt(Neon.Red.copy(alpha = 0.42f), 20.dp) else Modifier).padding(start = 8.dp, end = 118.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(56.dp).clip(RoundedCornerShape(15.dp))) {
+                    Cover(t.image, i, Modifier.fillMaxSize(), 26)
+                    // La que suena se marca en su carátula, no con una caja encima del mapa
+                    if (on) Box(Modifier.fillMaxSize().background(Color(0x99000000)), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.GraphicEq, "Sonando", tint = Color.White, modifier = Modifier.size(32.dp)) }
+                }
                 Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
                     Text(t.name, color = Color.White, fontSize = 21.sp, lineHeight = 24.sp, fontWeight = FontWeight.Medium, fontFamily = Neon.letter, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(t.artist, color = if (on) Neon.Rose else Color(0x99FFFFFF), fontSize = 16.sp, fontWeight = FontWeight.Light, fontFamily = Neon.letter, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                if (on) Icon(Icons.Rounded.GraphicEq, "Sonando", tint = Neon.Red, modifier = Modifier.padding(end = 8.dp).size(30.dp))
             }
         }
         if (more) item { Box(Modifier.fillMaxWidth().height(56.dp), contentAlignment = Alignment.Center) { Text("Trayendo más…", color = Color(0x80FFFFFF), fontSize = 17.sp, fontFamily = Neon.letter) } }
@@ -370,8 +379,8 @@ private fun DeckArt(d: Deck, icon: Int) {
 /** Lo que suena, en una barra: para no perderlo mientras escoges. */
 @Composable
 private fun Mini(d: Deck) {
-    Box(Modifier.fillMaxWidth().height(92.dp).padding(start = 18.dp, end = 66.dp, top = 6.dp, bottom = 12.dp)) {
-        Row(Modifier.fillMaxSize().clip(CircleShape).background(Color(0xE6170F1B)).border(1.dp, Color(0x24FFFFFF), CircleShape).padding(start = 9.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Box(Modifier.fillMaxWidth().height(92.dp).padding(start = 18.dp, top = 6.dp, bottom = 12.dp)) {
+        Row(Modifier.fillMaxSize().melt(Color(0xF0281524), 37.dp).padding(start = 9.dp, end = 96.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(56.dp).drawBehind {
                 // El avance de la canción, alrededor de la carátula
                 drawCircle(Color(0x30FFFFFF), style = androidx.compose.ui.graphics.drawscope.Stroke(4.dp.toPx()))
@@ -392,10 +401,10 @@ private fun Mini(d: Deck) {
 @Composable
 private fun Player(d: Deck) {
     val ctx = LocalContext.current
-    Row(Modifier.fillMaxWidth().height(318.dp).padding(start = 22.dp, top = 12.dp, end = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(286.dp), contentAlignment = Alignment.Center) {
+    Row(Modifier.fillMaxWidth().height(302.dp).padding(start = 22.dp, top = 10.dp, end = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(280.dp), contentAlignment = Alignment.Center) {
             PulseRing({ d.progress }, { d.beat }, d.playing, Neon.Red, Modifier)
-            Box(Modifier.press { Apps.launch(ctx, d.app.ifBlank { Apps.SPOTIFY }) }.size(198.dp).clip(CircleShape)) { DeckArt(d, 74) }
+            Box(Modifier.press { Apps.launch(ctx, d.app.ifBlank { Apps.SPOTIFY }) }.size(194.dp).clip(CircleShape)) { DeckArt(d, 74) }
         }
         Column(Modifier.weight(1f).padding(start = 18.dp)) {
             val title = d.title.ifBlank { "Escoge algo para empezar" }; val artist = d.artist

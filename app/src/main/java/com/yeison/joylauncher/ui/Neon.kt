@@ -7,7 +7,16 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,6 +59,34 @@ fun NeonButton(icon: ImageVector, label: String, size: Dp, color: Color, onClick
     Box((if (onClick != null) Modifier.press(onClick) else Modifier).size(size).then(if (glow) Modifier.glow(color) else Modifier).clip(CircleShape).background(color), contentAlignment = Alignment.Center) {
         Icon(icon, label, tint = tint, modifier = Modifier.size(iconSize))
     }
+}
+
+/** Los colores de la voz: del azul de navegar al rojo de la música. */
+private val Voice = listOf(Neon.Blue, Color(0xFF7A3DF0), Neon.Red)
+
+/**
+ * El micrófono de Joy, el mismo en toda la app: grande, con los dos colores y un aro que lo separa del fondo.
+ * Mientras te escucha salen ondas de él; en reposo no se anima nada. [onClick] null: lo toca el que lo contiene.
+ */
+@Composable
+fun MicButton(size: Dp, listening: Boolean, onClick: (() -> Unit)?, label: String = "Hablar", icon: ImageVector = Icons.Rounded.Mic) {
+    var t by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(listening) {
+        t = 0f; if (!listening) return@LaunchedEffect
+        val start = withFrameNanos { it }
+        while (true) withFrameNanos { t = (it - start) / 1_600_000_000f }
+    }
+    Box((if (onClick != null) Modifier.press(onClick) else Modifier).size(size).drawBehind {
+        val r = this.size.minDimension / 2
+        if (listening) for (k in 0..1) {
+            val p = (t + k * 0.5f) % 1f
+            drawCircle(Brush.linearGradient(Voice), r * (1f + 0.42f * p), alpha = 0.45f * (1f - p))
+        } else drawCircle(Brush.radialGradient(0f to Voice[1].copy(alpha = 0.55f), 0.6f to Voice[1].copy(alpha = 0.3f), 1f to Color.Transparent, center = center, radius = r * 1.4f), r * 1.4f)
+        drawCircle(Brush.linearGradient(Voice), r)
+        // Brillo arriba y aro fino: se ve como un botón y no como un dibujo plano
+        drawCircle(Brush.verticalGradient(0f to Color(0x47FFFFFF), 0.55f to Color.Transparent), r)
+        drawCircle(Color(0x73FFFFFF), r - 1.dp.toPx(), style = Stroke(2.dp.toPx()))
+    }, contentAlignment = Alignment.Center) { Icon(icon, label, tint = Color.White, modifier = Modifier.size(size * 0.54f)) }
 }
 
 /** El ecualizador alrededor de la carátula. Las rayas rojas marcan por dónde va la canción. */

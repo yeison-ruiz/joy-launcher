@@ -57,7 +57,6 @@ import com.yeison.joylauncher.data.Departure
 import com.yeison.joylauncher.data.Greeting
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.ui.graphics.Brush
@@ -156,10 +155,8 @@ fun WelcomeOverlay(
                 Text(when { listening && heard.isNotBlank() -> "“$heard”"; listening -> "Te escucho…"; else -> "¿Qué hacemos hoy?" },
                     color = if (listening) Color.White else Neon.Mist, fontSize = 23.sp, fontWeight = FontWeight.Light, fontFamily = Neon.letter, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 420.dp))
             }
-            Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 36.dp).graphicsLayer { alpha = left.value.coerceIn(0f, 1f) }) {
-                Box(Modifier.press(onMic).size(68.dp).then(if (listening) Modifier.glow(Color.White, 1.8f, 0.45f) else Modifier).clip(CircleShape).background(if (listening) Color.White else Color(0x24FFFFFF)).border(1.dp, Color(0x40FFFFFF), CircleShape), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.Mic, "Hablar", tint = if (listening) Stage else Color.White, modifier = Modifier.size(30.dp))
-                }
+            Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 26.dp).graphicsLayer { alpha = left.value.coerceIn(0f, 1f) }) {
+                MicButton(90.dp, listening, onMic)
             }
         }
     }

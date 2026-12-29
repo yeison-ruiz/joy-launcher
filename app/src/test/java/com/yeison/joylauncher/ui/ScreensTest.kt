@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.zIndex
+import androidx.compose.ui.unit.dp
 import com.yeison.joylauncher.data.Greeting
 import com.yeison.joylauncher.data.Spotify
 import com.yeison.joylauncher.media.MediaHub
@@ -148,6 +149,7 @@ class ScreensTest {
         Spotify.library.keep(Spotify.LIKED.uri, Spotify.Songs(List(9) { Spotify.SpTrack(listOf("Vivir mi vida", "Noche en la montaña", "Una canción con el nombre bien largo")[it % 3], "Los del Camino", "t$it", null) }, null, 9))
         shot("megusta", 1200) { Split(1, com.yeison.joylauncher.media.NowPlaying("Noche en la montaña", "Los del Camino", isPlaying = true, durationMs = 220_000)) }
         shot("buscar") { Split(2) }
+        shot("microfonos", 700) { Row(Modifier.fillMaxSize().drawBehind { drawRect(Color(0xFF0B0F18)) }, androidx.compose.foundation.layout.Arrangement.SpaceEvenly, androidx.compose.ui.Alignment.CenterVertically) { MicButton(160.dp, false, {}); MicButton(160.dp, true, {}) } }
         Spotify.disconnect(c)
     }
 

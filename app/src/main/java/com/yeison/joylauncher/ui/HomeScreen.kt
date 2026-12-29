@@ -1443,7 +1443,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub, fresh: Boolean = false) {
                     )
                 }
                 if (nearbyPlaces == null) {
-                    val spot = Modifier.align(Alignment.BottomEnd).padding(start = 270.dp, end = 14.dp, bottom = 146.dp)
+                    val spot = Modifier.align(Alignment.BottomEnd).padding(start = 270.dp, end = 14.dp, bottom = 156.dp)
                     val back = resumeTo
                     if (restAsk != null) AskCard(
                         restAsk!!.substringAfter(". "), restAsk!!.substringBefore(". "), "Ver sitios",
@@ -1458,7 +1458,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub, fresh: Boolean = false) {
                     visible = leaving.isNotEmpty() && resumeTo == null && destination == null && nearbyPlaces == null && aiAnswer == null,
                     enter = slideInHorizontally { it / 2 } + fadeIn(),
                     exit = fadeOut(),
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(start = 270.dp, end = 14.dp, bottom = 146.dp)
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(start = 270.dp, end = 14.dp, bottom = 156.dp)
                 ) {
                     // Mientras se desvanece sigue mostrando los que había
                     val kept = remember { mutableStateOf(leaving) }
@@ -1478,7 +1478,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub, fresh: Boolean = false) {
                     Row(
                         Modifier
                             .align(Alignment.BottomEnd)
-                            .padding(start = 270.dp, end = 14.dp, bottom = 146.dp)
+                            .padding(start = 270.dp, end = 14.dp, bottom = 156.dp)
                             .widthIn(max = 400.dp)
                             .clip(RoundedCornerShape(20.dp))
                             .background(Brush.linearGradient(listOf(Color(0xF52A2440), Color(0xF51B1D24))))
@@ -2455,12 +2455,12 @@ private fun AssistantBar(
             }
         }
     }
-    val pill = RoundedCornerShape(34.dp)
+    val pill = RoundedCornerShape(40.dp)
     Column(modifier.widthIn(max = 400.dp).fillMaxWidth()) {
         Row(
             Modifier
                 .fillMaxWidth()
-                .height(70.dp)
+                .height(80.dp)
                 .shadow(20.dp, pill, ambientColor = Color(0x66000000), spotColor = Color(0x66000000))
                 .clip(pill)
                 .background(Color(0xFA0F1319))
@@ -2511,26 +2511,7 @@ private fun AssistantBar(
                 Text(text, color = Color.White, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, lineHeight = 20.sp)
             }
             Spacer(Modifier.width(8.dp))
-            Box(Modifier.size(58.dp), contentAlignment = Alignment.Center) {
-                if (listening) {
-                    Box(
-                        Modifier.size(58.dp)
-                            .graphicsLayer { val k = 1f + 0.12f * pulse; scaleX = k; scaleY = k; alpha = 1f - 0.6f * pulse }
-                            .border(2.dp, Color(0xFF2A4A8F), CircleShape)
-                    )
-                }
-                Box(
-                    Modifier.size(52.dp).clip(CircleShape).background(if (listening) blue else Color.White),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        if (listening) Icons.Rounded.Stop else Icons.Rounded.Mic,
-                        if (listening) "Dejar de escuchar" else "Hablar",
-                        tint = if (listening) Color.White else Color(0xFF05070A),
-                        modifier = Modifier.size(25.dp)
-                    )
-                }
-            }
+            MicButton(66.dp, listening, null, if (listening) "Dejar de escuchar" else "Hablar", if (listening) Icons.Rounded.Stop else Icons.Rounded.Mic)
         }
         Spacer(Modifier.height(8.dp))
         // Accesos rápidos
