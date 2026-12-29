@@ -1,0 +1,399 @@
+package com.yeison.joylauncher.ui
+
+import android.graphics.RectF
+import android.os.SystemClock
+import android.widget.FrameLayout
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import com.google.android.gms.maps.model.LatLng
+import com.yeison.joylauncher.data.ArrowMotion
+import com.yeison.joylauncher.data.BrakeSense
+import com.yeison.joylauncher.data.Cam
+import com.yeison.joylauncher.data.CamCatch
+import com.yeison.joylauncher.data.CarPose
+import com.yeison.joylauncher.data.CarSize
+import com.yeison.joylauncher.data.Features
+import com.yeison.joylauncher.data.FreeMap
+import com.yeison.joylauncher.data.LocationHub
+import com.yeison.joylauncher.data.MapMotion
+import com.yeison.joylauncher.data.OfflineMaps
+import com.yeison.joylauncher.data.Place
+import com.yeison.joylauncher.data.Prefs
+import com.yeison.joylauncher.data.Progress
+import com.yeison.joylauncher.data.RoadMatcher
+import com.yeison.joylauncher.data.RoadQueryPolicy
+import com.yeison.joylauncher.data.RouteAlign
+import com.yeison.joylauncher.data.RouteGeometry
+import com.yeison.joylauncher.data.RouteInfo
+import com.yeison.joylauncher.data.RouteLock
+import com.yeison.joylauncher.data.Sun
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import org.maplibre.android.MapLibre
+import org.maplibre.android.camera.CameraPosition
+import org.maplibre.android.camera.CameraUpdateFactory
+import org.maplibre.android.geometry.LatLngBounds
+import org.maplibre.android.gestures.MoveGestureDetector
+import org.maplibre.android.gestures.StandardScaleGestureDetector
+import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.MapLibreMapOptions
+import org.maplibre.android.maps.MapView
+import org.maplibre.android.maps.Style
+import org.maplibre.android.offline.OfflineManager
+import org.maplibre.android.style.layers.LineLayer
+import org.maplibre.android.style.layers.PropertyFactory
+import org.maplibre.android.style.sources.GeoJsonSource
+import org.maplibre.geojson.Feature
+import org.maplibre.geojson.FeatureCollection
+import org.maplibre.geojson.LineString
+import org.maplibre.geojson.MultiLineString
+import org.maplibre.geojson.Point
+import android.location.Location
+
+private typealias MapLatLng = org.maplibre.android.geometry.LatLng
+
+/** ¿Toca mapa de día? Automático: de 6 a. m. a 6 p. m. */
+private fun isDay(prefs: Prefs): Boolean = when (prefs.mapTheme) {
+    "day" -> true
+    "night" -> false
+    else -> java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) in 6..17
+}
+
+internal fun routeColor(key: String): String = when (key) {
+    "pearl" -> "#ffffff"
+    "mint" -> "#7fe0bb"
+    "lavender" -> "#c9befa"
+    else -> "#4A97FF"
+}
+
+/** Calles que el mapa ya dibujó alrededor de un punto (sin internet). Sin ciclorrutas, senderos ni carril de TransMilenio. */
+private fun roadsAround(m: MapLibreMap, lat: Double, lng: Double, ahead: Boolean): List<List<DoubleArray>> {
+    val p = m.projection.toScreenLocation(MapLatLng(lat, lng)); val r = 220f
+    val lines = ArrayList<List<DoubleArray>>()
+    fun add(l: List<Point>) { lines += l.map { doubleArrayOf(it.latitude(), it.longitude()) } }
+    for (f in m.queryRenderedFeatures(RectF(p.x - r, p.y - (if (ahead) 380f else r), p.x + r, p.y + r), "c1", "c2", "c3", "c4")) {
+        if (f.hasProperty("class") && f.getStringProperty("class") == "busway") continue
+        when (val g = f.geometry()) { is LineString -> add(g.coordinates()); is MultiLineString -> g.coordinates().forEach { add(it) }; else -> {} }
+    }
+    return lines
+}
+
+private fun List<LatLng>.shape() = LineString.fromLngLats(map { Point.fromLngLat(it.longitude, it.latitude) })
+private val nothing: FeatureCollection get() = FeatureCollection.fromFeatures(emptyList<Feature>())
+private fun Style.data(id: String, f: FeatureCollection) { getSourceAs<GeoJsonSource>(id)?.setGeoJson(f) }
+
+@Composable
+fun FreeMapPanel(
+    location: Location?,
+    is3D: Boolean,
+    follow: Boolean,
+    onUserMoved: () -> Unit,
+    route: RouteInfo?,
+    destination: Place?,
+    progress: Progress?,
+    onLongPress: ((LatLng) -> Unit)? = null,
+    picks: List<LatLng> = emptyList(),
+    progressAt: Long = 0L,
+    speedKmh: Int = 0,
+    coveredLeft: Int = 0,
+) {
+    val ctx = LocalContext.current
+    val prefs = remember { Prefs(ctx) }
+    val moved = rememberUpdatedState(onUserMoved)
+    val longPress = rememberUpdatedState(onLongPress)
+    var map by remember { mutableStateOf<MapLibreMap?>(null) }
+    var style by remember { mutableStateOf<Style?>(null) }
+    var styleTick by remember { mutableIntStateOf(0) }
+    var themeTick by remember { mutableIntStateOf(0) }
+    var baseZoom by remember { mutableStateOf(prefs.freeZoom) }
+    var carScale by remember { mutableStateOf(prefs.carScale) }
+    val motion = remember { MapMotion() }
+    val car = remember { CarView(ctx) }
+    /** El dedo está mandando: la cámara no se mueve sola aunque la pantalla todavía no se haya enterado. */
+    val finger = remember { booleanArrayOf(false) }
+
+    val view = remember {
+        FreeMap.opening(ctx)
+        MapLibre.getInstance(ctx)
+        // OpenFreeMap pide máximo 4 descargas a la vez
+        org.maplibre.android.module.http.HttpRequestUtil.setOkHttpClient(okhttp3.OkHttpClient.Builder().dispatcher(okhttp3.Dispatcher().apply { maxRequestsPerHost = 4 }).build())
+        runCatching { OfflineManager.getInstance(ctx).setMaximumAmbientCacheSize(300L * 1024 * 1024, null) }
+        val o = MapLibreMapOptions.createFromAttributes(ctx).attributionEnabled(false).logoEnabled(false).compassEnabled(false)
+            .foregroundLoadColor(android.graphics.Color.parseColor(if (isDay(prefs)) "#eceff5" else "#333e72"))
+            .camera(CameraPosition.Builder().target(prefs.lastSpot()).zoom(if (is3D) prefs.freeZoom.toDouble() else FLAT_ZOOM).tilt(if (is3D) TILT else 0.0).build())
+        MapView(ctx, o).also { mv ->
+            mv.onCreate(null)
+            mv.getMapAsync { m ->
+                runCatching { mv.setMaximumFps(30) }
+                m.addOnMapLongClickListener { p -> longPress.value?.invoke(LatLng(p.latitude, p.longitude)); true }
+                m.addOnMoveListener(object : MapLibreMap.OnMoveListener {
+                    override fun onMoveBegin(detector: MoveGestureDetector) { finger[0] = true; moved.value() }
+                    override fun onMove(detector: MoveGestureDetector) {}
+                    override fun onMoveEnd(detector: MoveGestureDetector) {}
+                })
+                m.addOnScaleListener(object : MapLibreMap.OnScaleListener {
+                    override fun onScaleBegin(detector: StandardScaleGestureDetector) { finger[0] = true; moved.value() }
+                    override fun onScale(detector: StandardScaleGestureDetector) {}
+                    override fun onScaleEnd(detector: StandardScaleGestureDetector) {
+                        // Se recuerda el zoom que escogiste con los dedos
+                        val z = m.cameraPosition.zoom.toFloat().coerceIn(14.5f, 20f); baseZoom = z; prefs.freeZoom = z
+                    }
+                })
+                map = m
+            }
+        }
+    }
+    AndroidView(modifier = Modifier.fillMaxSize(), factory = { c -> FrameLayout(c).apply { addView(view); addView(car) } })
+
+    // El mapa duerme cuando Joy no está en pantalla
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(owner) {
+        val o = LifecycleEventObserver { _, e ->
+            when (e) {
+                Lifecycle.Event.ON_START -> view.onStart()
+                Lifecycle.Event.ON_RESUME -> view.onResume()
+                Lifecycle.Event.ON_PAUSE -> view.onPause()
+                Lifecycle.Event.ON_STOP -> view.onStop()
+                else -> {}
+            }
+        }
+        owner.lifecycle.addObserver(o)
+        onDispose { owner.lifecycle.removeObserver(o); view.onPause(); view.onStop(); view.onDestroy() }
+    }
+    DisposableEffect(Unit) {
+        val l = Prefs.listen(ctx) { carScale = prefs.carScale; themeTick++ }
+        onDispose { Prefs.unlisten(ctx, l) }
+    }
+
+    // Noche y día: se revisa cada 5 minutos y cuando cambias el ajuste
+    var day by remember { mutableStateOf(isDay(prefs)) }
+    LaunchedEffect(themeTick) { while (true) { day = isDay(prefs); delay(300_000) } }
+    var sourceTick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(map) { if (map != null && FreeMap.refresh(ctx)) sourceTick++ }
+    LaunchedEffect(map, day, sourceTick) {
+        val m = map ?: return@LaunchedEffect
+        car.dark = !day; car.invalidate()
+        style = null
+        m.setStyle(Style.Builder().fromJson(FreeMap.style(ctx, day))) { style = it; styleTick++ }
+    }
+    // Abrió bien: si algún día no abre, la próxima vez Joy usa el mapa de Google
+    LaunchedEffect(styleTick) { if (styleTick > 0) { delay(6000); FreeMap.opened(ctx) } }
+    LaunchedEffect(style, themeTick) { style?.getLayerAs<LineLayer>("ruta")?.setProperties(PropertyFactory.lineColor(routeColor(prefs.routeColor))) }
+
+    // La ruta centrada en las calles que dibuja el mapa. Se afina a medida que avanzas y el mapa carga lo que viene
+    val align = remember(route) { route?.takeIf { it.points.size >= 2 }?.let { RouteAlign(RouteGeometry(it.points, emptyList())) } }
+    var alignTick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(style, align, ((progress?.along ?: 0.0) / 40).toInt(), alignTick) {
+        val st = style ?: return@LaunchedEffect
+        val r = route
+        if (r == null || align == null) { st.data("ruta", nothing); st.data("tramos", nothing); return@LaunchedEffect }
+        val from = ((progress?.along ?: 0.0) - 12).coerceAtLeast(0.0)
+        // La ruta trae miles de puntos: se arma aparte para no trabar el carro
+        val (line, spans) = withContext(Dispatchers.Default) {
+            Feature.fromGeometry(align.line(from).shape()) to r.traffic.filter { it.speed != "NORMAL" }.mapNotNull { sp ->
+                val a = maxOf(align.metersAt(sp.startIdx), from); val b = align.metersAt(sp.endIdx)
+                if (b - a < 5) null else Feature.fromGeometry(align.line(a, b).shape()).also { it.addStringProperty("c", if (sp.speed == "TRAFFIC_JAM") "jam" else "slow") }
+            }
+        }
+        if (style !== st) return@LaunchedEffect
+        st.data("ruta", FeatureCollection.fromFeature(line)); st.data("tramos", FeatureCollection.fromFeatures(spans))
+    }
+    LaunchedEffect(style, destination) {
+        style?.data("destino", destination?.let { FeatureCollection.fromFeature(Feature.fromGeometry(Point.fromLngLat(it.latLng.longitude, it.latLng.latitude))) } ?: nothing)
+    }
+    // Lugares cercanos: se marcan con su número y la cámara los encuadra todos
+    LaunchedEffect(style, picks) {
+        val st = style ?: return@LaunchedEffect
+        st.data("lugares", FeatureCollection.fromFeatures(picks.mapIndexed { i, p -> Feature.fromGeometry(Point.fromLngLat(p.longitude, p.latitude)).also { it.addStringProperty("n", "${i + 1}") } }))
+        val m = map
+        if (picks.isNotEmpty() && m != null) runCatching {
+            finger[0] = true
+            val d = ctx.resources.displayMetrics.density
+            val all = LatLngBounds.Builder()
+            (picks + listOfNotNull(location?.let { LatLng(it.latitude, it.longitude) })).forEach {
+                all.include(MapLatLng(it.latitude - 0.0008, it.longitude - 0.0008)); all.include(MapLatLng(it.latitude + 0.0008, it.longitude + 0.0008))
+            }
+            m.moveCamera(CameraUpdateFactory.paddingTo(0.0, 0.0, 0.0, 0.0))
+            val pad = intArrayOf((60 * d).toInt() + coveredLeft, (90 * d).toInt(), ((if (coveredLeft > 0) 60 else 340) * d).toInt(), (110 * d).toInt())
+            m.getCameraForLatLngBounds(all.build(), pad, 0.0, 0.0)?.let { cam ->
+                m.easeCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder(cam).zoom(minOf(cam.zoom, 16.5)).build()), 700)
+            }
+        }
+    }
+
+    // Calles del mapa a la memoria, en su propio ciclo (parqueado no llegan ubicaciones nuevas)
+    var roadsReady by remember { mutableStateOf(RoadMatcher.roadCount > 0) }
+    val curLoc = rememberUpdatedState(location)
+    val curProgress = rememberUpdatedState(progress)
+    val curAlign = rememberUpdatedState(align)
+    LaunchedEffect(map, style) {
+        val m = map ?: return@LaunchedEffect
+        if (style == null) return@LaunchedEffect
+        val policy = RoadQueryPolicy()
+        var kept = false
+        while (true) {
+            val l = curLoc.value; val pr = curProgress.value
+            val now = SystemClock.elapsedRealtime()
+            val onRoute = pr != null && pr.offRouteMeters <= 25
+            if (l != null && policy.shouldQuery(now, l.latitude, l.longitude, RoadMatcher.roadCount, onRoute)) {
+                policy.queried(now, l.latitude, l.longitude)
+                val lines = runCatching { roadsAround(m, l.latitude, l.longitude, ahead = onRoute) }.getOrDefault(emptyList())
+                if (lines.isNotEmpty()) {
+                    withContext(Dispatchers.Default) { RoadMatcher.addLines(lines, l.latitude, l.longitude) }
+                    roadsReady = true
+                    if (!kept) { kept = true; prefs.saveSpot(l.latitude, l.longitude) }
+                }
+                val al = curAlign.value; val net = RoadMatcher.roads
+                if (al != null && net != null && withContext(Dispatchers.Default) { al.update(curProgress.value?.along ?: 0.0, net) }) alignTick++
+            }
+            delay(500)
+        }
+    }
+    // Un rato después de abrir, guarda tu zona para cuando no haya señal (una sola vez)
+    LaunchedEffect(style != null, location != null) {
+        if (style == null || location == null) return@LaunchedEffect
+        delay(45_000)
+        curLoc.value?.let { runCatching { OfflineMaps.keepZone(ctx, LatLng(it.latitude, it.longitude)) } }
+    }
+
+    // A dónde debe ir el carro con cada lectura del GPS
+    val arrow = remember { ArrowMotion() }
+    val routeLock = remember { RouteLock() }
+    LaunchedEffect(location, progress?.snapped, progressAt, is3D, roadsReady, baseZoom) {
+        val l = location ?: return@LaunchedEffect
+        // Llegó una lectura nueva pero el avance en la ruta todavía es el de la anterior: ya viene en camino.
+        if (progress != null && progressAt != l.elapsedRealtimeNanos) return@LaunchedEffect
+        val now = SystemClock.elapsedRealtime()
+        val moving = l.hasSpeed() && l.speed > 1.5f
+        val plan = arrow.plan(l.elapsedRealtimeNanos / 1_000_000L, now, if (l.hasSpeed()) l.speed else 0f)
+        val onRoute = routeLock.onRoute(progress)
+        val cur = if (motion.ready) motion.car(now).heading else 0.0
+        val heading: Double
+        val spot: LatLng
+        if (onRoute && progress != null) {
+            RoadMatcher.reset()
+            val pts = route?.points
+            if (pts != null && progress.segIndex < pts.size - 1) {
+                val (p, b) = ArrowMotion.walk(pts, progress.segIndex, progress.snapped, plan.meters)
+                spot = align?.place(p, progress.along + plan.meters) ?: p; heading = b
+            } else { spot = align?.place(progress.snapped, progress.along) ?: progress.snapped; heading = progress.bearing.toDouble() }
+        } else {
+            val m = RoadMatcher.match(l.latitude, l.longitude, if (l.hasAccuracy()) l.accuracy else 20f,
+                if (l.hasSpeed()) l.speed else 0f, if (moving && l.hasBearing()) l.bearing else null, System.currentTimeMillis())
+            val next = if (m != null && moving) RoadMatcher.ahead(plan.meters) else null
+            when {
+                next != null -> { spot = next.first; heading = next.second }
+                m != null -> { spot = m.first; heading = if (moving) m.second else cur }
+                else -> {
+                    heading = if (moving && l.hasBearing()) l.bearing.toDouble() else cur
+                    val here = LatLng(l.latitude, l.longitude)
+                    spot = if (moving && l.hasBearing()) ArrowMotion.straight(here, heading, plan.meters) else here
+                }
+            }
+        }
+        val at = arrow.noReverse(spot, heading)
+        val kmh = if (l.hasSpeed()) l.speed * 3.6f else 0f
+        val zoom = if (!is3D) FLAT_ZOOM else (baseZoom - when { kmh > 90 -> 1.1f; kmh > 60 -> 0.6f; kmh > 40 -> 0.25f; else -> 0f }).toDouble()
+        motion.go(now, CarPose(at.latitude, at.longitude, heading), zoom, plan.durationMs)
+    }
+
+    // Un solo reloj para el carro y la cámara
+    val following = rememberUpdatedState(follow)
+    val three = rememberUpdatedState(is3D)
+    val covered = rememberUpdatedState(coveredLeft)
+    val size = rememberUpdatedState(carScale)
+    LaunchedEffect(follow) { if (follow) finger[0] = false }
+    LaunchedEffect(map) {
+        val m = map ?: return@LaunchedEffect
+        var catching: CamCatch? = null
+        var last: Cam? = null
+        var wasFollowing = false
+        var was3D = three.value; var wasLeft = -1; var wasH = -1
+        var drawnAt = 0L
+        while (true) {
+            withFrameMillis { }
+            val now = SystemClock.elapsedRealtime()
+            if (now - drawnAt < 30) continue
+            drawnAt = now
+            val w = view.width; val h = view.height
+            if (!motion.ready || w == 0 || h == 0) continue
+            val pose = motion.car(now)
+            val left = covered.value; val d3 = three.value
+            val go = following.value && !finger[0]
+            var x = 0f; var y = 0f; var locked = false
+            var bearing = 0.0
+            runCatching {
+                if (go) {
+                    val goal = Cam(pose.lat, pose.lng, motion.zoom(now), if (d3) TILT else 0.0, if (d3) motion.viewBearing(now) else 0.0,
+                        left.toDouble(), if (d3) h * TOP else 0.0, if (d3) h * BOTTOM else 0.0)
+                    if (last != null && (!wasFollowing || was3D != d3 || wasLeft != left || wasH != h)) {
+                        val c = m.cameraPosition; val p = c.padding
+                        catching = c.target?.let { CamCatch(Cam(it.latitude, it.longitude, c.zoom, c.tilt, c.bearing, p?.getOrNull(0) ?: 0.0, p?.getOrNull(1) ?: 0.0, p?.getOrNull(3) ?: 0.0), now) }
+                    }
+                    if (catching?.done(now) == true) catching = null
+                    val cam = catching?.mix(goal, now) ?: goal
+                    if (last?.near(cam) != true || !wasFollowing) {
+                        m.moveCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(MapLatLng(cam.lat, cam.lng)).zoom(cam.zoom).tilt(cam.tilt).bearing(cam.bearing)
+                            .padding(cam.left, cam.top, 0.0, cam.bottom).build()))
+                        last = cam
+                    }
+                    was3D = d3; wasLeft = left; wasH = h
+                    bearing = cam.bearing; locked = catching == null
+                    if (locked) { x = ((cam.left + w) / 2).toFloat(); y = ((cam.top + h - cam.bottom) / 2).toFloat() }
+                } else bearing = m.cameraPosition.bearing
+                wasFollowing = go
+                if (!locked) m.projection.toScreenLocation(MapLatLng(pose.lat, pose.lng)).let { x = it.x; y = it.y }
+                val unit = h / 600f * CarSize.of(size.value, d3) / 18f
+                car.creditsLeft = 14f * ctx.resources.displayMetrics.density + left
+                car.place(x, y, pose.heading, bearing, m.cameraPosition.tilt < 25, unit)
+            }
+        }
+    }
+    CarLights(car, location, speedKmh)
+}
+
+/** Farolas de noche y luz roja al frenar. */
+@Composable
+private fun CarLights(car: CarView, location: Location?, speedKmh: Int) {
+    val loc = rememberUpdatedState(location)
+    val kmh = rememberUpdatedState(speedKmh)
+    LaunchedEffect(Unit) {
+        if (!Features.LIGHTS) return@LaunchedEffect
+        val brake = BrakeSense()
+        var night = false; var checkedAt = 0L; var sampledAt = 0L; var braking = false
+        while (true) {
+            val now = SystemClock.elapsedRealtime(); val l = loc.value
+            if (l != null && (checkedAt == 0L || now - checkedAt > 60_000)) { checkedAt = now; night = Sun.lampsOn(System.currentTimeMillis(), l.latitude, l.longitude) }
+            if (now - sampledAt >= 250) { sampledAt = now; braking = brake.update(now, kmh.value, l?.provider != LocationHub.GUESSED && l?.provider != LocationHub.BLIND) }
+            fun near(was: Float, on: Boolean, step: Float) = if (on) minOf(1f, was + step) else maxOf(0f, was - step)
+            val a = near(car.lamps, night, 0.12f); val b = near(car.brake, braking, 0.34f)
+            val changing = a != car.lamps || b != car.brake
+            car.lamps = a; car.brake = b
+            delay(if (changing) 50 else 250)
+        }
+    }
+}
+
+private const val TILT = 56.0
+private const val TOP = 0.46
+private const val BOTTOM = 0.04
+private const val FLAT_ZOOM = 16.6
+
+/** Último sitio conocido: el mapa abre ahí de una, sin pasar por el mundo entero. */
+private fun Prefs.lastSpot(): MapLatLng = spot?.split(",")?.mapNotNull { it.toDoubleOrNull() }?.takeIf { it.size == 2 }?.let { MapLatLng(it[0], it[1]) } ?: MapLatLng(4.5350, -75.6757)
+private fun Prefs.saveSpot(lat: Double, lng: Double) { spot = "%.4f,%.4f".format(java.util.Locale.US, lat, lng) }

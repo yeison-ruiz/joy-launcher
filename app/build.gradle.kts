@@ -26,14 +26,15 @@ android {
         versionCode = runNumber
         versionName = "1.$runNumber"
         // Solo procesadores ARM (pantallas de carro y celulares): la APK pesa menos
-        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+            if (System.getenv("JOY_EMULADOR") != null) abiFilters += "x86_64"
+        }
         manifestPlaceholders["MAPS_API_KEY"] = mapsKey
         buildConfigField("boolean", "HAS_MAPS_KEY", if (mapsKey.isNotBlank()) "true" else "false")
         buildConfigField("String", "MAPS_KEY", "\"$mapsKey\"")
         val spotifyId = System.getenv("SPOTIFY_CLIENT_ID")?.takeIf { it.isNotBlank() } ?: "b7afc3c826124967bcb86340a1461043"
         buildConfigField("String", "SPOTIFY_CLIENT_ID", "\"$spotifyId\"")
-        val mapboxToken = System.getenv("MAPBOX_TOKEN") ?: ""
-        buildConfigField("String", "MAPBOX_TOKEN", "\"$mapboxToken\"")
         val groqKey = System.getenv("GROQ_API_KEY") ?: ""
         buildConfigField("String", "GROQ_KEY", "\"$groqKey\"")
     }
@@ -86,7 +87,9 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("io.coil-kt:coil-compose:2.7.0")
-    implementation("com.mapbox.maps:android:11.29.0")
+    // Mapa libre. La versión OpenGL: la pantalla del carro no tiene Vulkan
+    implementation("org.maplibre.gl:android-sdk-opengl:13.0.2")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
 
     implementation("com.google.android.gms:play-services-maps:19.0.0")

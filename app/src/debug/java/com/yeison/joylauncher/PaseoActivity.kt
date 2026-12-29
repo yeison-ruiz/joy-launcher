@@ -1,0 +1,68 @@
+package com.yeison.joylauncher
+
+import android.location.Location
+import android.os.Bundle
+import android.os.SystemClock
+import android.util.Log
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import com.google.android.gms.maps.model.LatLng
+import com.yeison.joylauncher.data.FreeMap
+import com.yeison.joylauncher.data.Place
+import com.yeison.joylauncher.data.Prefs
+import com.yeison.joylauncher.data.Progress
+import com.yeison.joylauncher.data.RoadMatcher
+import com.yeison.joylauncher.data.RouteGeometry
+import com.yeison.joylauncher.data.RouteInfo
+import com.yeison.joylauncher.data.RouteTracker
+import com.yeison.joylauncher.ui.FreeMapPanel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import kotlin.random.Random
+
+/** adb shell am start -n com.yeison.joylauncher/.PaseoActivity --es de lng,lat --es a lng,lat --ez ruta true --es tema night --ez plano false --ei kmh 40 */
+class PaseoActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val from = intent.getStringExtra("de") ?: "-75.6755,4.5315"; val to = intent.getStringExtra("a") ?: "-75.6690,4.5410"
+        val withRoute = intent.getBooleanExtra("ruta", true); val kmh = intent.getIntExtra("kmh", 40); val skip = intent.getIntExtra("salto", 0).toDouble()
+        Prefs(this).mapTheme = intent.getStringExtra("tema") ?: "night"
+        Log.i("PASEO", "mapa libre disponible: ${FreeMap.available(this)}")
+        setContent {
+            var pts by remember { mutableStateOf<List<LatLng>?>(null) }
+            var loc by remember { mutableStateOf<Location?>(null) }
+            var prog by remember { mutableStateOf<Progress?>(null) }
+            var at by remember { mutableStateOf(0L) }
+            LaunchedEffect(Unit) {
+                val p = withContext(Dispatchers.IO) {
+                    val j = JSONObject(java.net.URL("https://router.project-osrm.org/route/v1/driving/$from;$to?overview=full&geometries=geojson").readText())
+                        .getJSONArray("routes").getJSONObject(0).getJSONObject("geometry").getJSONArray("coordinates")
+                    (0 until j.length()).map { LatLng(j.getJSONArray(it).getDouble(1), j.getJSONArray(it).getDouble(0)) }
+                }
+                pts = p
+                val geo = RouteGeometry(p, emptyList()); val tracker = RouteTracker(geo); var along = skip; val rnd = Random(4)
+                while (true) {
+                    val g = geo.at(along, 0.0)
+                    val h = Math.toRadians(rnd.nextDouble(360.0)); val e = rnd.nextDouble(5.0)      // el GPS nunca es exacto
+                    val n = SystemClock.elapsedRealtimeNanos()
+                    val l = Location("gps").apply { latitude = g.snapped.latitude + e * Math.cos(h) / 110_540; longitude = g.snapped.longitude + e * Math.sin(h) / 111_000
+                        speed = kmh / 3.6f; bearing = g.bearing; accuracy = 6f; elapsedRealtimeNanos = n; time = System.currentTimeMillis() }
+                    if (withRoute) { prog = tracker.update(LatLng(l.latitude, l.longitude), l.bearing, 6f, n / 1_000_000, l.speed)?.progress; at = n }
+                    loc = l
+                    if (along.toInt() % 50 < 12) Log.i("PASEO", "calles en memoria ${RoadMatcher.roadCount} · ${RoadMatcher.status.replace('\n', ' ')}")
+                    delay(1000); along = (along + kmh / 3.6).coerceAtMost(geo.total)
+                }
+            }
+            val route = remember(pts) { pts?.takeIf { withRoute }?.let { RouteInfo(it, 600, 3000) } }
+            FreeMapPanel(location = loc, is3D = !intent.getBooleanExtra("plano", false), follow = true, onUserMoved = {}, route = route,
+                destination = route?.let { Place("Destino", "", it.points.last()) }, progress = prog, progressAt = at, speedKmh = kmh)
+        }
+    }
+}

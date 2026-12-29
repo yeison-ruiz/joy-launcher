@@ -151,9 +151,9 @@ fun HomeScreen(media: MediaHub, location: LocationHub, fresh: Boolean = false) {
     var mapAsked by remember { mutableIntStateOf(0) }   // dijiste "mapa"
     var showSearch by remember { mutableStateOf(false) }
     var googleMisses by remember { mutableStateOf(0) }
-    var buildings3D by remember { mutableStateOf(if (BuildConfig.MAPBOX_TOKEN.isNotBlank()) Prefs(context).buildingsMb else Prefs(context).buildings3D) }
-    val useMapbox = BuildConfig.MAPBOX_TOKEN.isNotBlank()
-    var trafficAll by remember { mutableStateOf(if (useMapbox) Prefs(context).trafficMb else Prefs(context).trafficAll) }
+    var buildings3D by remember { mutableStateOf(Prefs(context).buildings3D) }
+    val freeMap = remember { com.yeison.joylauncher.data.FreeMap.available(context) }
+    var trafficAll by remember { mutableStateOf(Prefs(context).trafficAll) }
     var errorDetail by remember { mutableStateOf<String?>(null) }
     // IA: lugares cercanos encontrados y respuesta larga para mostrar
     var nearbyPlaces by remember { mutableStateOf<List<Place>?>(null) }
@@ -734,7 +734,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub, fresh: Boolean = false) {
                 val r = route
                 val l = loc
                 when {
-                    !useMapbox -> reply("Los mapas sin internet funcionan con el mapa de Mapbox")
+                    !freeMap -> reply("En este equipo no puedo guardar mapas")
                     cmd.route && r != null -> { OfflineMaps.downloadRoute(context, r.points); reply("Descargando el mapa de tu ruta. Te aviso cuando termine") }
                     cmd.route -> reply("Primero pon una ruta y luego dime: descarga el mapa de la ruta")
                     l != null -> { OfflineMaps.downloadArea(context, LatLng(l.latitude, l.longitude)); reply("Descargando el mapa de tu zona. Te aviso cuando termine") }
@@ -1185,10 +1185,8 @@ fun HomeScreen(media: MediaHub, location: LocationHub, fresh: Boolean = false) {
                 Box(Modifier.underMusic(musicSplit)) {
                 if (!mapOn) {
                     // Todavía va la intro
-                } else if (useMapbox) {
-                    MapboxPanel(
-                        buildings = buildings3D,
-                        trafficAll = trafficAll,
+                } else if (freeMap) {
+                    FreeMapPanel(
                         location = loc,
                         is3D = is3D,
                         follow = follow,
@@ -1196,7 +1194,6 @@ fun HomeScreen(media: MediaHub, location: LocationHub, fresh: Boolean = false) {
                         route = route,
                         destination = destination,
                         progress = progress,
-                        carSnap = roadPos,
                         onLongPress = { ll -> saveDraft = Place("", "", ll) to true },
                         picks = nearbyPlaces.orEmpty().map { it.latLng },
                         progressAt = progressAt,
@@ -1218,7 +1215,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub, fresh: Boolean = false) {
                     )
                 }
                 // Horizonte tipo cielo/neblina y bordes suaves: le da profundidad 3D al mapa
-                if (is3D && !useMapbox) {
+                if (is3D && !freeMap) {
                     Box(
                         Modifier
                             .fillMaxWidth()
@@ -1620,12 +1617,12 @@ fun HomeScreen(media: MediaHub, location: LocationHub, fresh: Boolean = false) {
                 trafficLabel = if (trafficAll) "Tráfico en todas las calles: sí" else "Tráfico: solo en mi ruta",
                 onTraffic = {
                     trafficAll = !trafficAll
-                    if (useMapbox) Prefs(context).trafficMb = trafficAll else Prefs(context).trafficAll = trafficAll
+                    Prefs(context).trafficAll = trafficAll
                 },
                 buildingsLabel = if (buildings3D) "Edificios 3D: encendidos" else "Edificios 3D: apagados (más rápido)",
                 onBuildings = {
                     buildings3D = !buildings3D
-                    if (useMapbox) Prefs(context).buildingsMb = buildings3D else Prefs(context).buildings3D = buildings3D
+                    Prefs(context).buildings3D = buildings3D
                 },
                 voiceChannelLabel = if (voiceNavCh) "Voz por: canal de navegación" else "Voz por: multimedia",
                 onVoiceChannel = {
@@ -1680,7 +1677,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub, fresh: Boolean = false) {
                         here = loc?.let { LatLng(it.latitude, it.longitude) },
                         streetName = street,
                         routePoints = route?.points,
-                        useMapbox = useMapbox,
+                        freeMap = freeMap,
                         onGo = { p -> showSettings = false; goTo(p) },
                         onHello = { showSettings = false; com.yeison.joylauncher.data.PowerWatch.preview.value++ },
                     )
@@ -3192,18 +3189,19 @@ private fun SettingsPanel(
                     color = JoyColors.TextDim, fontSize = 12.sp
                 )
             }
-            SettingsButton(trafficLabel, Icons.Rounded.Traffic, primary = false, onClick = onTraffic)
-            if (com.yeison.joylauncher.BuildConfig.MAPBOX_TOKEN.isNotBlank()) {
+            val freeMap = com.yeison.joylauncher.data.FreeMap.available(LocalContext.current)
+            if (!freeMap) SettingsButton(trafficLabel, Icons.Rounded.Traffic, primary = false, onClick = onTraffic)
+            if (freeMap) {
                 val ctxS = LocalContext.current
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SettingsButton("Flecha −", Icons.Rounded.ZoomOut, primary = false) {
-                        val p = Prefs(ctxS); p.carScale = (p.carScale / 1.25f).coerceAtLeast(2f)
+                    SettingsButton("Carro −", Icons.Rounded.ZoomOut, primary = false) {
+                        val p = Prefs(ctxS); p.carScale = (p.carScale / 1.25f).coerceAtLeast(9f)
                     }
-                    SettingsButton("Flecha +", Icons.Rounded.ZoomIn, primary = false) {
-                        val p = Prefs(ctxS); p.carScale = (p.carScale * 1.25f).coerceAtMost(200f)
+                    SettingsButton("Carro +", Icons.Rounded.ZoomIn, primary = false) {
+                        val p = Prefs(ctxS); p.carScale = (p.carScale * 1.25f).coerceAtMost(45f)
                     }
                 }
-                Text("Tamaño de la flecha en el mapa", color = JoyColors.TextDim, fontSize = 12.sp)
+                Text("Tamaño del carro en el mapa", color = JoyColors.TextDim, fontSize = 12.sp)
             }
             SettingsButton(voiceChannelLabel, Icons.Rounded.VolumeUp, primary = false, onClick = onVoiceChannel)
             Text("Si no oyes la voz, toca este botón para cambiar el canal (y prueba)", color = JoyColors.TextDim, fontSize = 12.sp)
@@ -3231,7 +3229,7 @@ private fun SettingsPanel(
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Text("Mapa © Mapbox © OpenStreetMap", color = JoyColors.TextDim, fontSize = 11.sp)
+                Text("Mapa: OpenFreeMap © OpenMapTiles © OpenStreetMap", color = JoyColors.TextDim, fontSize = 11.sp)
             }
         }
     }
@@ -3239,7 +3237,7 @@ private fun SettingsPanel(
 
 /** Casa/Trabajo, mensajes, velocidad, mapas sin internet, actualizaciones y arranque. */
 @Composable
-private fun ExtrasSettings(here: LatLng?, streetName: String?, routePoints: List<LatLng>?, useMapbox: Boolean, onGo: (Place) -> Unit = {}, onHello: () -> Unit = {}) {
+private fun ExtrasSettings(here: LatLng?, streetName: String?, routePoints: List<LatLng>?, freeMap: Boolean, onGo: (Place) -> Unit = {}, onHello: () -> Unit = {}) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val prefs = remember { Prefs(ctx) }
@@ -3334,8 +3332,8 @@ private fun ExtrasSettings(here: LatLng?, streetName: String?, routePoints: List
         Text("Automático: claro de 6 a. m. a 6 p. m. y oscuro de noche.", color = JoyColors.TextDim, fontSize = 12.sp)
         var routeColor by remember { mutableStateOf(prefs.routeColor) }
         val order = listOf("ice", "pearl", "mint", "lavender")
-        val names = mapOf("ice" to "azul hielo", "pearl" to "blanco perla", "mint" to "menta suave", "lavender" to "lavanda suave")
-        SettingsButton("Color de la ruta: " + (names[routeColor] ?: "azul hielo"), Icons.Rounded.Palette, primary = false) {
+        val names = mapOf("ice" to "azul", "pearl" to "blanco perla", "mint" to "menta suave", "lavender" to "lavanda suave")
+        SettingsButton("Color de la ruta: " + (names[routeColor] ?: "azul"), Icons.Rounded.Palette, primary = false) {
             routeColor = order[(order.indexOf(routeColor) + 1) % order.size]
             prefs.routeColor = routeColor
         }
@@ -3353,7 +3351,7 @@ private fun ExtrasSettings(here: LatLng?, streetName: String?, routePoints: List
         Text("El límite sale junto al velocímetro cuando la calle lo tiene registrado (OpenStreetMap).", color = JoyColors.TextDim, fontSize = 12.sp)
     }
 
-    if (useMapbox) Section("Mapa sin internet") {
+    if (freeMap) Section("Mapa sin internet") {
         if (offline.text.isNotBlank()) Text(offline.text, color = Color(0xFF81C995), fontSize = 14.sp)
         if (offline.busy) {
             androidx.compose.material3.LinearProgressIndicator(
@@ -3367,7 +3365,7 @@ private fun ExtrasSettings(here: LatLng?, streetName: String?, routePoints: List
             if (routePoints != null) SettingsButton("Descargar la ruta actual", Icons.Rounded.Route, primary = false) {
                 OfflineMaps.downloadRoute(ctx, routePoints)
             }
-            SettingsButton("Borrar mapas descargados", Icons.Rounded.Delete, primary = false) { OfflineMaps.clearAll() }
+            SettingsButton("Borrar mapas descargados", Icons.Rounded.Delete, primary = false) { OfflineMaps.clearAll(ctx) }
         }
         Text("Descárgalo en WiFi antes de un viaje. Sin señal verás el mapa y tu carro; buscar y calcular rutas sí necesita internet.", color = JoyColors.TextDim, fontSize = 12.sp)
     }

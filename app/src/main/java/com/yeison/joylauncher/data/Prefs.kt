@@ -49,13 +49,23 @@ class Prefs(context: Context) {
         get() = sp.getFloat("map_zoom", 18.6f)
         set(v) { sp.edit().putFloat("map_zoom", v).commit() }
 
+    /** Lo mismo para el mapa libre, que muestra las calles a otra escala. */
+    var freeZoom: Float
+        get() = sp.getFloat("free_zoom", 18f)
+        set(v) { sp.edit().putFloat("free_zoom", v).commit() }
+
+    /** Dónde estabas la última vez (para abrir el mapa ahí). */
+    var spot: String?
+        get() = sp.getString("last_spot", null)
+        set(v) { sp.edit().putString("last_spot", v).commit() }
+
     /** Capa de tráfico de Google en todas las calles (el verde). Por defecto solo se ve sobre tu ruta. */
     var trafficAll: Boolean
         get() = sp.getBoolean("traffic_all", false)
         set(v) { sp.edit().putBoolean("traffic_all", v).commit() }
 
-    /** Tráfico en todas las calles con el mapa de Mapbox (colores propios, por defecto encendido). */
-    /** Edificios 3D con el mapa de Mapbox (se ven bien iluminados, por defecto encendidos). */
+    /** Tráfico en todas las calles con el mapa anterior (colores propios, por defecto encendido). */
+    /** Edificios 3D con el mapa anterior (se ven bien iluminados, por defecto encendidos). */
     var buildingsMb: Boolean
         get() = sp.getBoolean("buildings_mb", true)
         set(v) { sp.edit().putBoolean("buildings_mb", v).commit() }

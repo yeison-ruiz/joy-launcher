@@ -61,7 +61,7 @@ object RouteShape {
 }
 
 /**
- * La ruta viene de Google y las calles las dibuja Mapbox: entre las dos hay unos metros de diferencia, y la ruta
+ * La ruta viene de Google y las calles las dibuja OpenStreetMap: entre las dos hay unos metros de diferencia, y la ruta
  * se veía por la orilla o encima del andén. Aquí se corre suavemente hasta quedar en el centro de la calle dibujada.
  */
 class RouteAlign(private val geo: RouteGeometry) {

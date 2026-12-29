@@ -30,7 +30,6 @@ class MainActivity : ComponentActivity() {
         com.yeison.joylauncher.data.MusicDuck.restoreAfterCrash(applicationContext)
         // Pantalla de poca memoria: modo liviano
         com.yeison.joylauncher.data.Perf.applyDefaults(applicationContext)
-        if (BuildConfig.MAPBOX_TOKEN.isNotBlank()) runCatching { com.mapbox.common.MapboxOptions.accessToken = BuildConfig.MAPBOX_TOKEN }
         com.yeison.joylauncher.data.Spotify.init(applicationContext)
         handleSpotify(intent)
         // Abierta de cero (no restaurada por Android ni de vuelta de Spotify): la intro va de primera

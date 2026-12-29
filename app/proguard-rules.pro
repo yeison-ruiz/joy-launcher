@@ -7,6 +7,6 @@
 -dontwarn org.vosk.**
 # Servicio de notificaciones (música)
 -keep class com.yeison.joylauncher.media.MediaListenerService { *; }
-# Mapa de Mapbox
--keep class com.mapbox.** { *; }
--dontwarn com.mapbox.**
+# Mapa libre (MapLibre llama a Java desde su motor)
+-keep class org.maplibre.** { *; }
+-dontwarn org.maplibre.**

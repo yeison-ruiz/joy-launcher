@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Solo en la versión de pruebas: maneja sola por una ruta para ver el mapa -->
+        <activity android:name=".PaseoActivity" android:exported="true" android:theme="@style/Joy" android:screenOrientation="sensorLandscape" />
+    </application>
+</manifest>

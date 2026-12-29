@@ -1,5 +1,5 @@
 # Genera las letras del mapa (SDF) a partir de Outfit, la letra de Joy.
-import sys,io,numpy as np
+import sys,io,os,numpy as np
 from PIL import Image,ImageDraw,ImageFont
 from scipy.ndimage import distance_transform_edt as edt
 from fontTools.ttLib import TTFont
@@ -13,10 +13,10 @@ LB=lambda k,b:F(k,2)+vi(len(b))+b
 V=lambda k,n:F(k,0)+vi(n)
 Z=lambda n:n*2 if n>=0 else -n*2-1
 S=8;E=24;B=3
-for name,w in(('Joy Fuerte',600),('Joy',500)):
+for name,w in(('joy600',600),('joy500',500)):
     f=TTFont(sys.argv[1]);f=instantiateVariableFont(f,{'wght':w});b=io.BytesIO();f.save(b);cm=f.getBestCmap()
     b.seek(0);ft=ImageFont.truetype(b,E*S,layout_engine=ImageFont.Layout.BASIC)
-    for st in(0,256,8192):
+    for st in range(0,65536,256):
         out=LB(1,name.encode())+LB(2,f'{st}-{st+255}'.encode())
         for c in range(st,st+256):
             if c not in cm or c<32:continue
@@ -29,4 +29,4 @@ for name,w in(('Joy Fuerte',600),('Joy',500)):
                 g+=LB(2,v)+V(3,W)+V(4,H)+V(5,Z(l))+V(6,Z(-t-26))
             else:g+=V(3,0)+V(4,0)+V(5,0)+V(6,0)
             out+=LB(3,g+V(7,adv))
-        import os;os.makedirs(f'letras/{name}',exist_ok=True);open(f'letras/{name}/{st}-{st+255}.pbf','wb').write(LB(1,out))
+        os.makedirs(f'{sys.argv[2]}/{name}',exist_ok=True);open(f'{sys.argv[2]}/{name}/{st}-{st+255}.pbf','wb').write(LB(1,out))
