@@ -358,7 +358,7 @@ fun FreeMapPanel(
         var catching: CamCatch? = null
         var last: Cam? = null
         var wasFollowing = false
-        var was3D = three.value; var wasLeft = -1; var wasH = -1
+        var wasTilt = 0.0; var was3D = three.value; var wasLeft = -1; var wasH = -1
         var drawnAt = 0L
         while (true) {
             withFrameMillis { }
@@ -374,9 +374,9 @@ fun FreeMapPanel(
             var bearing = 0.0
             runCatching {
                 if (go) {
-                    val goal = Cam(pose.lat, pose.lng, motion.zoom(now), if (d3) TILT else 0.0, if (d3) motion.viewBearing(now) else 0.0,
+                    val goal = Cam(pose.lat, pose.lng, motion.zoom(now), if (d3) load.tilt(TILT) else 0.0, if (d3) motion.viewBearing(now) else 0.0,
                         left.toDouble(), if (d3) h * TOP else 0.0, if (d3) h * BOTTOM else 0.0)
-                    if (last != null && (!wasFollowing || was3D != d3 || wasLeft != left || wasH != h)) {
+                    if (last != null && (!wasFollowing || was3D != d3 || wasTilt != goal.tilt || wasLeft != left || wasH != h)) {
                         val c = m.cameraPosition; val p = c.padding
                         catching = c.target?.let { CamCatch(Cam(it.latitude, it.longitude, c.zoom, c.tilt, c.bearing, p?.getOrNull(0) ?: 0.0, p?.getOrNull(1) ?: 0.0, p?.getOrNull(3) ?: 0.0), now) }
                     }
@@ -386,7 +386,7 @@ fun FreeMapPanel(
                         m.moveCamera(org.maplibre.android.maps.JoyTilt.to(cam.lat, cam.lng, cam.zoom, cam.tilt, cam.bearing, doubleArrayOf(cam.left, cam.top, 0.0, cam.bottom)))
                         last = cam
                     }
-                    was3D = d3; wasLeft = left; wasH = h
+                    was3D = d3; wasTilt = goal.tilt; wasLeft = left; wasH = h
                     bearing = cam.bearing; locked = catching == null
                     if (locked) { x = ((cam.left + w) / 2).toFloat(); y = ((cam.top + h - cam.bottom) / 2).toFloat() }
                 } else bearing = m.cameraPosition.bearing

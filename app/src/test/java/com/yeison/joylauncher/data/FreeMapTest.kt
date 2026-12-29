@@ -50,7 +50,8 @@ class FreeMapTest {
         val ids = layers(style("noche")).map { it.getString("id") }
         val ok = MapLoad(); repeat(600) { assertFalse(ok.second(22, true)) }; assertTrue(ok.hidden.isEmpty())
         val parked = MapLoad(); repeat(600) { assertFalse(parked.second(0, false)) }; assertEquals(0, parked.level)
-        val slow = MapLoad(); repeat(25) { slow.second(5, true) }; assertEquals(1, slow.level); repeat(200) { slow.second(5, true) }; assertEquals(2, slow.level)
+        val slow = MapLoad(); repeat(25) { slow.second(5, true) }; assertEquals(1, slow.level); assertEquals(62.0, slow.tilt(62.0), 0.0); repeat(25) { slow.second(5, true) }; assertEquals(2, slow.level); assertEquals(62.0, slow.tilt(62.0), 0.0)
+        repeat(200) { slow.second(5, true) }; assertEquals(3, slow.level); assertEquals(54.0, slow.tilt(62.0), 0.0); assertEquals("En 2D no inclina", 0.0, slow.tilt(0.0), 0.0)
         assertTrue(slow.hidden.all { it in ids }); assertTrue(slow.hidden.none { it in listOf("nombres", "barrios", "ruta", "c1", "avisos") })
         val better = MapLoad(); repeat(25) { better.second(5, true) }; repeat(300) { better.second(20, true) }; assertEquals("Si mejoró, no quita más", 1, better.level)
     }

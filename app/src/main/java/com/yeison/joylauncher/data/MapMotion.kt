@@ -95,7 +95,8 @@ object CarFrames {
 
 /**
  * Cuida que el mapa ande fluido: si manejando dibuja muy pocos cuadros por segundo, va quitando lo menos importante
- * (primero los negocios pequeños y las flechas, después los demás negocios). Calles, barrios y ruta nunca se quitan.
+ * (primero los negocios pequeños y las flechas, después los demás negocios). Si ni así alcanza, inclina un poco menos el mapa.
+ * Calles, barrios y ruta nunca se quitan.
  */
 class MapLoad {
     var level = 0
@@ -105,9 +106,12 @@ class MapLoad {
     private var frames = 0
     val hidden: List<String> get() = when (level) { 0 -> emptyList(); 1 -> listOf("negocios-mas", "sentido"); else -> listOf("negocios-mas", "sentido", "negocios") }
 
+    /** Inclinado se ve media ciudad, y dibujarla es lo que más pesa. */
+    fun tilt(wanted: Double) = if (level >= 3) minOf(wanted, 54.0) else wanted
+
     /** Un segundo más. @return true si hay que quitar algo. */
     fun second(drawn: Int, moving: Boolean): Boolean {
-        if (level >= 2 || !moving) return false      // quieto el mapa casi no dibuja: no dice nada
+        if (level >= 3 || !moving) return false      // quieto el mapa casi no dibuja: no dice nada
         if (skip > 0) { skip--; return false }
         seconds++; frames += drawn
         if (seconds < WINDOW) return false

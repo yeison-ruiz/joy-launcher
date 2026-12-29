@@ -17,7 +17,6 @@ sleep 45; adb shell am force-stop $P
 paseo noche 30 --es tema night; sleep 4; foto nochedos
 adb shell dumpsys gfxinfo $P | grep -E "Total frames|Janky|90th" | sed 's/^/LOG fps /'; adb shell dumpsys meminfo $P | grep -E "TOTAL PSS|TOTAL:" | sed 's/^/LOG mem /'
 errores 25 noche
-for g in 53 62 53 62; do adb shell am force-stop $P; adb shell am start -W -n $P/.PaseoActivity --es tema night --ei grados $g >/dev/null; sleep 24; adb logcat -d -s PASEO:I | grep MIDE | tail -3 | sed 's/^/LOG compara /'; adb logcat -c; done
 paseo largo 22 --es tema night --es viaje bogota --ei salto 100; errores 3 largo
 paseo plano 22 --es tema night --ez plano true
 paseo guardando 35 --es tema day --ez guardar true; adb logcat -d -s PASEO:I | grep guardar | tail -4 | sed 's/^/LOG zona /'; errores 4 guardando
