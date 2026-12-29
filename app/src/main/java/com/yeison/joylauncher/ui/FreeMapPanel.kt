@@ -87,7 +87,9 @@ private fun roadsAround(m: MapLibreMap, lat: Double, lng: Double, ahead: Boolean
     val lines = ArrayList<List<DoubleArray>>()
     fun add(l: List<Point>) { lines += l.map { doubleArrayOf(it.latitude(), it.longitude()) } }
     for (f in m.queryRenderedFeatures(RectF(p.x - r, p.y - (if (ahead) 380f else r), p.x + r, p.y + r), "c1", "c2", "c3", "c4")) {
-        if (f.hasProperty("class") && f.getStringProperty("class") == "busway") continue
+        val kind = if (f.hasProperty("class")) f.getStringProperty("class") else ""
+        // Con ruta, las entradas de parqueaderos y callejones pegados a la vía no cuentan: halaban la línea hacia ellos
+        if (kind == "busway" || (ahead && kind == "service")) continue
         when (val g = f.geometry()) { is LineString -> add(g.coordinates()); is MultiLineString -> g.coordinates().forEach { add(it) }; else -> {} }
     }
     return lines
@@ -217,7 +219,7 @@ fun FreeMapPanel(
     // Letreros en el camino: trancones y lluvia
     val art = remember { SignArt(ctx) { ctx.assets.open("mapa/$it") } }
     val geo = remember(route) { route?.takeIf { it.points.size >= 2 }?.let { RouteGeometry(it.points, emptyList()) } }
-    LaunchedEffect(style, geo, rain, ((progress?.along ?: 0.0) / 60).toInt()) {
+    LaunchedEffect(style, geo, rain, ((progress?.along ?: 0.0) / 20).toInt()) {
         val st = style ?: return@LaunchedEffect
         val g = geo; val r = route
         if (g == null || r == null) { st.data("avisos", nothing); return@LaunchedEffect }
