@@ -32,6 +32,11 @@ class FreeMapTest {
         assertTrue("La ruta queda debajo de la calle", night.indexOf("ruta") > night.indexOf("c4"))
     }
 
+    @Test fun ningunaCapa_dibujaLetreroPorLetrero() {
+        // Con symbol-sort-key el motor hace un dibujo por letrero: el mapa bajaba de 29 a 4 cuadros por segundo
+        for (n in listOf("noche", "dia")) for (l in layers(style(n))) assertFalse(l.getString("id"), l.optJSONObject("layout")?.has("symbol-sort-key") == true)
+    }
+
     @Test fun cadaCapa_usaUnaFuenteYUnaLetraQueExisten() {
         for (n in listOf("noche", "dia")) {
             val s = style(n); val src = s.getJSONObject("sources")

@@ -14,6 +14,5 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk >/dev/null
 paseo(){ n=$1; s=$2; shift 2; adb shell am force-stop $P; adb shell am start -W -n $P/.PaseoActivity "$@" >/dev/null; sleep $s; foto $n; }
 # Joy se abre sola al prender: que termine antes de empezar
 sleep 45; adb shell am force-stop $P
-for v in nada negocios nombres,negocios,barrios,sentido piso b1,b2,b3,b4 lugares,avisos,destino,destino-halo,lugares-num; do
-adb shell am force-stop $P; adb shell am start -W -n $P/.PaseoActivity --es tema night --es sin $v >/dev/null; sleep 32; adb logcat -d -s PASEO:I | grep MIDE | tail -4 | cut -c60- | sed 's/^/LOG /'; adb logcat -c; done
-foto nochetres
+for v in nada negocios-mas negocios-mas,negocios nombres sentido barrios; do
+adb shell am force-stop $P; adb shell am start -W -n $P/.PaseoActivity --es tema night --es sin $v >/dev/null; sleep 32; [ $v = nada ] && foto nochetres; adb logcat -d -s PASEO:I | grep MIDE | tail -4 | cut -c60- | sed 's/^/LOG /'; adb logcat -c; done
