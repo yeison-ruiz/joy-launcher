@@ -19,13 +19,13 @@ const style={version:8,glyphs:H+'/letras/{fontstack}/{range}.pbf',sources:{o:{ty
  {id:'parque',type:'fill',source:'o','source-layer':'park',paint:{'fill-color':'#28636b','fill-opacity':.45}},
  {id:'agua',type:'fill',source:'o','source-layer':'water',paint:{'fill-color':'#1c3a78'}},
  {id:'rio',type:'line',source:'o','source-layer':'waterway',paint:{'line-color':'#1f4288','line-width':W(1,2,4,8)}},
- line('b1',minor,'#262f5a',W(.8,5.5,18,54),{'line-opacity':['interpolate',['linear'],['zoom'],13,0,15,1]}),line('b2',mid,'#262f5a',W(2,8.5,25,72)),line('b3',big,'#262f5a',W(4,12,32,88)),line('b4',mot,'#262f5a',W(4.5,13,33,90)),
+ line('b1',minor,'#262f5a',W(.8,5.5,21,68),{'line-opacity':['interpolate',['linear'],['zoom'],13,0,15,1]}),line('b2',mid,'#262f5a',W(2,8.5,29,86)),line('b3',big,'#262f5a',W(4,12,38,106)),line('b4',mot,'#262f5a',W(4.5,13,39,108)),
  line('sendero',cls('path','track'),'#5a659f',W(.3,1,2.2,5),{'line-dasharray':[2,2]}),
- line('c1',minor,'#7f88c3',W(.4,3.8,14.5,46)),line('c2',mid,'#8c95cf',W(1.2,6.5,21,63)),line('c3',big,'#a0a9de',W(2.6,9.5,27,78)),line('c4',mot,'#adb5ea',W(3,10,28,80)),
- {id:'r1',type:'line',source:'ruta',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':'#4A97FF','line-width':W(5,8,20,54)}},
+ line('c1',minor,'#7f88c3',W(.4,3.8,17.5,60)),line('c2',mid,'#8c95cf',W(1.2,6.5,25,77)),line('c3',big,'#a0a9de',W(2.6,9.5,33,96)),line('c4',mot,'#adb5ea',W(3,10,34,98)),
+ {id:'r1',type:'line',source:'ruta',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':'#4A97FF','line-width':W(5,8,22,64)}},
  {id:'sentido',type:'symbol',source:'o','source-layer':'transportation',minzoom:16,filter:['all',['==',['get','oneway'],1],cls('minor','tertiary','secondary','primary','trunk')],layout:{'symbol-placement':'line','symbol-spacing':150,'icon-image':'flecha','icon-size':['interpolate',['linear'],['zoom'],16,.5,18,.9],'icon-rotation-alignment':'map','icon-pitch-alignment':'map'},paint:{'icon-opacity':.75}},
- {id:'poi',type:'symbol',source:'o','source-layer':'poi',minzoom:15.5,filter:['all',['has','name'],['!=',KEY,'x']],layout:{'symbol-sort-key':['get','rank'],'icon-image':KEY,'icon-size':.5,'text-field':nom,'text-font':['Joy'],'text-size':13,'text-anchor':'left','text-offset':[1.05,0],'text-max-width':8,'text-justify':'left','icon-padding':6,'text-padding':5,'text-optional':false},paint:{'text-color':'#e4e8ff',...halo}},
- {id:'n',type:'symbol',source:'o','source-layer':'transportation_name',minzoom:12,layout:{'symbol-placement':'line','text-field':nom,'text-font':['Joy Fuerte'],'text-size':['interpolate',['linear'],['zoom'],14,13,17,17,19,20],'text-pitch-alignment':'viewport','symbol-spacing':260,'text-max-angle':35,'text-padding':4},paint:{'text-color':'#fff',...halo}},
+ {id:'poi',type:'symbol',source:'o','source-layer':'poi',minzoom:15.5,filter:['all',['has','name'],['!=',KEY,'x']],layout:{'symbol-sort-key':['get','rank'],'icon-image':KEY,'icon-size':.5,'text-field':nom,'text-font':['Joy'],'text-size':13,'text-anchor':'left','text-offset':[1.05,0],'text-max-width':8,'text-justify':'left','icon-padding':8,'text-padding':9,'text-optional':false},paint:{'text-color':'#e4e8ff',...halo}},
+ {id:'n',type:'symbol',source:'o','source-layer':'transportation_name',minzoom:12,filter:cls('minor','service','tertiary','secondary','primary','trunk','motorway'),layout:{'symbol-placement':'line','text-field':nom,'text-font':['Joy Fuerte'],'text-size':['interpolate',['linear'],['zoom'],14,13,17,17,19,20],'text-pitch-alignment':'viewport','symbol-spacing':260,'text-max-angle':28,'text-padding':9},paint:{'text-color':'#fff',...halo}},
  {id:'barrio',type:'symbol',source:'o','source-layer':'place',minzoom:11.5,filter:cls('suburb','quarter','neighbourhood','hamlet','village','town'),layout:{'symbol-sort-key':['get','rank'],'text-field':nom,'text-font':['Joy Fuerte'],'text-size':['interpolate',['linear'],['zoom'],13,15,17,21],'text-max-width':8,'text-padding':8},paint:{'text-color':'#bcc7ff',...halo}},
  {id:'ciudad',type:'symbol',source:'o','source-layer':'place',maxzoom:14,filter:cls('city'),layout:{'text-field':nom,'text-font':['Joy Fuerte'],'text-size':24},paint:{'text-color':'#fff',...halo}}]}
 const rad=d=>d*Math.PI/180
@@ -45,7 +45,7 @@ window.escena=async o=>{
  map=new maplibregl.Map({container:'m',style,center:c.p,zoom:o.z,pitch:o.pitch,bearing:o.pitch?c.b:0,maxPitch:70,fadeDuration:0,attributionControl:false,canvasContextAttributes:{antialias:true,preserveDrawingBuffer:true}})
  const errs=[];map.on('error',e=>errs.push(String(e.error&&e.error.message).slice(0,160)))
  await new Promise(s=>map.once('load',s)); await iconos(map)
- if(o.pitch)map.jumpTo({center:c.p,padding:{top:innerHeight*.52,bottom:0,left:0,right:0}})
+ if(o.pitch)map.jumpTo({center:c.p,padding:{top:innerHeight*.64,bottom:0,left:0,right:0}})
  if(o.ruta)map.getSource('ruta').setData({type:'Feature',properties:{},geometry:{type:'LineString',coordinates:[c.p,...L.slice(c.i+1)]}})
  const g=await new GLTFLoader().loadAsync('joy_sedan.glb'), scene=new THREE.Scene(), cam=new THREE.Camera(); let ren
  scene.add(new THREE.HemisphereLight(0xffffff,0x6570b0,2.1)); const s1=new THREE.DirectionalLight(0xffffff,2.1); s1.position.set(-200,260,120); scene.add(s1,g.scene)
