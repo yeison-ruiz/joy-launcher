@@ -41,6 +41,11 @@ class PaseoActivity : ComponentActivity() {
             var prog by remember { mutableStateOf<Progress?>(null) }
             var at by remember { mutableStateOf(0L) }
             LaunchedEffect(Unit) {
+                if (!intent.getBooleanExtra("guardar", false)) return@LaunchedEffect
+                delay(12_000); com.yeison.joylauncher.data.OfflineMaps.downloadArea(this@PaseoActivity, LatLng(4.535, -75.675))
+                com.yeison.joylauncher.data.OfflineMaps.state.collect { Log.i("PASEO", "guardar: ${it.text}") }
+            }
+            LaunchedEffect(Unit) {
                 val p = withContext(Dispatchers.IO) {
                     val j = JSONObject(assets.open("paseo/$trip.json").bufferedReader().readText())
                         .getJSONArray("routes").getJSONObject(0).getJSONObject("geometry").getJSONArray("coordinates")
