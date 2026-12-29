@@ -106,6 +106,7 @@ fun MusicSplit(media: MediaHub, driving: Boolean, startTab: Int = 0, listening: 
         if (!connected) { open = null; searching = false; return@LaunchedEffect }
         if (lists.isNullOrEmpty()) { lists = null; Spotify.playlists(ctx).let { l -> lists = l; if (l.isNotEmpty()) Spotify.library.playlists = l else why = Spotify.lastError } }
     }
+    androidx.compose.runtime.DisposableEffect(connected) { if (connected) Spotify.hold(ctx); onDispose { Spotify.release(ctx) } }
     LaunchedEffect(note) { if (note != null) { delay(8000); note = null } }
     androidx.activity.compose.BackHandler(open != null || searching) { if (open != null) open = null else searching = false }
     val wake = { Actions.mediaKey(ctx, android.view.KeyEvent.KEYCODE_MEDIA_PLAY) }

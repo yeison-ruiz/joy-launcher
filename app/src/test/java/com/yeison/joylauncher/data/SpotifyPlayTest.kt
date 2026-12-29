@@ -28,11 +28,12 @@ class SpotifyPlayTest {
     private val played = java.util.Collections.synchronizedList(ArrayList<String>()); private val paused = java.util.Collections.synchronizedList(ArrayList<String>())
     @Volatile private var now: String? = null
     @Volatile private var sound = false
+    private var lag = false          // Spotify demorado en contar qué suena
 
     @Before fun prende() {
         shadowOf(c.packageManager).installPackage(PackageInfo().apply { packageName = "com.spotify.music" })
         c.getSharedPreferences("spotify", 0).edit().clear().commit()
-        Spotify.pace = 0.01; Spotify.ear = { sound }
+        Spotify.pace = 0.01; Spotify.ear = { sound }; Spotify.openedAt = 0L; lag = false
         Spotify.fake = { method, url ->
             val p = url.substringBefore('?'); val dev = Regex("device_id=([^&]+)").find(url)?.groupValues?.get(1)
             val list = if (shadowOf(c).peekNextStartedActivity()?.data != null) devices + afterOpen else devices
@@ -40,7 +41,7 @@ class SpotifyPlayTest {
                 p == "/me/player/devices" -> Spotify.Resp(200, """{"devices":[""" + list.joinToString(",") { """{"id":"${it.id}","name":"${it.name}","type":"${it.type}","is_active":false,"is_restricted":false}""" } + "]}")
                 p == "/me/player/play" -> { if (playCode == 204) { played += dev!!; now = dev; sound = list.first { it.id == dev }.here }; Spotify.Resp(playCode, playBody) }
                 p == "/me/player/pause" -> { paused += dev!!; now = null; Spotify.Resp(204, "") }
-                p == "/me/player" && method == "GET" -> Spotify.Resp(200, """{"is_playing":${now != null},"device":{"id":"$now"}}""")
+                p == "/me/player" && method == "GET" -> Spotify.Resp(200, if (lag) """{"is_playing":false}""" else """{"is_playing":${now != null},"device":{"id":"$now"}}""")
                 else -> Spotify.Resp(204, "")
             }
         }
@@ -71,6 +72,27 @@ class SpotifyPlayTest {
         assertTrue(Spotify.lastError, play()); assertEquals(listOf("car"), played)
         val back = generateSequence { shadowOf(c).nextStartedActivity }.toList().reversed()   // las entrega de la última a la primera
         assertEquals("spotify:playlist:1", back.first().dataString); assertEquals("No volvió al mapa", "com.yeison.joylauncher.MainActivity", back.last().component?.className)
+    }
+
+    private fun opened() = generateSequence { shadowOf(c).nextStartedActivity }.count { it.data != null }
+
+    /** Lo que pasaba: con música ya sonando, Spotify se demoraba en confirmar, Joy creía que no y abría Spotify en cada canción. */
+    @Test fun cambiarDeCancion_noAbreSpotify() {
+        devices = listOf(Dev("car", "Android", "Tablet", true)); assertTrue(play()); assertEquals(0, opened())
+        lag = true
+        repeat(5) { assertTrue(Spotify.trace, play()) }
+        assertEquals("Se salió del mapa", 0, opened()); assertEquals(6, played.size)
+    }
+
+    @Test fun siTocaAbrirlo_esUnaSolaVez() {
+        afterOpen = listOf(Dev("pc", "PC", "Computer", false))
+        assertFalse(play()); assertEquals(1, opened())
+        assertFalse(play()); assertFalse(play()); assertEquals("Volvió a sacarte del mapa", 0, opened()); assertTrue("Ábrelo una vez" in Spotify.lastError!!)
+    }
+
+    @Test fun conMusicaSonando_siSeVaParaOtroEquipo_seDaCuenta() {
+        sound = true; devices = listOf(Dev("cel", "Celular de Yeison", "Smartphone", false), Dev("car", "Android", "Tablet", true))
+        assertTrue(Spotify.trace, play()); assertEquals("car", played.last()); assertEquals(listOf("cel"), paused)
     }
 
     @Test fun siNoSuena_loDice_conElDetalle() {
