@@ -77,7 +77,7 @@ class PaseoActivity : ComponentActivity() {
                         val t = SystemClock.elapsedRealtime()
                         if (t - t0 >= 4000) {
                             m.style?.let { s -> hide.forEach { id -> s.getLayer(id)?.setProperties(org.maplibre.android.style.layers.PropertyFactory.visibility("none")) } }
-                            Log.i("PASEO", "MIDE sin=$hide cuadros/s=%.1f cpu=%.1fms gl=%.1fms dibujos=${last?.numDrawCalls} bytes=${last?.bufferUpdateBytes} tex=${last?.textureUpdateBytes}".format(n * 1000.0 / (t - t0), cpu / n * 1000, gl / n * 1000)); n = 0; cpu = 0.0; gl = 0.0; t0 = t
+                            Log.i("PASEO", "MIDE inclinacion=${m.cameraPosition.tilt.toInt()} sin=$hide cuadros/s=%.1f cpu=%.1fms gl=%.1fms dibujos=${last?.numDrawCalls} bytes=${last?.bufferUpdateBytes} tex=${last?.textureUpdateBytes}".format(n * 1000.0 / (t - t0), cpu / n * 1000, gl / n * 1000)); n = 0; cpu = 0.0; gl = 0.0; t0 = t
                         }
                     }) },
                 rain = if (intent.getBooleanExtra("lluvia", false)) com.yeison.joylauncher.data.RainAhead.Rain(12, false, skip + 1500) else null)

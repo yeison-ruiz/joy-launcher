@@ -145,6 +145,7 @@ fun FreeMapPanel(
             mv.onCreate(null)
             mv.getMapAsync { m ->
                 runCatching { mv.setMaximumFps(30) }
+                org.maplibre.android.maps.JoyTilt.unlock(m, 85.0)      // el motor le resta la parte que tapa el margen de arriba
                 m.addOnMapLongClickListener { p -> longPress.value?.invoke(LatLng(p.latitude, p.longitude)); true }
                 m.addOnMoveListener(object : MapLibreMap.OnMoveListener {
                     override fun onMoveBegin(detector: MoveGestureDetector) { finger[0] = true; moved.value() }
@@ -380,8 +381,7 @@ fun FreeMapPanel(
                     if (catching?.done(now) == true) catching = null
                     val cam = catching?.mix(goal, now) ?: goal
                     if (last?.near(cam) != true || !wasFollowing) {
-                        m.moveCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(MapLatLng(cam.lat, cam.lng)).zoom(cam.zoom).tilt(cam.tilt).bearing(cam.bearing)
-                            .padding(cam.left, cam.top, 0.0, cam.bottom).build()))
+                        m.moveCamera(org.maplibre.android.maps.JoyTilt.to(cam.lat, cam.lng, cam.zoom, cam.tilt, cam.bearing, doubleArrayOf(cam.left, cam.top, 0.0, cam.bottom)))
                         last = cam
                     }
                     was3D = d3; wasLeft = left; wasH = h
@@ -421,7 +421,7 @@ private fun CarLights(car: CarView, location: Location?, speedKmh: Int) {
     }
 }
 
-private const val TILT = 56.0
+private const val TILT = 62.0
 private const val TOP = 0.46
 private const val BOTTOM = 0.04
 private const val FLAT_ZOOM = 16.6

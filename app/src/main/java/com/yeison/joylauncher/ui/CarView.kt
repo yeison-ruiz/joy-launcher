@@ -76,7 +76,7 @@ class CarView(ctx: Context) : View(ctx) {
     }
 
     companion object {
-        const val TILT = 0.56f                 // coseno de 56 grados: la inclinación del mapa
+        const val TILT = 0.47f                 // coseno de 62 grados: la inclinación del mapa
         private const val PHOTO = 126f         // la foto trae 6,4 m; el carro queda de unos 40 de ancho
         private const val LIGHT = 350f
         private const val CREDITS_UP = 6f
