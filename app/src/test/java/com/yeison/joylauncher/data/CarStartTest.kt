@@ -102,6 +102,16 @@ class CarStartTest {
         assertTrue(PowerWatch(app).opening(false))
     }
 
+    @Test fun elCarroSaleSiempre_aunqueElVideoNoAbra() {
+        val d = IntroVideo.Do.WAIT; val r = IntroVideo.Do.RETRY; val p = IntroVideo.Do.POSTER
+        assertEquals("Va bien", d, IntroVideo.next(9_000, true, false, 1)); assertEquals("Apenas arranca", d, IntroVideo.next(500, false, false, 1))
+        assertEquals("Error al despertar", r, IntroVideo.next(100, false, true, 1)); assertEquals("Se quedó mudo", r, IntroVideo.next(1_800, false, false, 1))
+        assertEquals("Segunda falla: la foto", p, IntroVideo.next(1_800, false, false, 2)); assertEquals("Se cortó a la mitad", p, IntroVideo.next(3_000, true, true, 1))
+        // Pase lo que pase, a los 5 segundos hay carro en la pantalla
+        assertTrue((IntroVideo.PATIENCE_MS + 450) * IntroVideo.TRIES < 5_000)
+        val f = java.io.File("src/main/res/drawable-nodpi/intro_final.webp"); assertTrue("Falta la foto", f.length() in 10_000..300_000)
+    }
+
     @Test fun lasTarjetasDeAbajoCaben() {
         assertEquals("Pantalla del carro", Board.Parts(true, true), Board.fit(920f, false))
         assertEquals("Celular", Board.Parts(true, false), Board.fit(723f, false))

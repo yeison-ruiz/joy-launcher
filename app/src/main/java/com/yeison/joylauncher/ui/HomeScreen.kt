@@ -186,6 +186,9 @@ fun HomeScreen(media: MediaHub, location: LocationHub, fresh: Boolean = false) {
     // Se da cuenta de cuándo prendes el carro. Se decide antes de dibujar: la intro sale de primera y no el mapa
     val power = remember { com.yeison.joylauncher.data.PowerWatch(context) }
     var welcome by remember { mutableStateOf<Greeting.Moment?>(if (power.opening(fresh)) Greeting.now() else null) }
+    // Cada prendida es una intro nueva, desde el principio (aunque la anterior siguiera puesta al apagar)
+    var introRun by remember { mutableStateOf(0) }
+    var introFor by remember { mutableStateOf(power.started.value) }
     // El mapa se carga cuando la animación ya terminó: así ni se ve antes ni la traba
     var mapOn by remember { mutableStateOf(welcome == null) }
     LaunchedEffect(Unit) {
@@ -228,7 +231,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub, fresh: Boolean = false) {
             if (e == Lifecycle.Event.ON_RESUME) {
                 power.touch()
                 // Volvió a prender con Joy abierto: la intro tapa el mapa de una vez
-                if (power.started.value != 0L && destination == null && location.speedKmh.value <= 15) welcome = Greeting.now()
+                if (power.started.value != 0L && destination == null && location.speedKmh.value <= 15) { welcome = Greeting.now(); if (introFor != power.started.value) { introFor = power.started.value; introRun++ } }
                 media.checkAccess(); appResumed = true; permsTick++
                 hasLocation = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
                     ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
@@ -1007,6 +1010,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub, fresh: Boolean = false) {
             val m = Greeting.now(cal)
             musicSplit = false
             welcome = m
+            if (demo || introFor != carStarted) { introFor = carStarted; introRun++ }
             // Recién prendida, la voz de la pantalla se demora en cargar: se le espera hasta 15 s
             val vol = Greeting.volume(hour)
             delay(900)
@@ -1688,7 +1692,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub, fresh: Boolean = false) {
                 },
             )
         }
-        welcome?.let { m ->
+        welcome?.let { m -> androidx.compose.runtime.key(introRun) {
             val okClock = StartRule.clockOk(now.time)
             val np by media.state.collectAsState()
             WelcomeOverlay(
@@ -1701,7 +1705,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub, fresh: Boolean = false) {
                 onMic = { if (listening) { listener.stop(); listening = false } else startListening() },
                 onDone = { welcome = null }, onSettled = { mapOn = true },
             )
-        }
+        } }
     }
 }
 

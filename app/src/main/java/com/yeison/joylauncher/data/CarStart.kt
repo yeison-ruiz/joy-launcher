@@ -126,8 +126,12 @@ class PowerWatch(context: Context, private val version: Int = com.yeison.joylaun
         fun note(c: Context): String {
             val sp = c.getSharedPreferences("joy_power", Context.MODE_PRIVATE)
             val what = sp.getString("note", null) ?: return "Todavía no he notado una prendida"
-            return "Última prendida: " + java.text.SimpleDateFormat("EEE d, h:mm a", java.util.Locale("es", "CO")).format(java.util.Date(sp.getLong("noteAt", 0))) + ", $what"
+            val video = sp.getString("video", null)?.let { " · Video: $it" }.orEmpty()
+            return "Última prendida: " + java.text.SimpleDateFormat("EEE d, h:mm a", java.util.Locale("es", "CO")).format(java.util.Date(sp.getLong("noteAt", 0))) + ", $what" + video
         }
+
+        /** Cómo le fue al video de la intro. */
+        fun video(c: Context, how: String) = c.getSharedPreferences("joy_power", Context.MODE_PRIVATE).edit().putString("video", how).apply()
     }
 }
 

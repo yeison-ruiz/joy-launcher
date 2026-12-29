@@ -109,7 +109,15 @@ fun WelcomeOverlay(
     // Al prender, la pantalla se puede trabar mientras abre todo. La intro empieza cuando ya se ve
     val rolling = remember { androidx.compose.runtime.mutableStateOf(false) }
     val ready = remember { androidx.compose.runtime.mutableStateOf(false) }
+    var poster by remember { androidx.compose.runtime.mutableIntStateOf(0) }     // 0 no, 1 aparece despacio, 2 ya
+    // Con la pantalla todavía apagada el video se acabaría sin que nadie lo vea
+    var awake by remember { androidx.compose.runtime.mutableStateOf(false) }
+    val app = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(Unit) {
+        val pm = app.getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager
+        var n = 0
+        while (!pm.isInteractive && n < 75) { delay(200); n++ }
+        awake = true
         kotlinx.coroutines.withTimeoutOrNull(5000) { androidx.compose.runtime.snapshotFlow { rolling.value }.first { it } }
         val t0 = System.nanoTime(); var prev = androidx.compose.runtime.withFrameNanos { it }; var smooth = 0
         while (smooth < 4 && System.nanoTime() - t0 < 5_000_000_000L) {
@@ -140,7 +148,17 @@ fun WelcomeOverlay(
             val ctx = androidx.compose.ui.platform.LocalContext.current
             val mine = remember { com.yeison.joylauncher.data.MyIntro.get(ctx) }
             if (mine?.kind == com.yeison.joylauncher.data.MyIntro.Kind.PHOTO) MyPhoto(mine.file, ready.value) { rolling.value = true }
-            else if (!androidx.compose.ui.platform.LocalInspectionMode.current) AndroidView(factory = { StageVideo(it, R.raw.intro_neon, mine?.file) { rolling.value = true } }, modifier = Modifier.fillMaxSize())
+            else {
+                Poster(poster)      // debajo del video: solo se ve si él no está
+                if (awake && !androidx.compose.ui.platform.LocalInspectionMode.current) AndroidView(
+                    factory = { StageVideo(it, R.raw.intro_neon, mine?.file, onFirst = { rolling.value = true }, onEnd = { own, how ->
+                        // Al acabar queda la foto por debajo: si la pantalla parpadea o se apaga, el carro sigue ahí
+                        if (!own) poster = if (how == null) 2 else 1
+                        rolling.value = true
+                        com.yeison.joylauncher.data.PowerWatch.video(it, how ?: "bien")
+                    }) },
+                    onRelease = { it.close() }, modifier = Modifier.fillMaxSize())
+            }
             if (mine != null) Shades()
             Row(Modifier.fillMaxSize()) {
                 Half("Navegar", places, Icons.Rounded.Navigation, Neon.Blue, Neon.Sky, Alignment.Start, { left.value }, Modifier.weight(1f), onMap)
@@ -206,14 +224,65 @@ private fun Half(title: String, sub: String, icon: ImageVector, color: Color, so
 }
 
 /** Reproduce el video llenando la pantalla, sin tocar la música que suena. */
-private class StageVideo(context: android.content.Context, private val res: Int, private val mine: java.io.File?, private val onFirst: () -> Unit) : TextureView(context), TextureView.SurfaceTextureListener {
+/** La última imagen del video, fija. */
+@Composable
+private fun Poster(on: Int) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val img by androidx.compose.runtime.produceState<androidx.compose.ui.graphics.ImageBitmap?>(null) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { android.graphics.BitmapFactory.decodeResource(ctx.resources, R.drawable.intro_final)?.asImageBitmap() }.getOrNull() }
+    }
+    val a = remember { Animatable(0f) }
+    LaunchedEffect(on) { if (on == 2) a.snapTo(1f) else if (on == 1) a.animateTo(1f, tween(1400, easing = FastOutSlowInEasing)) }
+    img?.let { androidx.compose.foundation.Image(it, null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, alignment = androidx.compose.ui.BiasAlignment(0f, -0.3f), modifier = Modifier.fillMaxSize().graphicsLayer { alpha = a.value }) }
+}
+
+private class StageVideo(context: android.content.Context, private val res: Int, private val mine: java.io.File?, private val onFirst: () -> Unit, private val onEnd: (Boolean, String?) -> Unit) : TextureView(context), TextureView.SurfaceTextureListener {
     private var player: MediaPlayer? = null
     init { isOpaque = false; surfaceTextureListener = this }
 
     override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
         fill(w, h)
-        if (!play(st, mine) && mine != null) play(st, null)
+        if (over) return          // ya se vio: queda la foto
+        seen = false; tries = 0; src = mine
+        attempt()
     }
+
+    private var tries = 0
+    private var src: java.io.File? = null
+    private var failed = false
+    private var over = false
+    private var startedAt = 0L
+
+    private fun attempt() {
+        val st = surfaceTexture ?: return
+        tries++; failed = false; startedAt = android.os.SystemClock.elapsedRealtime()
+        if (!play(st, src)) failed = true
+        removeCallbacks(watch); postDelayed(watch, 150)
+    }
+
+    /** Vigila que de verdad salga: al despertar, la pantalla a veces no tiene listo el reproductor. */
+    private val watch: Runnable = object : Runnable {
+        override fun run() {
+            if (over || surfaceTexture == null) return
+            when (com.yeison.joylauncher.data.IntroVideo.next(android.os.SystemClock.elapsedRealtime() - startedAt, seen, failed, tries)) {
+                com.yeison.joylauncher.data.IntroVideo.Do.WAIT -> postDelayed(this, 150)
+                com.yeison.joylauncher.data.IntroVideo.Do.RETRY -> { runCatching { player?.release() }; player = null; postDelayed({ attempt() }, 300) }
+                com.yeison.joylauncher.data.IntroVideo.Do.POSTER ->
+                    if (src != null) { src = null; tries = 0; seen = false; attempt() }     // el tuyo no abrió: sale el de Joy
+                    else finish(if (seen) "el video se cortó" else "el video no abrió, salió la foto")
+            }
+        }
+    }
+
+    private fun finish(how: String?) {
+        if (over) return
+        over = true; removeCallbacks(watch)
+        onEnd(own, how)
+        // Se corta y se esconde el video: lo que quede en él no tapa la foto
+        if (how != null) { runCatching { player?.release() }; player = null; alpha = 0f }
+    }
+
+    fun close() { over = true; removeCallbacks(watch); runCatching { player?.release() }; player = null }
 
     /** [file] es tu video; null es el de Joy. Si el tuyo falla, sale el de Joy y no una pantalla negra. */
     private fun play(st: SurfaceTexture, file: java.io.File?): Boolean {
@@ -225,7 +294,8 @@ private class StageVideo(context: android.content.Context, private val res: Int,
                 setSurface(Surface(st))
                 setVolume(0f, 0f)
                 setOnVideoSizeChangedListener { _, w, h -> if (w > 0 && h > 0) { ratio = w.toFloat() / h; fill(width, height) } }
-                setOnErrorListener { _, _, _ -> if (file != null) post { if (isAvailable) play(st, null) }; true }
+                setOnErrorListener { _, _, _ -> failed = true; true }
+                setOnCompletionListener { finish(null) }
                 setOnPreparedListener { it.start() }
                 prepareAsync()
             }
@@ -234,7 +304,7 @@ private class StageVideo(context: android.content.Context, private val res: Int,
     private var own = false
     private var ratio = 16f / 9f
     override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) = fill(w, h)
-    override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean { runCatching { player?.release() }; player = null; return true }
+    override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean { removeCallbacks(watch); runCatching { player?.release() }; player = null; return true }
     private var seen = false
     override fun onSurfaceTextureUpdated(st: SurfaceTexture) { if (!seen) { seen = true; onFirst() } }
 
