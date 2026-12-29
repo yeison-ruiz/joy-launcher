@@ -114,6 +114,7 @@ fun FreeMapPanel(
     speedKmh: Int = 0,
     coveredLeft: Int = 0,
     rain: com.yeison.joylauncher.data.RainAhead.Rain? = null,
+    onMap: ((MapView, MapLibreMap) -> Unit)? = null,      // para medir en las pruebas
 ) {
     val ctx = LocalContext.current
     val prefs = remember { Prefs(ctx) }
@@ -157,7 +158,7 @@ fun FreeMapPanel(
                         val z = m.cameraPosition.zoom.toFloat().coerceIn(14.5f, 20f); baseZoom = z; prefs.freeZoom = z
                     }
                 })
-                map = m
+                map = m; onMap?.invoke(mv, m)
             }
         }
     }

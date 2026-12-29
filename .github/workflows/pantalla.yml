@@ -7,7 +7,10 @@ permissions:
 jobs:
   pantalla:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix: { gpu: [swiftshader_indirect, swangle_indirect] }
     env:
       JOY_EMULADOR: 1
     steps:
@@ -21,8 +24,8 @@ jobs:
           mkdir -p app/src/debug/assets/paseo && cd app/src/debug/assets/paseo
           r(){ curl -sSf "https://router.project-osrm.org/route/v1/driving/$2?overview=full&geometries=geojson" -o $1.json; }
           r armenia "-75.6755,4.5315;-75.6690,4.5410"; r bogota "-74.0672,4.6660;-74.0480,4.6690"; r pereira "-75.6720,4.5600;-75.6946,4.8133"; ls -la
-      - run: gradle assembleDebug assembleRelease --no-daemon -q
-      - run: ls -la app/build/outputs/apk/*/*.apk && pip install -q pillow
+      - run: gradle assembleDebug --no-daemon -q
+      - run: ls -la app/build/outputs/apk/debug/*.apk && pip install -q pillow
       - name: Permitir KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -33,5 +36,5 @@ jobs:
           arch: x86_64
           target: google_apis
           ram-size: 3072M
-          emulator-options: -skin 1024x600 -no-window -gpu swangle_indirect -noaudio -no-boot-anim -camera-back none
+          emulator-options: -skin 1024x600 -no-window -gpu ${{ matrix.gpu }} -noaudio -no-boot-anim -camera-back none
           script: bash herramientas/mapa/pantalla.sh
