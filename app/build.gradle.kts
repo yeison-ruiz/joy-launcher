@@ -88,7 +88,7 @@ dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("io.coil-kt:coil-compose:2.7.0")
     // Mapa libre. La versión OpenGL: la pantalla del carro no tiene Vulkan
-    implementation("org.maplibre.gl:android-sdk-opengl:13.0.2")
+    implementation("org.maplibre.gl:android-sdk-opengl:" + (System.getenv("JOY_MOTOR") ?: "13.0.2"))
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
 

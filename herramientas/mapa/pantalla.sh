@@ -14,7 +14,8 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk >/dev/null
 paseo(){ n=$1; s=$2; shift 2; adb shell am force-stop $P; adb shell am start -W -n $P/.PaseoActivity "$@" >/dev/null; sleep $s; foto $n; }
 paseo noche 40 --es tema night; foto nochedos; sleep 2; foto nochetres
 adb shell dumpsys gfxinfo $P | grep -E "Total frames|Janky|90th" | sed 's/^/LOG fps /'; adb shell dumpsys meminfo $P | grep -E "TOTAL PSS|TOTAL:" | sed 's/^/LOG mem /'
-errores 45 noche
+errores 25 noche
+[ "$1" = corta ] && exit 0
 paseo dia 25 --es tema day --ez ruta false; errores 12 dia
 paseo plano 20 --es tema night --ez plano true; errores 6 plano
 paseo bogota 25 --es tema night --es viaje bogota --ei salto 500; errores 8 bogota
