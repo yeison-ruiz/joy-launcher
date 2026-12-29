@@ -115,6 +115,14 @@ class RouteAlign(private val geo: RouteGeometry) {
         return moved
     }
 
+    /** Los pedazos de la ruta sin trancón, desde [from]: cada color va en su tramo, sin quedar uno encima del otro. */
+    fun free(from: Double, busy: List<Pair<Double, Double>>): List<Pair<Double, Double>> {
+        val out = ArrayList<Pair<Double, Double>>(); var at = from
+        for ((a, b) in busy.sortedBy { it.first }) { if (a > at + 1) out += at to a; at = maxOf(at, b) }
+        if (geo.total > at + 1) out += at to geo.total
+        return out
+    }
+
     fun metersAt(idx: Int) = geo.alongAt(idx)
 
     /** El punto [p] de la ruta, que está a [along] metros del inicio, donde se debe dibujar. */

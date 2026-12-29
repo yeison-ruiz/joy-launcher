@@ -9,12 +9,17 @@ const iconos=Object.keys(JSON.parse(fs.readFileSync(out+'/iconos.json'))).filter
 const KEY=['case',['in',['get','subclass'],['literal',iconos]],['get','subclass'],['in',['get','class'],['literal',iconos]],['get','class'],'x']
 const vacio={type:'geojson',data:{type:'FeatureCollection',features:[]}}
 const P={
- noche:{piso:'#333e72',verde:'#28636b',uso:'#3b477f',agua:'#1c3a78',rio:'#1f4288',borde:'#262f5a',sendero:'#5a659f',c1:'#7f88c3',c2:'#8c95cf',c3:'#a0a9de',c4:'#adb5ea',flecha:'flecha',calle:'#ffffff',barrio:'#bcc7ff',lugar:'#e4e8ff',ciudad:'#ffffff',halo:'#1d2550',vo:.7,bo:1},
- dia:{piso:'#eceff5',verde:'#c4e3cd',uso:'#e2e6ef',agua:'#a3c9ee',rio:'#a3c9ee',borde:'#cbd2e0',sendero:'#c9cfdd',c1:'#ffffff',c2:'#ffffff',c3:'#ffeec0',c4:'#ffdc8f',flecha:'flecha_dia',calle:'#1f2533',barrio:'#4c5a86',lugar:'#3a4256',ciudad:'#1f2533',halo:'#ffffff',vo:.8,bo:1}}
+ noche:{piso:'#333e72',verde:'#28636b',uso:'#3b477f',agua:'#1c3a78',rio:'#1f4288',borde:'#262f5a',sendero:'#5a659f',c1:'#7f88c3',c2:'#8c95cf',c3:'#a0a9de',c4:'#adb5ea',flecha:'flecha',calle:'#ffffff',barrio:'#bcc7ff',lugar:'#e4e8ff',ciudad:'#ffffff',halo:'#1d2550',vo:.7,bo:1,luz:.6},
+ dia:{piso:'#eceff5',verde:'#c4e3cd',uso:'#e2e6ef',agua:'#a3c9ee',rio:'#a3c9ee',borde:'#cbd2e0',sendero:'#c9cfdd',c1:'#ffffff',c2:'#ffffff',c3:'#ffeec0',c4:'#ffdc8f',flecha:'flecha_dia',calle:'#1f2533',barrio:'#4c5a86',lugar:'#3a4256',ciudad:'#1f2533',halo:'#ffffff',vo:.8,bo:1,luz:.45}}
 for(const[n,p]of Object.entries(P)){
  const halo={'text-halo-color':p.halo,'text-halo-width':1.5,'text-halo-blur':.4}
  const line=(id,f,color,w,extra={})=>({id,type:'line',source:'calles','source-layer':'transportation',filter:f,layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':color,'line-width':w,...extra}})
- const ruta=(id,color)=>({id,type:'line',source:id,layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':color,'line-width':W(5,8,22,64)}})
+ // Neón: resplandor ancho, cuerpo con la orilla suave y centro encendido
+ const luz=(id,src,color,w,blur,op)=>({id,type:'line',source:src,layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':color,'line-width':w,'line-blur':blur,'line-opacity':op}})
+ const JAM=(a,b)=>['match',['get','c'],'jam',a,b]
+ const neon=[luz('ruta-luz','ruta','#2F7DF6',W(15,26,70,190),W(9,16,46,125),p.luz),luz('tramos-luz','tramos',JAM('#ff2f45','#ff9a1f'),W(15,26,70,190),W(9,16,46,125),p.luz),
+  luz('ruta','ruta','#4A97FF',W(6.5,11,30,86),W(1,1.6,4,11),1),luz('tramos','tramos',JAM('#ff4458','#ffab33'),W(6.5,11,30,86),W(1,1.6,4,11),1),
+  luz('ruta-centro','ruta','#EAF4FF',W(1.8,3.2,9,26),W(1,1.8,5,14),.95),luz('tramos-centro','tramos',JAM('#FFE3E6','#FFF3DC'),W(1.8,3.2,9,26),W(1,1.8,5,14),.95)]
  const s={version:8,name:'Joy '+n,glyphs:'asset://mapa/letras/{fontstack}/{range}.pbf',sprite:'asset://mapa/iconos',
  sources:{calles:'__CALLES__',ruta:vacio,tramos:vacio,destino:vacio,lugares:vacio,avisos:vacio},
  layers:[{id:'piso',type:'background',paint:{'background-color':p.piso}},
@@ -26,7 +31,7 @@ for(const[n,p]of Object.entries(P)){
  line('b1',minor,p.borde,W(.8,5.5,21,68),{'line-opacity':['interpolate',['linear'],['zoom'],13,0,15,p.bo]}),line('b2',mid,p.borde,W(2,8.5,29,86)),line('b3',big,p.borde,W(4,12,38,106)),line('b4',mot,p.borde,W(4.5,13,39,108)),
  line('sendero',cls('path','track'),p.sendero,W(.3,1,2.2,5),{'line-dasharray':[2,2]}),
  line('c1',minor,p.c1,W(.4,3.8,17.5,60)),line('c2',mid,p.c2,W(1.2,6.5,25,77)),line('c3',big,p.c3,W(2.6,9.5,33,96)),line('c4',mot,p.c4,W(3,10,34,98)),
- ruta('ruta','#4A97FF'),ruta('tramos',['match',['get','c'],'jam','#ff4d5e','#ffb547']),
+ ...neon,
  {id:'sentido',type:'symbol',source:'calles','source-layer':'transportation',minzoom:16,filter:['all',['==',['get','oneway'],1],cls('minor','tertiary','secondary','primary','trunk')],layout:{'symbol-placement':'line','symbol-spacing':150,'icon-image':p.flecha,'icon-size':['interpolate',['linear'],['zoom'],16,.25,18,.42],'icon-rotation-alignment':'map','icon-pitch-alignment':'map'},paint:{'icon-opacity':.75}},
 // Sin orden por letrero: ordenar obliga al motor a dibujar cada uno por aparte (10 veces mas trabajo). Los importantes van en su propia capa
  {id:'negocios-mas',type:'symbol',source:'calles','source-layer':'poi',minzoom:15.5,filter:['all',['has','name'],['>',['get','rank'],12],['<=',['get','rank'],30],['!=',KEY,'x']],layout:{'icon-image':KEY,'icon-size':.5,'text-field':nom,'text-font':['joy500'],'text-size':13,'text-anchor':'left','text-offset':[1.05,0],'text-max-width':8,'text-justify':'left','icon-padding':8,'text-padding':7},paint:{'text-color':p.lugar,...halo}},

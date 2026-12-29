@@ -32,6 +32,15 @@ class FreeMapTest {
         assertTrue("La ruta queda debajo de la calle", night.indexOf("ruta") > night.indexOf("c4"))
     }
 
+    @Test fun rutaNeon_tresCapas_yCadaColorEnSuTramo() {
+        val ids = layers(style("noche")).map { it.getString("id") }
+        for (r in listOf("ruta", "tramos")) { assertTrue(ids.indexOf("$r-luz") in 0 until ids.indexOf(r)); assertTrue(ids.indexOf(r) < ids.indexOf("$r-centro")) }
+        assertTrue("Tapa los nombres", ids.indexOf("tramos-centro") < ids.indexOf("nombres"))
+        val a = RouteAlign(RouteGeometry((0..100).map { LatLng(4.5 + it * 1e-4, -75.6) }, emptyList())); val end = a.metersAt(100)
+        assertEquals(listOf(10.0 to 200.0, 400.0 to 500.0, 700.0 to end), a.free(10.0, listOf(500.0 to 700.0, 200.0 to 400.0)))
+        assertEquals(listOf(300.0 to end), a.free(100.0, listOf(100.0 to 300.0))); assertTrue(a.free(end, emptyList()).isEmpty())
+    }
+
     @Test fun ningunaCapa_dibujaLetreroPorLetrero() {
         // Con symbol-sort-key el motor hace un dibujo por letrero: el mapa bajaba de 29 a 4 cuadros por segundo
         for (n in listOf("noche", "dia")) for (l in layers(style(n))) assertFalse(l.getString("id"), l.optJSONObject("layout")?.has("symbol-sort-key") == true)

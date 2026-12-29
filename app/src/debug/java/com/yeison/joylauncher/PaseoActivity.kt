@@ -49,7 +49,7 @@ class PaseoActivity : ComponentActivity() {
                 val p = withContext(Dispatchers.IO) {
                     val j = JSONObject(assets.open("paseo/$trip.json").bufferedReader().readText())
                         .getJSONArray("routes").getJSONObject(0).getJSONObject("geometry").getJSONArray("coordinates")
-                    (0 until j.length()).map { LatLng(j.getJSONArray(it).getDouble(1), j.getJSONArray(it).getDouble(0)) }
+                    com.yeison.joylauncher.data.RouteShape.polish((0 until j.length()).map { LatLng(j.getJSONArray(it).getDouble(1), j.getJSONArray(it).getDouble(0)) }).points
                 }
                 pts = p
                 val geo = RouteGeometry(p, emptyList()); val tracker = RouteTracker(geo); var along = skip; val rnd = Random(4)

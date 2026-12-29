@@ -74,11 +74,12 @@ private fun isDay(prefs: Prefs): Boolean = when (prefs.mapTheme) {
     else -> java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) in 6..17
 }
 
-internal fun routeColor(key: String): String = when (key) {
-    "pearl" -> "#ffffff"
-    "mint" -> "#7fe0bb"
-    "lavender" -> "#c9befa"
-    else -> "#4A97FF"
+/** Color de la ruta: cuerpo y resplandor. */
+internal fun routeColor(key: String): Pair<String, String> = when (key) {
+    "pearl" -> "#cfdcf5" to "#a9c0ee"
+    "mint" -> "#45d6a0" to "#1fbf88"
+    "lavender" -> "#a690ff" to "#8468f5"
+    else -> "#4A97FF" to "#2F7DF6"
 }
 
 /** Calles que el mapa ya dibujó alrededor de un punto (sin internet). Sin ciclorrutas, senderos ni carril de TransMilenio. */
@@ -197,7 +198,9 @@ fun FreeMapPanel(
     }
     // Abrió bien: si algún día no abre, la próxima vez Joy usa el mapa de Google
     LaunchedEffect(styleTick) { if (styleTick > 0) { delay(6000); FreeMap.opened(ctx) } }
-    LaunchedEffect(style, themeTick) { style?.getLayerAs<LineLayer>("ruta")?.setProperties(PropertyFactory.lineColor(routeColor(prefs.routeColor))) }
+    LaunchedEffect(style, themeTick) { routeColor(prefs.routeColor).let { (body, glow) ->
+        style?.getLayerAs<LineLayer>("ruta")?.setProperties(PropertyFactory.lineColor(body)); style?.getLayerAs<LineLayer>("ruta-luz")?.setProperties(PropertyFactory.lineColor(glow))
+    } }
 
     // Si la pantalla no puede con todo, se quitan los negocios antes que perder fluidez
     val load = remember { com.yeison.joylauncher.data.MapLoad() }
@@ -221,13 +224,12 @@ fun FreeMapPanel(
         val from = progress?.along ?: 0.0      // el carro va un poquito más adelante: la cola queda escondida debajo de él
         // La ruta trae miles de puntos: se arma aparte para no trabar el carro
         val (line, spans) = withContext(Dispatchers.Default) {
-            Feature.fromGeometry(align.line(from).shape()) to r.traffic.filter { it.speed != "NORMAL" }.mapNotNull { sp ->
-                val a = maxOf(align.metersAt(sp.startIdx), from); val b = align.metersAt(sp.endIdx)
-                if (b - a < 5) null else Feature.fromGeometry(align.line(a, b).shape()).also { it.addStringProperty("c", if (sp.speed == "TRAFFIC_JAM") "jam" else "slow") }
-            }
+            val busy = r.traffic.filter { it.speed != "NORMAL" }.map { Triple(maxOf(align.metersAt(it.startIdx), from), align.metersAt(it.endIdx), it.speed) }.filter { it.second - it.first >= 5 }
+            align.free(from, busy.map { it.first to it.second }).map { (a, b) -> Feature.fromGeometry(align.line(a, b).shape()) } to
+                busy.map { (a, b, sp) -> Feature.fromGeometry(align.line(a, b).shape()).also { it.addStringProperty("c", if (sp == "TRAFFIC_JAM") "jam" else "slow") } }
         }
         if (style !== st) return@LaunchedEffect
-        st.data("ruta", FeatureCollection.fromFeature(line)); st.data("tramos", FeatureCollection.fromFeatures(spans))
+        st.data("ruta", FeatureCollection.fromFeatures(line)); st.data("tramos", FeatureCollection.fromFeatures(spans))
     }
     // Letreros en el camino: trancones y lluvia
     val art = remember { SignArt(ctx) { ctx.assets.open("mapa/$it") } }
