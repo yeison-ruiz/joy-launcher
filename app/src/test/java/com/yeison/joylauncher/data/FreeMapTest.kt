@@ -37,6 +37,15 @@ class FreeMapTest {
         for (n in listOf("noche", "dia")) for (l in layers(style(n))) assertFalse(l.getString("id"), l.optJSONObject("layout")?.has("symbol-sort-key") == true)
     }
 
+    @Test fun siElMapaVaLento_quitaNegocios_nuncaCalles() {
+        val ids = layers(style("noche")).map { it.getString("id") }
+        val ok = MapLoad(); repeat(600) { assertFalse(ok.second(22, true)) }; assertTrue(ok.hidden.isEmpty())
+        val parked = MapLoad(); repeat(600) { assertFalse(parked.second(0, false)) }; assertEquals(0, parked.level)
+        val slow = MapLoad(); repeat(25) { slow.second(5, true) }; assertEquals(1, slow.level); repeat(200) { slow.second(5, true) }; assertEquals(2, slow.level)
+        assertTrue(slow.hidden.all { it in ids }); assertTrue(slow.hidden.none { it in listOf("nombres", "barrios", "ruta", "c1", "avisos") })
+        val better = MapLoad(); repeat(25) { better.second(5, true) }; repeat(300) { better.second(20, true) }; assertEquals("Si mejoró, no quita más", 1, better.level)
+    }
+
     @Test fun cadaCapa_usaUnaFuenteYUnaLetraQueExisten() {
         for (n in listOf("noche", "dia")) {
             val s = style(n); val src = s.getJSONObject("sources")

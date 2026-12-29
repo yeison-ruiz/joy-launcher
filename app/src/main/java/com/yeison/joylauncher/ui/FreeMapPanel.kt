@@ -199,6 +199,18 @@ fun FreeMapPanel(
     LaunchedEffect(styleTick) { if (styleTick > 0) { delay(6000); FreeMap.opened(ctx) } }
     LaunchedEffect(style, themeTick) { style?.getLayerAs<LineLayer>("ruta")?.setProperties(PropertyFactory.lineColor(routeColor(prefs.routeColor))) }
 
+    // Si la pantalla no puede con todo, se quitan los negocios antes que perder fluidez
+    val load = remember { com.yeison.joylauncher.data.MapLoad() }
+    val frames = remember { java.util.concurrent.atomic.AtomicInteger() }
+    var lighter by remember { mutableIntStateOf(0) }
+    val driving = rememberUpdatedState(follow && (location?.let { it.hasSpeed() && it.speed > 3f } ?: false))
+    LaunchedEffect(map) {
+        if (map == null) return@LaunchedEffect
+        view.addOnDidFinishRenderingFrameListener(MapView.OnDidFinishRenderingFrameListener { _, _, _ -> frames.incrementAndGet() })
+        while (true) { delay(1000); if (load.second(frames.getAndSet(0), driving.value)) lighter++ }
+    }
+    LaunchedEffect(style, lighter) { load.hidden.forEach { style?.getLayer(it)?.setProperties(PropertyFactory.visibility("none")) } }
+
     // La ruta centrada en las calles que dibuja el mapa. Se afina a medida que avanzas y el mapa carga lo que viene
     val align = remember(route) { route?.takeIf { it.points.size >= 2 }?.let { RouteAlign(RouteGeometry(it.points, emptyList())) } }
     var alignTick by remember { mutableIntStateOf(0) }

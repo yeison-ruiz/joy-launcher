@@ -92,3 +92,29 @@ object CarFrames {
         return "%03d".format(java.util.Locale.US, i * STEP) to Angle.diff(i * STEP.toDouble(), rel).toFloat()
     }
 }
+
+/**
+ * Cuida que el mapa ande fluido: si manejando dibuja muy pocos cuadros por segundo, va quitando lo menos importante
+ * (primero los negocios pequeños y las flechas, después los demás negocios). Calles, barrios y ruta nunca se quitan.
+ */
+class MapLoad {
+    var level = 0
+        private set
+    private var skip = WARM_UP
+    private var seconds = 0
+    private var frames = 0
+    val hidden: List<String> get() = when (level) { 0 -> emptyList(); 1 -> listOf("negocios-mas", "sentido"); else -> listOf("negocios-mas", "sentido", "negocios") }
+
+    /** Un segundo más. @return true si hay que quitar algo. */
+    fun second(drawn: Int, moving: Boolean): Boolean {
+        if (level >= 2 || !moving) return false      // quieto el mapa casi no dibuja: no dice nada
+        if (skip > 0) { skip--; return false }
+        seconds++; frames += drawn
+        if (seconds < WINDOW) return false
+        val slow = frames < SLOW * seconds
+        seconds = 0; frames = 0
+        if (slow) { level++; skip = WARM_UP }
+        return slow
+    }
+    companion object { const val WARM_UP = 10; const val WINDOW = 15; const val SLOW = 11 }
+}
