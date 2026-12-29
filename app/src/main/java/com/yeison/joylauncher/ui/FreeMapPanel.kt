@@ -145,6 +145,8 @@ fun FreeMapPanel(
             mv.onCreate(null)
             mv.getMapAsync { m ->
                 runCatching { mv.setMaximumFps(30) }
+                // Tan inclinado se ve media ciudad: lo lejano va con menos detalle, que de todos modos ni se alcanza a leer
+                runCatching { m.setTileLodMinRadius(1.0); m.setTileLodScale(3.0); m.setTileLodPitchThreshold(0.5) }
                 org.maplibre.android.maps.JoyTilt.unlock(m, 85.0)      // el motor le resta la parte que tapa el margen de arriba
                 m.addOnMapLongClickListener { p -> longPress.value?.invoke(LatLng(p.latitude, p.longitude)); true }
                 m.addOnMoveListener(object : MapLibreMap.OnMoveListener {
@@ -421,7 +423,8 @@ private fun CarLights(car: CarView, location: Location?, speedKmh: Int) {
     }
 }
 
-private const val TILT = 62.0
+/** Inclinación del mapa en 3D, en grados. (Solo las pruebas la cambian.) */
+internal var TILT = 62.0
 private const val TOP = 0.46
 private const val BOTTOM = 0.04
 private const val FLAT_ZOOM = 16.6
