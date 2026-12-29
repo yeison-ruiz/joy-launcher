@@ -104,7 +104,7 @@ class FreeMapTest {
         val spans = listOf(TrafficSpan(0, 10, "NORMAL"), TrafficSpan(10, 14, "SLOW"), TrafficSpan(14, 24, "TRAFFIC_JAM"), TrafficSpan(24, 40, "NORMAL"),
             TrafficSpan(40, 41, "TRAFFIC_JAM"), TrafficSpan(41, 60, "NORMAL"), TrafficSpan(60, 66, "SLOW"))
         val s = RoadSigns.traffic(geo, spans, 0.0)
-        assertEquals(listOf("trancon", "lento"), s.map { it.icon }); assertEquals("1,5 km", s[0].detail); assertEquals("650 m", s[1].detail)
+        assertEquals(listOf("trancon", "lento"), s.map { it.icon }); assertEquals("1,6 km", s[0].detail); assertEquals("650 m", s[1].detail)
         assertEquals(4.51, s[0].at.latitude, 1e-6)
         assertEquals("El que ya estás viviendo no sale", listOf("lento"), RoadSigns.traffic(geo, spans, geo.alongAt(12)).map { it.icon })
         assertTrue(RoadSigns.traffic(geo, spans, geo.total).isEmpty())

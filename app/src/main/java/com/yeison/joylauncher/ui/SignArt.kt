@@ -14,9 +14,9 @@ import com.yeison.joylauncher.data.RoadSign
 import org.json.JSONObject
 
 /** Dibuja los letreros del mapa: tarjeta oscura, icono de color y una punta que señala el sitio exacto. */
-class SignArt(private val ctx: Context, private val d: Float = ctx.resources.displayMetrics.density) {
-    private val sheet by lazy { ctx.assets.open("mapa/iconos@2x.png").use { BitmapFactory.decodeStream(it) } }
-    private val where by lazy { JSONObject(ctx.assets.open("mapa/iconos@2x.json").bufferedReader().use { it.readText() }) }
+class SignArt(private val ctx: Context, private val d: Float = ctx.resources.displayMetrics.density, private val open: (String) -> java.io.InputStream) {
+    private val sheet by lazy { open("iconos@2x.png").use { BitmapFactory.decodeStream(it) } }
+    private val where by lazy { JSONObject(open("iconos@2x.json").bufferedReader().use { it.readText() }) }
     private fun letter(w: Int) = runCatching { Typeface.create(androidx.core.content.res.ResourcesCompat.getFont(ctx, R.font.outfit), w, false) }.getOrDefault(Typeface.DEFAULT_BOLD)
     private val title = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt(); textSize = 14f * d; typeface = letter(600) }
     private val detail = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFB9C3E6.toInt(); textSize = 12f * d; typeface = letter(500) }

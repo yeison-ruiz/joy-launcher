@@ -199,11 +199,11 @@ fun FreeMapPanel(
     // La ruta centrada en las calles que dibuja el mapa. Se afina a medida que avanzas y el mapa carga lo que viene
     val align = remember(route) { route?.takeIf { it.points.size >= 2 }?.let { RouteAlign(RouteGeometry(it.points, emptyList())) } }
     var alignTick by remember { mutableIntStateOf(0) }
-    LaunchedEffect(style, align, ((progress?.along ?: 0.0) / 40).toInt(), alignTick) {
+    LaunchedEffect(style, align, ((progress?.along ?: 0.0) / 20).toInt(), alignTick) {
         val st = style ?: return@LaunchedEffect
         val r = route
         if (r == null || align == null) { st.data("ruta", nothing); st.data("tramos", nothing); return@LaunchedEffect }
-        val from = ((progress?.along ?: 0.0) - 12).coerceAtLeast(0.0)
+        val from = progress?.along ?: 0.0      // el carro va un poquito más adelante: la cola queda escondida debajo de él
         // La ruta trae miles de puntos: se arma aparte para no trabar el carro
         val (line, spans) = withContext(Dispatchers.Default) {
             Feature.fromGeometry(align.line(from).shape()) to r.traffic.filter { it.speed != "NORMAL" }.mapNotNull { sp ->
@@ -215,7 +215,7 @@ fun FreeMapPanel(
         st.data("ruta", FeatureCollection.fromFeature(line)); st.data("tramos", FeatureCollection.fromFeatures(spans))
     }
     // Letreros en el camino: trancones y lluvia
-    val art = remember { SignArt(ctx) }
+    val art = remember { SignArt(ctx) { ctx.assets.open("mapa/$it") } }
     val geo = remember(route) { route?.takeIf { it.points.size >= 2 }?.let { RouteGeometry(it.points, emptyList()) } }
     LaunchedEffect(style, geo, rain, ((progress?.along ?: 0.0) / 60).toInt()) {
         val st = style ?: return@LaunchedEffect

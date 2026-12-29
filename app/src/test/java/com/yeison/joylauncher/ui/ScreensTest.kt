@@ -79,7 +79,7 @@ class ScreensTest {
     }
 
     @Test fun letreros() {
-        val ctx = org.robolectric.RuntimeEnvironment.getApplication(); val art = SignArt(ctx, 3f)
+        val ctx = org.robolectric.RuntimeEnvironment.getApplication(); val art = SignArt(ctx, 3f) { java.io.File("src/main/assets/mapa/$it").inputStream() }
         val all = listOf("trancon" to "Trancón", "lento" to "Tráfico lento", "lluvia" to "Lluvia", "aguacero" to "Aguacero").map { (i, t) ->
             art.draw(com.yeison.joylauncher.data.RoadSign(com.google.android.gms.maps.model.LatLng(0.0, 0.0), i, t, if (i[0] == 'l' && i != "lento" || i == "aguacero") "en unos 15 min" else "400 m")) }
         shot("letreros") {
