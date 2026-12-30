@@ -75,22 +75,34 @@ class RouteTracker(private val geo: RouteGeometry) {
     private var off = 0
     private var vague = 0             // lecturas imprecisas que te ponen lejísimos de la ruta
     private var skips = 0
+    private var shiftN = 0.0          // qué tan corrido estaba la primera vez que apareció lejos, en metros
+    private var shiftE = 0.0
+    private var loose = 0             // lecturas imprecisas sobre la ruta, antes de la primera buena
+    private var away = 0              // lecturas lejos de la ruta y además yendo para otro lado
     private var offFrom: LatLng? = null
     private var offAt = 0L
 
     data class Result(val progress: Progress, val leftRoute: Boolean)
 
+    private var gone = false          // ya se confirmó que te saliste, y no has vuelto
+
     fun update(p: LatLng, heading: Float?, accuracy: Float?, now: Long = lastAt + 1000, speed: Float? = null, blind: Boolean = false): Result? {
+        val r = read(p, heading, accuracy, now, speed, blind) ?: return null
+        if (r.leftRoute) gone = true
+        return if (gone) r.copy(progress = r.progress.copy(left = true)) else r
+    }
+
+    private fun read(p: LatLng, heading: Float?, accuracy: Float?, now: Long, speed: Float?, blind: Boolean): Result? {
         val good = accuracy == null || accuracy <= 30f
         val dt = ((now - lastAt) / 1000.0).coerceIn(0.0, 30.0)
         lastAt = now
-        val m = if (!joined) geo.progress(p, 0, heading) ?: return null else locate(p, heading, dt, speed)
+        val m = if (!joined) begin(p, heading) ?: return null else locate(p, heading, dt, speed)
         val expected = (along + (speed?.toDouble() ?: pace) * dt).coerceAtMost(geo.total)
 
         // Un salto por la ruta que no alcanzarías a andar (brinco cerca de una esquina) debe repetirse para creerle.
         // Después de un hueco sí se acepta de una: ahí de verdad avanzaste sin que el GPS te viera.
         val gap = goodAt == 0L || now - goodAt > 2500
-        if (joined && good && !gap && m.offRouteMeters <= LEFT && Math.abs(m.along - expected) > 60 && ++leaps < 3) {
+        if (joined && !gone && good && !gap && m.offRouteMeters <= LEFT && Math.abs(m.along - expected) > 60 && ++leaps < 3) {
             goodAt = now; along = expected
             return Result(geo.at(along, m.offRouteMeters).copy(doubtful = true), false)
         }
@@ -99,9 +111,11 @@ class RouteTracker(private val geo: RouteGeometry) {
         if (good) { if (goodAt > 0L && now - goodAt > 3500) grace = 2; goodAt = now }
 
         if (m.offRouteMeters <= LEFT) {
-            val to = if (good || !joined) m.along else expected + 0.3 * (m.along - expected)
+            // Un GPS impreciso, o que te pone a media cuadra de la línea, no sabe en qué metro vas: manda tu velocidad y él solo corrige de a poquitos
+            val sure = !joined || gone || (good && (gap || m.offRouteMeters < 30))
+            val to = if (sure) m.along else expected + (0.3 * (m.along - expected)).coerceIn(-12.0, 12.0)
             if (joined && dt > 0.2 && good) pace = 0.7 * pace + 0.3 * ((to - along) / dt).coerceIn(0.0, 45.0)
-            if (m.offRouteMeters < 35) { clearOff(); if (good) { joined = true; grace = 0 } }
+            if (m.offRouteMeters < 35) { clearOff(); if (good) { joined = true; grace = 0; gone = false } else if (++loose >= 3) joined = true }
             along = to
             return Result(geo.at(along, m.offRouteMeters).copy(doubtful = !good), false)
         }
@@ -112,15 +126,25 @@ class RouteTracker(private val geo: RouteGeometry) {
         val clear = good || (!blind && accuracy != null && m.offRouteMeters > 40 + 1.3 * accuracy)
         if (!clear) return Result(here.copy(doubtful = true), false)
         if (good && grace > 0 && off + vague == 0) { grace--; return Result(here.copy(doubtful = true), false) }
-        val from = offFrom ?: p.also { offFrom = p; offAt = now }
+        // Parado no te puedes estar saliendo: es el GPS que se pasea
+        if (joined && speed != null && speed < STILL) return Result(here.copy(doubtful = true), false)
+        val from = offFrom ?: p.also { offFrom = p; offAt = now; shiftN = north(here, p); shiftE = east(here, p) }
         if (good) off++ else vague++
         val moved = RouteGeometry.dist(from, p)
         // ¿Vas para otro lado que la ruta? Se nota pronto. Si vas paralelo puede ser el GPS corrido: se espera más.
         val dir = heading ?: if (moved > 25) RouteGeometry.bearing(from, p) else here.bearing
-        val turned = angle(dir, here.bearing) > 35f
-        val left = moved >= 25 && now - offAt >= 2900 && off + vague / 2 >= (if (turned) 4 else 9) && (vague == 0 || moved >= 60)
+        val turned = (-40..40 step 20).all { angle(dir, geo.at(along + it, 0.0).bearing) > 35f }
+        // En una esquina el rumbo no cuadra por un instante: tiene que insistir
+        if (turned) away++
+        // Si te saliste, cada vez quedas más lejos de donde irías por la ruta. Un GPS corrido te pone siempre igual de lejos, andando a la par
+        val apart = Math.hypot(north(here, p) - shiftN, east(here, p) - shiftE) >= 25
+        val left = moved >= 25 && now - offAt >= 2900 && off + vague / 2 >= (if (turned && away >= 4 && apart) 4 else 13) && (vague == 0 || moved >= 60)
         return Result(here.copy(doubtful = off == 0 && vague < 6), left)
     }
+
+    /** La ruta siempre sale de donde estás: se arranca por el principio, aunque más adelante vuelva a pasar por aquí al lado. */
+    private fun begin(p: LatLng, heading: Float?): Progress? =
+        (if (geo.points.size < 2) null else geo.near(p, 0.0, 300.0, 0.0, heading))?.takeIf { it.offRouteMeters <= 45 } ?: geo.progress(p, 0, heading)
 
     /** Busca cerca de donde deberías ir; si ahí no estás, en toda la ruta (tras un hueco puedes ir más adelante). */
     private fun locate(p: LatLng, heading: Float?, dt: Double, speed: Float?): Progress {
@@ -137,9 +161,11 @@ class RouteTracker(private val geo: RouteGeometry) {
         return n ?: all ?: geo.at(along, 0.0)
     }
 
+    private fun north(h: Progress, p: LatLng) = (p.latitude - h.snapped.latitude) * 110_540.0
+    private fun east(h: Progress, p: LatLng) = (p.longitude - h.snapped.longitude) * 111_320.0 * Math.cos(Math.toRadians(p.latitude))
     private fun angle(a: Float, b: Float) = Math.abs(((a - b + 540f) % 360f) - 180f)
-    private fun clearOff() { off = 0; vague = 0; offFrom = null }
+    private fun clearOff() { off = 0; vague = 0; away = 0; offFrom = null }
     fun rerouted() { clearOff() }
 
-    private companion object { const val LEFT = 55.0 }
+    private companion object { const val LEFT = 55.0; const val STILL = 1.5f }
 }

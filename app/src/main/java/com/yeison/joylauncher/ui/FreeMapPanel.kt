@@ -240,7 +240,7 @@ fun FreeMapPanel(
         val st = style ?: return@LaunchedEffect
         val r = route
         if (r == null || align == null) { st.data("ruta", nothing); st.data("tramos", nothing); return@LaunchedEffect }
-        val from = progress?.along ?: 0.0      // el carro va un poquito más adelante: la cola queda escondida debajo de él
+        val from = progress?.let { align.metersOf(it) } ?: 0.0      // el carro va un poquito más adelante: la cola queda escondida debajo de él
         // La ruta trae miles de puntos: se arma aparte para no trabar el carro
         val (line, spans) = withContext(Dispatchers.Default) {
             val busy = r.traffic.filter { it.speed != "NORMAL" }.map { Triple(maxOf(align.metersAt(it.startIdx), from), align.metersAt(it.endIdx), it.speed) }.filter { it.second - it.first >= 5 }
@@ -308,7 +308,7 @@ fun FreeMapPanel(
             if (fresh != null && onRoute && tries < 5 && now - triedAt > 1200) { tries++; triedAt = now; policy = RoadQueryPolicy() }
             if (l != null && policy.shouldQuery(now, l.latitude, l.longitude, RoadMatcher.roadCount, onRoute)) {
                 policy.queried(now, l.latitude, l.longitude)
-                val lines = runCatching { roadsAround(m, l.latitude, l.longitude, if (onRoute) curAlign.value?.ahead(pr!!.along).orEmpty() else emptyList(), view.width, view.height) }.getOrDefault(emptyList())
+                val lines = runCatching { roadsAround(m, l.latitude, l.longitude, if (onRoute) curAlign.value?.let { it.ahead(it.metersOf(pr!!) ?: 0.0) }.orEmpty() else emptyList(), view.width, view.height) }.getOrDefault(emptyList())
                 if (lines.isNotEmpty()) {
                     withContext(Dispatchers.Default) { RoadMatcher.addLines(lines.map { it.pts }, l.latitude, l.longitude) }
                     roadsReady = true
@@ -320,7 +320,7 @@ fun FreeMapPanel(
                     while (along.size > 500) along.remove(along.keys.first())
                     val roads = along.values.toList()
                     val moved = withContext(Dispatchers.Default) {
-                        al.update(curProgress.value?.along ?: 0.0, com.yeison.joylauncher.data.RoadGraph(roads.map { it.pts }, l.latitude, l.longitude, roads.indices.filterTo(HashSet()) { roads[it].oneWay }))
+                        al.update(curProgress.value?.let { al.metersOf(it) } ?: 0.0, com.yeison.joylauncher.data.RoadGraph(roads.map { it.pts }, l.latitude, l.longitude, roads.indices.filterTo(HashSet()) { roads[it].oneWay }))
                     }
                     if (moved) alignTick++
                 }
@@ -346,14 +346,19 @@ fun FreeMapPanel(
         val moving = l.hasSpeed() && l.speed > 1.5f
         val plan = arrow.plan(l.elapsedRealtimeNanos / 1_000_000L, now, if (l.hasSpeed()) l.speed else 0f)
         val onRoute = routeLock.onRoute(progress)
+        val kmh = if (l.hasSpeed()) l.speed * 3.6f else 0f
+        val zoom = if (!is3D) FLAT_ZOOM else (baseZoom - when { kmh > 90 -> 1.1f; kmh > 60 -> 0.6f; kmh > 40 -> 0.25f; else -> 0f }).toDouble()
+        // Con ruta: siempre sobre la línea, avanzando por ella metro a metro
+        if (onRoute && progress != null && align != null) {
+            RoadMatcher.reset()
+            // Si el avance todavía es el de la ruta anterior, se espera el nuevo, que ya viene
+            align.metersOf(progress)?.let { motion.follow(now, align, (it + plan.meters).coerceAtMost(align.total), zoom, plan.durationMs) }
+            return@LaunchedEffect
+        }
         val cur = if (motion.ready) motion.car(now).heading else 0.0
         val heading: Double
         val spot: LatLng
-        if (onRoute && progress != null) {
-            RoadMatcher.reset()
-            val pose = align?.pose(progress.along + plan.meters)
-            spot = pose?.first ?: progress.snapped; heading = pose?.second ?: progress.bearing.toDouble()
-        } else {
+        run {
             val m = RoadMatcher.match(l.latitude, l.longitude, if (l.hasAccuracy()) l.accuracy else 20f,
                 if (l.hasSpeed()) l.speed else 0f, if (moving && l.hasBearing()) l.bearing else null, System.currentTimeMillis())
             val next = if (m != null && moving) RoadMatcher.ahead(plan.meters) else null
@@ -368,8 +373,6 @@ fun FreeMapPanel(
             }
         }
         val at = arrow.noReverse(spot, heading)
-        val kmh = if (l.hasSpeed()) l.speed * 3.6f else 0f
-        val zoom = if (!is3D) FLAT_ZOOM else (baseZoom - when { kmh > 90 -> 1.1f; kmh > 60 -> 0.6f; kmh > 40 -> 0.25f; else -> 0f }).toDouble()
         motion.go(now, CarPose(at.latitude, at.longitude, heading), zoom, plan.durationMs)
     }
 

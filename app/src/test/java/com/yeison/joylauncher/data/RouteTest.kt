@@ -81,11 +81,10 @@ class RouteTest {
         repeat(10) { assertTrue(lock.onRoute(p)) }
     }
 
-    @Test fun teSalisteDeVerdad_laFlechaSeSuelta() {
+    @Test fun lejosPeroSinConfirmar_sigueEnLaLinea_yConfirmado_seSuelta() {
         val lock = RouteLock()
-        lock.onRoute(prog(5.0))
-        repeat(3) { assertTrue(lock.onRoute(prog(80.0 + it * 20))) }
-        assertFalse("Saliste de la ruta y la flecha siguió pegada", lock.onRoute(prog(150.0)))
-        assertTrue("Volviste a la ruta y no se pegó", lock.onRoute(prog(10.0)))
+        repeat(12) { assertTrue("El GPS corrido la sacó de la ruta", lock.onRoute(prog(80.0 + it * 5))) }
+        assertFalse("Saliste de la ruta y la flecha siguió pegada", lock.onRoute(prog(150.0).copy(left = true)))
+        assertTrue("Volviste a la ruta y no se pegó", lock.onRoute(prog(10.0))); assertFalse(lock.onRoute(null))
     }
 }

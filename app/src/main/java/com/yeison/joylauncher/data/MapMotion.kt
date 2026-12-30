@@ -24,6 +24,14 @@ data class Cam(val lat: Double, val lng: Double, val zoom: Double, val tilt: Dou
     }
 }
 
+/** Una línea por la que se anda: la de la ruta. */
+interface Rail {
+    /** El carro a [m] metros del inicio. */
+    fun at(m: Double): CarPose
+    /** A cuántos metros queda [p], buscando cerca de [around]. null: está lejos de la línea. */
+    fun find(p: CarPose, around: Double): Double?
+}
+
 object Angle {
     /** Cuánto hay que girar de [a] a [b], por el lado más corto (-180..180). */
     fun diff(a: Double, b: Double): Double { val d = ((b - a) % 360 + 540) % 360 - 180; return if (d == -180.0) 180.0 else d }
@@ -46,27 +54,62 @@ class MapMotion {
 
     val ready get() = to != null
 
+    // Con ruta el carro no va en línea recta de una lectura a la otra (eso cortaba las esquinas por encima de las casas):
+    // avanza en metros por la línea, y en cada cuadro se dibuja en el punto de la línea que le toca
+    private var rail: Rail? = null
+    private var mFrom = 0.0
+    private var mTo = 0.0
+    private var held = 0
+    private var gap = CarPose(0.0, 0.0, 0.0)     // lo que le faltaba para estar en la línea: se borra en un momentico
+    private var shown: CarPose? = null           // lo último que se dibujó en la línea, y en qué metro
+    private var shownM = 0.0
+
+    /** Nueva posición en la ruta: hay que ir en el metro [meters] de [r] dentro de [ms]. */
+    fun follow(now: Long, r: Rail, meters: Double, zoom: Double, ms: Long) {
+        val same = rail === r
+        val was = if (to == null) null else if (same) shown else car(now)
+        val here = if (rail === r) mFrom + (mTo - mFrom) * k(now, moveMs) else was?.let { r.find(it, meters) }
+        var goal = meters
+        val snap = here == null || abs(goal - here) > JUMP
+        // Si el cálculo se pasó un poquito, espera en vez de echar reversa
+        if (!snap && rail === r && goal < here!! - 0.5 && here - goal < 25 && held < 4) { held++; goal = here } else held = 0
+        val start0 = if (snap) goal else here!!
+        val on = r.at(if (same && !snap) shownM else start0)      // si la línea se afinó, el carro se acomoda suave
+        val g = if (snap || was == null) null else CarPose(was.lat - on.lat, was.lng - on.lng, Angle.diff(on.heading, was.heading))
+        val view = if (snap) on.heading else viewBearing(now); val z = if (to == null) zoom else zoom(now)
+        gap = if (g == null || far(CarPose(on.lat, on.lng, 0.0), was!!, 40.0)) CarPose(0.0, 0.0, 0.0) else g
+        rail = r; mFrom = start0; mTo = goal; viewFrom = view; zoomFrom = z; zoomTo = zoom
+        to = r.at(goal); start = now; moveMs = ms.coerceAtLeast(1); turnMs = minOf(moveMs, TURN)
+    }
+
     /** Nueva posición: hay que estar allá en [ms]. */
     fun go(now: Long, target: CarPose, zoom: Double, ms: Long) {
         val t = to
-        if (t == null || far(car(now), target)) {        // la primera vez, o un salto grande: de una
+        // La primera vez, un salto grande, o al soltarse de la ruta para coger otra calle: de una, sin atravesar las casas
+        if (t == null || far(car(now), target, if (rail != null) 40.0 else JUMP)) {
+            rail = null
             from = target; to = target; start = now; moveMs = 1; turnMs = 1; viewFrom = target.heading; zoomFrom = zoom; zoomTo = zoom
             return
         }
         val view = viewBearing(now); val z = zoom(now)
-        from = car(now); viewFrom = view; zoomFrom = z
+        from = car(now); rail = null; viewFrom = view; zoomFrom = z
         to = target; zoomTo = zoom; start = now; moveMs = ms.coerceAtLeast(1); turnMs = minOf(moveMs, TURN)
     }
 
-    private fun far(a: CarPose, b: CarPose): Boolean {
+    private fun far(a: CarPose, b: CarPose, max: Double): Boolean {
         val dy = (b.lat - a.lat) * 110_540.0; val dx = (b.lng - a.lng) * 111_320.0 * cos(Math.toRadians(a.lat))
-        return dx * dx + dy * dy > JUMP * JUMP
+        return dx * dx + dy * dy > max * max
     }
     private fun k(now: Long, ms: Long) = ((now - start).toDouble() / ms).coerceIn(0.0, 1.0)
     fun moving(now: Long) = to != null && now - start < moveMs
 
     fun car(now: Long): CarPose {
         val t = to ?: return from; val k = k(now, moveMs)
+        rail?.let { r ->
+            val m = mFrom + (mTo - mFrom) * k; val p = r.at(m); val f = 1 - k(now, turnMs)
+            return CarPose(p.lat + gap.lat * f, p.lng + gap.lng * f, Angle.mix(p.heading, p.heading + gap.heading, f)).also { shown = it; shownM = m }
+        }
+        shown = null
         return CarPose(from.lat + (t.lat - from.lat) * k, from.lng + (t.lng - from.lng) * k, Angle.mix(from.heading, t.heading, k(now, turnMs)))
     }
     /** Hacia dónde mira la cámara: gira más despacio que el carro, así en las curvas se ve al carro voltear. */

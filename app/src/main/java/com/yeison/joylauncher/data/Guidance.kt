@@ -22,6 +22,7 @@ data class Progress(
     val metersToNext: Double,
     val bearing: Float,         // dirección de la ruta en tu posición
     val along: Double = 0.0,    // metros recorridos desde el inicio de la ruta
+    val left: Boolean = false,  // ya es seguro que te saliste de la ruta
     val doubtful: Boolean = false, // GPS dudoso: posición calculada con tu velocidad, no sirve para decir que te saliste
 )
 

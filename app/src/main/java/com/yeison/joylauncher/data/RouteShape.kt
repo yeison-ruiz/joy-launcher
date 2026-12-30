@@ -65,7 +65,8 @@ object RouteShape {
  * se veía por la orilla, sobre el andén o con ondas. Aquí se busca por cuál calle dibujada va cada pedazo de la ruta
  * (mirando todo el tramo, no punto por punto) y la línea se calca sobre esa calle, con sus mismas curvas.
  */
-class RouteAlign(private val geo: RouteGeometry) {
+class RouteAlign(private val geo: RouteGeometry) : Rail {
+    val total get() = geo.total
     private val n = (geo.total / STEP).toInt() + 2
     private val ox = FloatArray(n)     // corrimiento en metros, cada [STEP] metros de ruta
     private val oy = FloatArray(n)
@@ -75,7 +76,7 @@ class RouteAlign(private val geo: RouteGeometry) {
     private class Spot(val e: RoadGraph.Edge?, val dx: Double, val dy: Double, val cost: Double) { var sum = 0.0; var from = -1 }
 
     /** Calca el pedazo que viene con las calles que hay en memoria. @return si algo se movió y hay que redibujar. */
-    @Synchronized fun update(along: Double, g: RoadGraph): Boolean {
+    fun update(along: Double, g: RoadGraph): Boolean {
         if (geo.points.size < 2) return false
         val a = ((along - 60) / STEP).toInt().coerceIn(0, n - 1); val b = ((along + AHEAD) / STEP).toInt().coerceIn(a, n - 1)
         val px = DoubleArray(b - a + 1); val py = DoubleArray(b - a + 1)
@@ -126,18 +127,21 @@ class RouteAlign(private val geo: RouteGeometry) {
             if (q != null && r != null && r - q <= 2 * FADE) { val t = (k - q).toDouble() / (r - q); u[k] = best[q]!!.dx * (1 - t) + best[r]!!.dx * t; v[k] = best[q]!!.dy * (1 - t) + best[r]!!.dy * t }
             else { q?.let { u[k] += best[it]!!.dx * fade(it); v[k] += best[it]!!.dy * fade(it) }; r?.let { u[k] += best[it]!!.dx * fade(it); v[k] += best[it]!!.dy * fade(it) } }
         }
-        var changed = false
-        for (k in options.indices) {
-            val i = a + k; val road = best[k]!!.e != null
-            if (hypot(u[k] - ox[i], v[k] - oy[i]) > 0.7 || road != on[i]) changed = true
-            ox[i] = u[k].toFloat(); oy[i] = v[k].toFloat(); on[i] = road
-            corner.remove(i)
-            // Dobla por otra calle: la línea pasa justo por la esquina
-            if (k + 1 < options.size) meet(best[k]!!.e, best[k + 1]!!.e, px[k] + u[k], py[k] + v[k], px[k + 1] + u[k + 1], py[k + 1] + v[k + 1])?.let { corner[i] = g.at(it.first, it.second) }
+        // Solo aquí se toca la línea: el carro la lee a cada cuadro y no puede quedarse esperando la cuenta
+        return synchronized(this) {
+            var changed = false
+            for (k in options.indices) {
+                val i = a + k; val road = best[k]!!.e != null
+                if (hypot(u[k] - ox[i], v[k] - oy[i]) > 0.7 || road != on[i]) changed = true
+                ox[i] = u[k].toFloat(); oy[i] = v[k].toFloat(); on[i] = road
+                corner.remove(i)
+                // Dobla por otra calle: la línea pasa justo por la esquina
+                if (k + 1 < options.size) meet(best[k]!!.e, best[k + 1]!!.e, px[k] + u[k], py[k] + v[k], px[k + 1] + u[k + 1], py[k + 1] + v[k + 1])?.let { corner[i] = g.at(it.first, it.second) }
+            }
+            // Lo que sigue más adelante todavía no se conoce: se llega a él sin escalón
+            for (k in 1..FADE.toInt()) { val i = b + k; if (i >= n || on[i]) break; val f = (1 - k / FADE).toFloat(); ox[i] = ox[b] * f; oy[i] = oy[b] * f }
+            changed
         }
-        // Lo que sigue más adelante todavía no se conoce: se llega a él sin escalón
-        for (k in 1..FADE.toInt()) { val i = b + k; if (i >= n || on[i]) break; val f = (1 - k / FADE).toFloat(); ox[i] = ox[b] * f; oy[i] = oy[b] * f }
-        return changed
     }
 
     private fun meet(p: RoadGraph.Edge?, q: RoadGraph.Edge?, x1: Double, y1: Double, x2: Double, y2: Double): Pair<Double, Double>? {
@@ -160,7 +164,7 @@ class RouteAlign(private val geo: RouteGeometry) {
     fun metersAt(idx: Int) = geo.alongAt(idx)
 
     /** El punto [p] de la ruta, que está a [along] metros del inicio, donde se debe dibujar. */
-    @Synchronized fun place(p: LatLng, along: Double): LatLng {
+    fun place(p: LatLng, along: Double): LatLng {
         val f = (along / STEP).coerceIn(0.0, (n - 1).toDouble()); val i = floor(f).toInt().coerceAtMost(n - 2).coerceAtLeast(0); val t = f - i
         val dx = ox[i] * (1 - t) + ox[i + 1] * t; val dy = oy[i] * (1 - t) + oy[i + 1] * t
         if (dx == 0.0 && dy == 0.0) return p
@@ -174,8 +178,22 @@ class RouteAlign(private val geo: RouteGeometry) {
         return p(along) to (if (RouteGeometry.dist(a, b) > 1) RouteGeometry.bearing(a, b).toDouble() else geo.at(along.coerceIn(0.0, geo.total), 0.0).bearing.toDouble())
     }
 
+    override fun at(m: Double): CarPose = pose(m).let { (p, h) -> CarPose(p.latitude, p.longitude, h) }
+    override fun find(p: CarPose, around: Double): Double? =
+        geo.near(LatLng(p.lat, p.lng), around - 250, around + 60, around, p.heading.toFloat())?.takeIf { it.offRouteMeters < 40 }?.along
+
+    /**
+     * Los metros de ESTA ruta que corresponden al avance [p]. Al refrescarse la ruta, por un instante el avance todavía es el de la
+     * anterior: leerlo con la nueva mandaba el carro a otra parte. null: ese avance no tiene que ver con esta ruta.
+     */
+    fun metersOf(p: Progress): Double? {
+        if (geo.points.size < 2) return null
+        if (p.along <= geo.total + 1 && RouteGeometry.dist(geo.at(p.along, 0.0).snapped, p.snapped) < 3) return p.along
+        return (geo.near(p.snapped, 0.0, 300.0, 0.0, p.bearing)?.takeIf { it.offRouteMeters < 30 } ?: geo.progress(p.snapped, 0, p.bearing)?.takeIf { it.offRouteMeters < 30 })?.along
+    }
+
     /** Puntos de la ruta que faltan por calcar, cada [every] metros, para pedirle al mapa las calles por donde pasa. */
-    @Synchronized     fun ahead(along: Double, every: Double = 60.0): List<LatLng> = (0..(AHEAD / every).toInt()).map { along + it * every }.filter { it <= geo.total && !on[(it / STEP).toInt().coerceIn(0, n - 1)] }.map { geo.at(it, 0.0).snapped }
+    @Synchronized fun ahead(along: Double, every: Double = 60.0): List<LatLng> = (0..(AHEAD / every).toInt()).map { along + it * every }.filter { it <= geo.total && !on[(it / STEP).toInt().coerceIn(0, n - 1)] }.map { geo.at(it, 0.0).snapped }
 
     /** Lo que se pinta desde [from] metros: calcado de la calle donde ya se conoce; lejos, con menos puntos para no recargar la pantalla. */
     @Synchronized fun line(from: Double, to: Double = geo.total): List<LatLng> {
