@@ -8,8 +8,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,30 +47,6 @@ fun NeonButton(icon: ImageVector, label: String, size: Dp, color: Color, onClick
     Box((if (onClick != null) Modifier.press(onClick) else Modifier).size(size).then(if (glow) Modifier.glow(color) else Modifier).clip(CircleShape).background(color), contentAlignment = Alignment.Center) {
         Icon(icon, label, tint = tint, modifier = Modifier.size(iconSize))
     }
-}
-
-/**
- * El micrófono de Joy, el mismo en toda la app: el sol del paisaje (de noche, la luna).
- * Mientras te escucha le salen rayos; en reposo no se anima nada. [onClick] null: lo toca el que lo contiene.
- * [motion]: si va en la barra, se mueve al mismo tiempo que el paisaje.
- */
-@Composable
-fun MicButton(size: Dp, listening: Boolean, onClick: (() -> Unit)?, label: String = "Hablar", light: com.yeison.joylauncher.data.JoyScene.Palette = rememberSceneLight(), motion: SceneMotion? = null) {
-    val m = motion ?: rememberSceneMotion(listening, false)
-    Box((if (onClick != null) Modifier.press(onClick) else Modifier).size(size).drawBehind {
-        val r = this.size.minDimension / 2; val v = m.voice
-        if (v > .02f) for (a in 0 until 360 step 15) rotate(a.toFloat()) {
-            val out = r * (1.1f + .1f * Math.abs(Math.sin(m.t * 6.0 + a * .13)).toFloat())
-            drawLine(Color(light.ring), androidx.compose.ui.geometry.Offset(center.x, center.y - r * 1.05f), androidx.compose.ui.geometry.Offset(center.x, center.y - out), r * .054f, androidx.compose.ui.graphics.StrokeCap.Round, alpha = v)
-        }
-        drawCircle(Color(light.ring), r)
-        val d = r * .925f; drawCircle(Color(light.disc), d)
-        // Las franjas del atardecer
-        val clip = androidx.compose.ui.graphics.Path().apply { addOval(androidx.compose.ui.geometry.Rect(center, d)) }
-        clipPath(clip) {
-            for ((y, h) in listOf(.28f to .055f, .43f to .1f, .625f to .4f)) drawRect(Color(light.stripe), androidx.compose.ui.geometry.Offset(center.x - r, center.y + r * y), androidx.compose.ui.geometry.Size(2 * r, r * h))
-        }
-    }, contentAlignment = Alignment.Center) { Icon(JoyMic, label, tint = Color(light.mic), modifier = Modifier.size(size * 0.56f)) }
 }
 
 /** El ecualizador alrededor de la carátula. Las rayas rojas marcan por dónde va la canción. */

@@ -350,6 +350,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub, fresh: Boolean = false) {
 
     // ---- Guía giro a giro ----
     val prefs = remember { Prefs(context) }
+    remember { SkinState.dayMap = isDay(prefs); 0 }      // para que no arranque de un color y cambie
     val voice = remember { Voice(context, prefs) }
     LaunchedEffect(trafficSay) { trafficSay?.let { MusicDuck.duck(context, 6000); voice.say(it); delay(1500); trafficSay = null } }
 
@@ -1154,7 +1155,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub, fresh: Boolean = false) {
         Modifier
             .fillMaxSize()
             .background(JoyColors.Background)
-            .then(if (musicSplit) Modifier else Modifier.railScene(rememberSceneLight(), WindowInsets.displayCutout.getLeft(density, androidx.compose.ui.unit.LayoutDirection.Ltr).toFloat()))
+            .then(if (musicSplit) Modifier else Modifier.railBack(rememberSkin(), WindowInsets.displayCutout.getLeft(density, androidx.compose.ui.unit.LayoutDirection.Ltr).toFloat()))
             .windowInsetsPadding(WindowInsets.displayCutout)
     ) {
         Row(
@@ -1232,7 +1233,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub, fresh: Boolean = false) {
                 }
                 }
                 // Con el mapa claro esas sombras se veían como mugre en los bordes
-                val dayMap = freeMap && remember(now.time / 60000) { isDay(prefs) }
+                val dayMap = freeMap && SkinState.dayMap
                 if (!musicSplit && !dayMap) Box(
                     Modifier
                         .fillMaxSize()
@@ -1286,20 +1287,10 @@ fun HomeScreen(media: MediaHub, location: LocationHub, fresh: Boolean = false) {
 
                     // Calle actual (a la izquierda de los botones, nunca debajo de ellos)
                     if (streetShown && space.street > 0f) {
-                        Row(
-                            Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(top = 18.dp, end = 14.dp + 52.dp * 3 + 10.dp * 3)
-                                .widthIn(max = space.street.dp)
-                                .height(44.dp)
-                                .roadSign(rememberSkin(), 12.dp)
-                                .padding(horizontal = 16.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(Icons.Rounded.Navigation, null, tint = Skin.Amber, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(street ?: "", color = Color(com.yeison.joylauncher.data.SkinTones.CREAM), fontSize = 15.sp, fontWeight = FontWeight.Bold, fontFamily = Neon.letter, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                        }
+                        // Para dónde vas: se queda con el último rumbo, parado el GPS no sabe
+                        var heading by remember { mutableStateOf<Float?>(null) }
+                        LaunchedEffect(loc) { loc?.let { if (it.hasBearing() && it.hasSpeed() && it.speed > 2f) heading = (it.bearing / 5).roundToInt() * 5f } }
+                        StreetPill(street ?: "", heading, space.street.dp, Modifier.align(Alignment.TopEnd).padding(top = 16.dp, end = 14.dp + 52.dp * 3 + 10.dp * 3))
                     }
                 }
 
@@ -1313,18 +1304,18 @@ fun HomeScreen(media: MediaHub, location: LocationHub, fresh: Boolean = false) {
                 ) {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         CircleButton(onClick = { showSearch = true }) {
-                            Icon(Icons.Rounded.Search, "Buscar destino", tint = JoyColors.Text, modifier = Modifier.size(24.dp))
+                            Icon(Icons.Rounded.Search, "Buscar destino", tint = rememberSkin().cream, modifier = Modifier.size(24.dp))
                         }
                         CircleButton(onClick = { is3D = !is3D; follow = true }) {
-                            Text(if (is3D) "2D" else "3D", color = JoyColors.Text, fontSize = 17.sp, fontWeight = FontWeight.Bold, fontFamily = Neon.letter)
+                            Text(if (is3D) "2D" else "3D", color = rememberSkin().cream, fontSize = 17.sp, fontWeight = FontWeight.Bold, fontFamily = Neon.letter)
                         }
                         CircleButton(onClick = { showSettings = true }) {
-                            Icon(Icons.Rounded.Settings, "Ajustes", tint = JoyColors.Text, modifier = Modifier.size(22.dp))
+                            Icon(Icons.Rounded.Settings, "Ajustes", tint = rememberSkin().cream, modifier = Modifier.size(22.dp))
                         }
                     }
                     AnimatedVisibility(visible = !follow) {
                         CircleButton(onClick = { follow = true }) {
-                            Icon(Icons.Rounded.MyLocation, "Centrar", tint = JoyColors.Text, modifier = Modifier.size(22.dp))
+                            Icon(Icons.Rounded.MyLocation, "Centrar", tint = rememberSkin().cream, modifier = Modifier.size(22.dp))
                         }
                     }
                 }
@@ -1961,72 +1952,35 @@ internal fun AppRail(
     onApps: () -> Unit,
 ) {
     val s = rememberSkin()
-    val context = LocalContext.current
     val time = remember(now.time / 1000) { SimpleDateFormat("h:mm", Locale("es", "CO")).format(now) }
     Column(
         Modifier
             .width(80.dp)
             .fillMaxHeight()
-            .padding(vertical = 6.dp),
+            .padding(top = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(time, color = s.cream, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, fontFamily = Neon.letter)
-        Column(
-            Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically)
-        ) {
-            Box {
-                ArtTile(R.drawable.joy_mapa, "Mapa", Modifier.size(54.dp).clip(RoundedCornerShape(17.dp)).clickable(onClick = onHome))
-                Box(
-                    Modifier
-                        .align(Alignment.CenterStart)
-                        .offset(x = (-12).dp)
-                        .size(width = 4.dp, height = 22.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(Skin.Amber)
-                )
-            }
-            Box {
-                ArtTile(R.drawable.joy_musica, "Música", Modifier.size(54.dp).clip(RoundedCornerShape(17.dp)).clickable(onClick = onMusic))
-                if (musicShown) {
-                    Box(
-                        Modifier
-                            .align(Alignment.CenterStart)
-                            .offset(x = (-12).dp)
-                            .size(width = 4.dp, height = 22.dp)
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(Skin.Amber)
-                    )
+        Spacer(Modifier.height(5.dp))
+        // La consola: un canal hundido con las teclas adentro. Si hay muchas, se encogen lo justo para caber
+        BoxWithConstraints(Modifier.weight(1f).width(68.dp)) {
+            val add = railApps.size < Prefs.MAX_RAIL
+            val count = 3 + railApps.size + if (add) 1 else 0
+            val key = ((maxHeight.value - 24f) / count - 11f).coerceIn(38f, 54f).dp
+            val round = key * .31f
+            fun up(kind: Key) = Modifier.size(key).key(s, kind, round)
+            Column(Modifier.fillMaxSize().console(s, 24.dp).padding(vertical = 7.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(11.dp, Alignment.CenterVertically)) {
+                    Box(up(if (musicShown) Key.UP else Key.ACTIVE).clickable(onClick = onHome), contentAlignment = Alignment.Center) { Art(R.drawable.joy_mapa, "Mapa", Modifier.size(key * .84f)) }
+                    Box(up(if (musicShown) Key.ACTIVE else Key.UP).clickable(onClick = onMusic), contentAlignment = Alignment.Center) { Art(R.drawable.joy_audifonos, "Música", Modifier.size(key * .84f)) }
+                    railApps.forEach { pkg -> RailAppTile(pkg, up(Key.UP), key, onRemove = { onRemoveApp(pkg) }) }
+                    if (add) Box(up(Key.EMPTY).clickable(onClick = onApps), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.Add, "Agregar app a la barra", tint = s.dim, modifier = Modifier.size(26.dp))
+                    }
                 }
-            }
-            railApps.forEach { pkg -> RailAppTile(pkg, onRemove = { onRemoveApp(pkg) }) }
-            if (railApps.size < Prefs.MAX_RAIL) {
-                Box(
-                    Modifier
-                        .size(54.dp)
-                        .clip(RoundedCornerShape(17.dp))
-                        .background(Color(s.light.sky).copy(alpha = .72f))
-                        .dashed(s.dim, 17.dp)
-                        .clickable(onClick = onApps),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Rounded.Add, "Agregar app a la barra", tint = s.cream, modifier = Modifier.size(26.dp))
-                }
-            }
-        }
-        Box(
-            Modifier
-                .size(54.dp)
-                .scenePanel(s, 17.dp, 1.2f)
-                .clickable(onClick = onApps),
-            contentAlignment = Alignment.Center
-        ) {
-            Canvas(Modifier.size(24.dp)) {
-                val u = size.width / 24f; val r = CornerRadius(3f * u)
-                drawRoundRect(Skin.Orange, Offset(2 * u, 2 * u), Size(9 * u, 9 * u), r)
-                drawRoundRect(Skin.Amber, Offset(13 * u, 2 * u), Size(9 * u, 9 * u), r)
-                drawRoundRect(Skin.Teal, Offset(2 * u, 13 * u), Size(9 * u, 9 * u), r)
-                drawRoundRect(s.cream, Offset(13 * u, 13 * u), Size(9 * u, 9 * u), r)
+                Box(Modifier.width(38.dp).height(1.5.dp).background(Brush.horizontalGradient(listOf(Color.Transparent, s.line, Color.Transparent))))
+                Spacer(Modifier.height(7.dp))
+                Box(up(Key.UP).clickable(onClick = onApps), contentAlignment = Alignment.Center) { Art(R.drawable.joy_apps, "Todas las apps", Modifier.size(key * .84f)) }
             }
         }
     }
@@ -2050,13 +2004,21 @@ private fun ArrowIcon(color: Color, size: Dp = 28.dp) {
 @Composable
 private fun CircleButton(onClick: () -> Unit, content: @Composable () -> Unit) {
     val s = rememberSkin()
-    Box(
-        Modifier
-            .size(52.dp)
-            .scenePanel(s, 26.dp)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) { content() }
+    Box(Modifier.size(52.dp).scenePanel(s, 26.dp).clickable(onClick = onClick), contentAlignment = Alignment.Center) { content() }
+}
+
+/** La calle por donde vas, con su brújula. En pantallas angostas solo el nombre. */
+@Composable
+internal fun StreetPill(street: String, heading: Float?, max: Dp, modifier: Modifier) {
+    val s = rememberSkin(); val wide = max >= 150.dp
+    Row(modifier.widthIn(max = max).height(48.dp).scenePanel(s, 24.dp).padding(start = 6.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(36.dp).compass(s, heading))
+        Spacer(Modifier.width(9.dp))
+        Column(Modifier.weight(1f, fill = false)) {
+            Text(street, color = s.cream, fontSize = 15.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold, fontFamily = Neon.letter, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (heading != null && wide) Text(com.yeison.joylauncher.data.SkinTones.toward(heading), color = s.dim, fontSize = 11.sp, lineHeight = 13.sp, fontWeight = FontWeight.Medium, fontFamily = Neon.letter, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
 }
 
 /** Respuestas del asistente en inglés cuando le hablas en inglés. */
@@ -2152,9 +2114,9 @@ internal fun NearbyPanel(title: String, places: List<Place>, distance: (Place) -
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
-                        Modifier.size(32.dp).clip(CircleShape).background(if (first) mint else s.panel),
+                        Modifier.size(32.dp).clip(CircleShape).background(if (first) s.fill else s.panel),
                         contentAlignment = Alignment.Center
-                    ) { Text("${i + 1}", color = if (first) Color(s.light.mic) else s.cream, fontSize = 14.sp, fontWeight = FontWeight.Medium) }
+                    ) { Text("${i + 1}", color = if (first) s.ink else s.cream, fontSize = 14.sp, fontWeight = FontWeight.Medium) }
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(p.name, color = s.cream, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -2180,7 +2142,7 @@ private fun MessageCard(m: Messages.Msg, onReply: () -> Unit, onClose: () -> Uni
     Column(
         Modifier
             .fillMaxWidth()
-            .scenePanel(s, 22.dp, .8f)
+            .scenePanel(s, 22.dp)
             .padding(16.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -2205,7 +2167,7 @@ private fun MessageCard(m: Messages.Msg, onReply: () -> Unit, onClose: () -> Uni
             Row(
                 Modifier
                     .clip(RoundedCornerShape(50))
-                    .background(Color(s.light.sky))
+                    .background(s.well)
                     .clickable(onClick = onReply)
                     .padding(horizontal = 16.dp, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -2222,7 +2184,7 @@ private fun MessageCard(m: Messages.Msg, onReply: () -> Unit, onClose: () -> Uni
 internal fun FasterRouteCard(minutes: Int, onTake: () -> Unit, onClose: () -> Unit) {
     val s = rememberSkin()
     Row(
-        Modifier.fillMaxWidth().scenePanel(s, 22.dp, .74f)
+        Modifier.fillMaxWidth().scenePanel(s, 22.dp)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -2233,8 +2195,8 @@ internal fun FasterRouteCard(minutes: Int, onTake: () -> Unit, onClose: () -> Un
             Text("Hay tráfico en la ruta actual", color = s.dim, fontSize = 12.sp)
         }
         Text(
-            "Tomar", color = Color(s.light.mic), fontSize = 14.sp, fontWeight = FontWeight.Bold,
-            modifier = Modifier.clip(RoundedCornerShape(50)).background(s.accent).clickable(onClick = onTake)
+            "Tomar", color = s.ink, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+            modifier = Modifier.clip(RoundedCornerShape(50)).background(s.fill).clickable(onClick = onTake)
                 .padding(horizontal = 16.dp, vertical = 8.dp)
         )
         Icon(Icons.Rounded.Close, "Cerrar", tint = s.dim,
@@ -2248,7 +2210,7 @@ internal fun UpdateCard(tag: String, downloading: Boolean, percent: Int, error: 
     Row(
         Modifier
             .fillMaxWidth()
-            .scenePanel(s, 22.dp, .74f)
+            .scenePanel(s, 22.dp)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -2261,8 +2223,8 @@ internal fun UpdateCard(tag: String, downloading: Boolean, percent: Int, error: 
         if (!downloading) {
             Spacer(Modifier.width(8.dp))
             Text(
-                "Actualizar", color = Color(s.light.mic), fontSize = 14.sp, fontWeight = FontWeight.Bold,
-                modifier = Modifier.clip(RoundedCornerShape(50)).background(s.accent).clickable(onClick = onUpdate)
+                "Actualizar", color = s.ink, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.clip(RoundedCornerShape(50)).background(s.fill).clickable(onClick = onUpdate)
                     .padding(horizontal = 14.dp, vertical = 8.dp)
             )
         }
@@ -2278,20 +2240,15 @@ internal fun SpeedWeather(parts: com.yeison.joylauncher.data.Board.Parts, onWidt
     val ampm = remember(now.time / 60000) { SimpleDateFormat("a", es).format(now).replace(".", "").replace(" ", "").lowercase() }
     val fecha = remember(now.time / 60000) { SimpleDateFormat("EEE d MMM", es).format(now).replace(".", "").replaceFirstChar { it.uppercase() } }
     Row(modifier.onSizeChanged { onWidth(it.width) }, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom) {
-        // Velocímetro con anillo
+        // Velocímetro de aguja
         Box {
-        Box(Modifier.size(80.dp).scenePanel(s, 24.dp, .84f).dial(s, speed, over), contentAlignment = Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(top = 5.dp)) {
-                Text("$speed", color = if (over) s.red else s.cream, fontSize = 25.sp, fontWeight = FontWeight.Bold, lineHeight = 25.sp, fontFamily = Neon.letter)
-                Text("km/h", color = s.dim, fontSize = 10.sp, lineHeight = 11.sp, fontWeight = FontWeight.Medium, fontFamily = Neon.letter)
-            }
-        }
+        SpeedDial(86.dp, speed, over)
         // Señal de límite de velocidad (como las de la calle)
         if (limit != null) {
             Box(
                 Modifier
                     .align(Alignment.TopEnd)
-                    .offset(x = 10.dp, y = (-10).dp)
+                    .offset(x = 9.dp, y = (-11).dp)
                     .size(36.dp)
                     .clip(CircleShape)
                     .background(Color.White)
@@ -2306,14 +2263,14 @@ internal fun SpeedWeather(parts: com.yeison.joylauncher.data.Board.Parts, onWidt
         Row(
             Modifier
                 .height(80.dp)
-                .scenePanel(s, 24.dp, .8f, 60f)
-                .padding(horizontal = 16.dp),
+                .scenePanel(s, 22.dp, listOf(com.yeison.joylauncher.data.Topo.Peak(.82f, .86f, 65f, 1f), com.yeison.joylauncher.data.Topo.Peak(.1f, .1f, 46f, .5f)), show = .34f)
+                .padding(start = 16.dp, end = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             // Hora
             Column(verticalArrangement = Arrangement.Center) {
                 Row(verticalAlignment = Alignment.Bottom) {
-                    Text(hora, color = s.cream, fontSize = 30.sp, fontWeight = FontWeight.Bold, lineHeight = 30.sp, fontFamily = Neon.letter)
+                    Text(hora, color = s.cream, fontSize = 31.sp, fontWeight = FontWeight.SemiBold, lineHeight = 31.sp, fontFamily = Neon.letter)
                     Spacer(Modifier.width(3.dp))
                     Text(ampm, color = s.accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, fontFamily = Neon.letter, modifier = Modifier.padding(bottom = 3.dp))
                 }
@@ -2321,12 +2278,15 @@ internal fun SpeedWeather(parts: com.yeison.joylauncher.data.Board.Parts, onWidt
             }
             // Clima
             if (weather != null && parts.weather) {
-                Spacer(Modifier.width(16.dp))
-                Box(Modifier.size(50.dp).weatherArt(s, weather.code, weather.isDay))
-                Spacer(Modifier.width(9.dp))
-                Column {
-                    Text("${weather.tempC}°", color = s.cream, fontSize = 25.sp, fontWeight = FontWeight.Bold, lineHeight = 26.sp, fontFamily = Neon.letter)
-                    if (parts.label) Text(weather.label, color = s.dim, fontSize = 11.sp, fontFamily = Neon.letter, maxLines = 1)
+                Spacer(Modifier.width(8.dp))
+                val minute = remember(now.time / 60000) { java.util.Calendar.getInstance().apply { time = now }.let { it.get(java.util.Calendar.HOUR_OF_DAY) * 60 + it.get(java.util.Calendar.MINUTE) } }
+                Row(Modifier.fillMaxHeight().sunArc(s, minute).padding(start = 17.dp, end = 15.dp, top = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(43.dp).weatherArt(weather.code, weather.isDay))
+                    Spacer(Modifier.width(7.dp))
+                    Column {
+                        Text("${weather.tempC}°", color = s.cream, fontSize = 23.sp, fontWeight = FontWeight.SemiBold, lineHeight = 25.sp, fontFamily = Neon.letter)
+                        if (parts.label) Text(weather.label, color = s.dim, fontSize = 10.5.sp, lineHeight = 13.sp, fontWeight = FontWeight.Medium, fontFamily = Neon.letter, maxLines = 1)
+                    }
                 }
             }
             // Tiempo del viaje (solo cuando vas con ruta)
@@ -2356,9 +2316,9 @@ internal fun AssistantBar(
     onHome: () -> Unit,
     onNearby: (String) -> Unit,
     modifier: Modifier,
-    light: com.yeison.joylauncher.data.JoyScene.Palette = rememberSceneLight(),
 ) {
-    // El botón que acabas de pedir, tocando o hablando: se ilumina y el carrito arranca unos segundos
+    val s = rememberSkin()
+    // El botón que acabas de pedir, tocando o hablando: se ilumina unos segundos
     var chosen by remember { mutableStateOf(-1) }
     var going by remember { mutableStateOf(0) }
     val said = rememberUpdatedState(heard)
@@ -2368,7 +2328,7 @@ internal fun AssistantBar(
         else if (wasListening) { wasListening = false; if (said.value.isNotBlank()) { chosen = com.yeison.joylauncher.data.JoyScene.chip(said.value); going++ } }
     }
     LaunchedEffect(going) { if (going > 0) { delay(4000); going = 0; chosen = -1 } }
-    val motion = rememberSceneMotion(listening, going > 0)
+    val motion = rememberSceneMotion(listening)
     fun pick(i: Int, act: () -> Unit) { chosen = i; going++; act() }
     val pill = RoundedCornerShape(40.dp)
     BoxWithConstraints(modifier.widthIn(max = 400.dp).fillMaxWidth()) {
@@ -2387,38 +2347,36 @@ internal fun AssistantBar(
                     .fillMaxWidth()
                     .height(80.dp)
                     .shadow(14.dp, pill, ambientColor = Color(0x66000000), spotColor = Color(0x66000000))
-                    .clip(pill)
-                    .joyLandscape(light, motion)
+                    .scenePanel(s, 40.dp, listOf(com.yeison.joylauncher.data.Topo.Peak(.86f, .5f, 88f, 1.5f), com.yeison.joylauncher.data.Topo.Peak(.38f, 1.05f, 58f, .6f), com.yeison.joylauncher.data.Topo.Peak(.07f, .14f, 42f, .4f)), 11, .6f)
                     .combinedClickable(onClick = onMic, onLongClick = onToggleWake)
-                    .padding(start = 15.dp, end = 7.dp),
+                    .padding(start = 26.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(Modifier.size(44.dp).joyRing(light, motion))
-                Spacer(Modifier.width(13.dp))
-                Column(Modifier.weight(1f).padding(bottom = 10.dp)) {
+                Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(label, color = Color(light.accent), fontSize = 11.sp, letterSpacing = 2.sp, lineHeight = 13.sp, fontWeight = FontWeight.SemiBold, fontFamily = Neon.letter)
+                        Text(label, color = s.accent, fontSize = 11.sp, letterSpacing = 2.sp, lineHeight = 13.sp, fontWeight = FontWeight.SemiBold, fontFamily = Neon.letter)
                         if (wakeOn && wakeReady && !listening) {
                             Spacer(Modifier.width(6.dp))
-                            Box(Modifier.size(6.dp).clip(CircleShape).background(Color(light.accent)))
+                            Box(Modifier.size(6.dp).clip(CircleShape).background(s.accent))
                         }
                     }
                     // Con la letra del celular en grande no cabía y salía "¿A dónde vamo…": se encoge lo justo
                     var fit by remember(text, tight) { mutableStateOf(1f) }
-                    Text(text, color = Color.White, fontSize = (if (idle) 17.sp else 15.sp) * fit, lineHeight = if (idle) 23.sp else 18.sp, fontWeight = FontWeight.Medium, fontFamily = Neon.letter,
+                    Text(text, color = s.cream, fontSize = (if (idle) 19.sp else 15.sp) * fit, lineHeight = if (idle) 23.sp else 18.sp, fontWeight = FontWeight.SemiBold, fontFamily = Neon.letter,
                         maxLines = if (idle) 1 else 2, overflow = TextOverflow.Ellipsis, onTextLayout = { if (it.hasVisualOverflow && fit > .72f) fit -= .06f })
+                    if (idle) Text("Toca y dime el lugar", color = s.dim, fontSize = 11.sp, lineHeight = 13.sp, fontWeight = FontWeight.Medium, fontFamily = Neon.letter, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Spacer(Modifier.width(if (tight) 22.dp else 30.dp))      // ahí van el nevado y el carrito
-                MicButton(66.dp, listening, null, if (listening) "Dejar de escuchar" else "Hablar", light, motion)
+                Spacer(Modifier.width(8.dp))
+                MicButton(74.dp, listening, null, if (listening) "Dejar de escuchar" else "Hablar", motion)
             }
             Spacer(Modifier.height(8.dp))
             // Accesos rápidos
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 fun lit(i: Int) = if (chosen < 0) 0 else if (chosen == i) 1 else -1
-                val chip = Modifier.weight(1f).height(46.dp)
-                SceneChip("Casa", R.drawable.joy_casa, lit(0), chip) { pick(0, onHome) }
-                SceneChip("Gasolina", R.drawable.joy_gas, lit(1), chip) { pick(1) { onNearby("gasolineras") } }
-                SceneChip("Comer", R.drawable.joy_com, lit(2), chip) { pick(2) { onNearby("restaurantes") } }
+                val chip = Modifier.weight(1f).height(48.dp)
+                SceneChip("Casa", "Ir ya", JoyHouse, lit(0), chip) { pick(0, onHome) }
+                SceneChip("Gasolina", "Cerca", JoyPump, lit(1), chip) { pick(1) { onNearby("gasolineras") } }
+                SceneChip("Comer", "Cerca", JoyFork, lit(2), chip) { pick(2) { onNearby("restaurantes") } }
             }
         }
     }
@@ -2426,20 +2384,13 @@ internal fun AssistantBar(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun RailAppTile(pkg: String, onRemove: () -> Unit) {
+private fun RailAppTile(pkg: String, modifier: Modifier, size: Dp, onRemove: () -> Unit) {
     val context = LocalContext.current
     val icon = remember(pkg) {
         runCatching { context.packageManager.getApplicationIcon(pkg).toBitmap(128, 128) }.getOrNull()
     } ?: return
-    Box(
-        Modifier
-            .size(54.dp)
-            .clip(RoundedCornerShape(17.dp))
-            .background(Color(0xFFF2EBD6))
-            .combinedClickable(onClick = { Apps.launch(context, pkg) }, onLongClick = onRemove),
-        contentAlignment = Alignment.Center
-    ) {
-        Image(icon.asImageBitmap(), null, modifier = Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)))
+    Box(modifier.combinedClickable(onClick = { Apps.launch(context, pkg) }, onLongClick = onRemove), contentAlignment = Alignment.Center) {
+        Image(icon.asImageBitmap(), null, modifier = Modifier.size(size * .72f).clip(RoundedCornerShape(size * .22f)))
     }
 }
 
@@ -2457,13 +2408,13 @@ internal fun MediaCard(media: MediaHub, navigating: Boolean, width: Dp) {
     val hasAccess by media.hasAccess.collectAsState()
     val mode = com.yeison.joylauncher.media.MusicBar.mode(hasAccess, np.title, navigating)
     if (mode == com.yeison.joylauncher.media.MusicBar.Mode.HIDDEN) return
-    val base = Modifier.scenePanel(s, 29.dp, .72f)
+    val base = Modifier.scenePanel(s, 29.dp, listOf(com.yeison.joylauncher.data.Topo.Peak(.7f, .3f, 69f, 1f), com.yeison.joylauncher.data.Topo.Peak(.1f, .9f, 46f, .6f)), 8, .38f)
 
     if (mode == com.yeison.joylauncher.media.MusicBar.Mode.ASK_ACCESS || mode == com.yeison.joylauncher.media.MusicBar.Mode.IDLE) {
         Row(
             Modifier
-                .widthIn(max = width)
-                .height(48.dp)
+                .width(minOf(width, 290.dp))
+                .height(50.dp)
                 .then(base)
                 .clickable {
                     if (hasAccess) Apps.launch(context, Apps.SPOTIFY)
@@ -2474,15 +2425,17 @@ internal fun MediaCard(media: MediaHub, navigating: Boolean, width: Dp) {
                         )
                     }
                 }
-                .padding(start = 11.dp, end = 18.dp),
+                .padding(start = 5.dp, end = 5.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            MusicBadge()
+            Box(Modifier.size(40.dp).vinyl(false))
             Spacer(Modifier.width(10.dp))
-            Text(
-                if (hasAccess) "Toca para poner música" else "Toca para activar la música",
-                color = s.cream, fontSize = 14.sp, fontWeight = FontWeight.Medium, fontFamily = Neon.letter, maxLines = 1, overflow = TextOverflow.Ellipsis
-            )
+            Column(Modifier.weight(1f)) {
+                Text(if (hasAccess) "Poner música" else "Activar la música", color = s.cream, fontSize = 14.5.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold, fontFamily = Neon.letter, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(if (hasAccess) "Abrir Spotify" else "Toca para dar permiso", color = s.dim, fontSize = 11.sp, lineHeight = 13.sp, fontWeight = FontWeight.Medium, fontFamily = Neon.letter, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (hasAccess && width >= 270.dp) Box(Modifier.padding(horizontal = 8.dp).size(76.dp, 28.dp).waves(s))
+            Knob(40.dp, Icons.Rounded.PlayArrow, "Abrir la música", null)
         }
         return
     }
@@ -2506,7 +2459,7 @@ internal fun MediaCard(media: MediaHub, navigating: Boolean, width: Dp) {
             Modifier
                 .size(if (compact) 38.dp else 46.dp)
                 .clip(CircleShape)
-                .record(s)
+                .vinyl(np.art != null)
                 .clickable { Apps.launch(context, np.packageName.ifBlank { Apps.SPOTIFY }) },
             contentAlignment = Alignment.Center
         ) {
@@ -2514,7 +2467,7 @@ internal fun MediaCard(media: MediaHub, navigating: Boolean, width: Dp) {
             if (art != null) {
                 val img = remember(art) { art.asImageBitmap() }
                 Image(img, "Abrir la app de música", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            } else Spacer(Modifier.size(1.dp))
+            }
         }
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
@@ -2538,13 +2491,10 @@ internal fun MediaCard(media: MediaHub, navigating: Boolean, width: Dp) {
         }
         Spacer(Modifier.width(4.dp))
         if (width >= 280.dp) MediaButton(Icons.Rounded.SkipPrevious, "Anterior", 40.dp) { media.previous() }
-        SunButton(if (compact) 40.dp else 46.dp, s.light, if (np.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (np.isPlaying) "Pausar" else "Reproducir") { media.playPause() }
+        Knob(if (compact) 40.dp else 46.dp, if (np.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (np.isPlaying) "Pausar" else "Reproducir") { media.playPause() }
         MediaButton(Icons.Rounded.SkipNext, "Siguiente", 40.dp) { media.next() }
     }
 }
-
-@Composable
-private fun MusicBadge() = ArtTile(R.drawable.joy_musica, "", Modifier.size(28.dp).clip(RoundedCornerShape(9.dp)))
 
 @Composable
 private fun MediaButton(icon: ImageVector, label: String, size: Dp = 56.dp, onClick: () -> Unit) {
@@ -2555,7 +2505,7 @@ private fun MediaButton(icon: ImageVector, label: String, size: Dp = 56.dp, onCl
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Icon(icon, label, tint = Color(com.yeison.joylauncher.data.SkinTones.CREAM), modifier = Modifier.size(size * 0.62f))
+        Icon(icon, label, tint = rememberSkin().cream, modifier = Modifier.size(size * 0.62f))
     }
 }
 
@@ -2581,7 +2531,7 @@ private fun AppDrawer(pinned: List<String>, onTogglePin: (String) -> Unit, onClo
                 Text("Mantén presionada una app para ponerla o quitarla de la barra", color = JoyColors.TextDim, fontSize = 13.sp)
             }
             CircleButton(onClick = onClose) {
-                Icon(Icons.Rounded.Close, "Cerrar", tint = JoyColors.Text, modifier = Modifier.size(24.dp))
+                Icon(Icons.Rounded.Close, "Cerrar", tint = rememberSkin().cream, modifier = Modifier.size(24.dp))
             }
         }
         Spacer(Modifier.height(24.dp))
@@ -2651,7 +2601,7 @@ private fun SearchScreen(near: LatLng?, onClose: () -> Unit, onPicked: (Place) -
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             CircleButton(onClick = onClose) {
-                Icon(Icons.Rounded.ArrowBack, "Volver", tint = JoyColors.Text, modifier = Modifier.size(24.dp))
+                Icon(Icons.Rounded.ArrowBack, "Volver", tint = rememberSkin().cream, modifier = Modifier.size(24.dp))
             }
             Spacer(Modifier.width(14.dp))
             Row(
@@ -2809,7 +2759,7 @@ internal fun TripBar(
         modifier
             .width(330.dp)
             .shadow(24.dp, shape, ambientColor = Color(0x66000000), spotColor = Color(0x66000000))
-            .scenePanel(s, 28.dp, .6f)
+            .scenePanel(s, 28.dp, listOf(com.yeison.joylauncher.data.Topo.Peak(.8f, .3f, 90f, 1.2f), com.yeison.joylauncher.data.Topo.Peak(.1f, .95f, 60f, .7f)), 17, .32f)
             .padding(start = 18.dp, end = 18.dp, top = 18.dp, bottom = 12.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -2888,7 +2838,7 @@ internal fun TripBar(
         Spacer(Modifier.height(12.dp))
         // Barra segmentada: voz · guardar · terminar
         Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color(s.light.sky)).padding(4.dp),
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(s.well).padding(4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
@@ -2934,20 +2884,21 @@ private fun TripStat(label: String, value: String, unit: String, modifier: Modif
 
 @Composable
 internal fun ManeuverBanner(step: com.yeison.joylauncher.data.Step?, meters: Double) {
+    val s = rememberSkin()
     Row(
         Modifier
             .fillMaxWidth()
-            .roadSign(rememberSkin(), 18.dp)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .scenePanel(s, 24.dp, listOf(com.yeison.joylauncher.data.Topo.Peak(.9f, .2f, 70f, 1.1f), com.yeison.joylauncher.data.Topo.Peak(.45f, 1f, 50f, .6f)), 21, .4f)
+            .padding(horizontal = 12.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(maneuverIcon(step?.maneuver), null, tint = Skin.Amber, modifier = Modifier.size(48.dp))
+        Knob(58.dp, maneuverIcon(step?.maneuver), "Próximo giro", null)
         Spacer(Modifier.width(14.dp))
         Column {
-            Text(RouteGeometry.formatDistance(meters), color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+            Text(RouteGeometry.formatDistance(meters), color = s.cream, fontSize = 26.sp, lineHeight = 29.sp, fontWeight = FontWeight.Bold, fontFamily = Neon.letter)
             Text(
                 step?.instruction?.ifBlank { null } ?: "Sigue derecho hasta tu destino",
-                color = Color(0xFFF7EFDC), fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis
+                color = s.dim, fontSize = 15.sp, lineHeight = 19.sp, maxLines = 2, overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -3021,7 +2972,7 @@ private fun SettingsPanel(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Ajustes", color = JoyColors.Text, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 CircleButton(onClick = onClose) {
-                    Icon(Icons.Rounded.Close, "Cerrar", tint = JoyColors.Text, modifier = Modifier.size(22.dp))
+                    Icon(Icons.Rounded.Close, "Cerrar", tint = rememberSkin().cream, modifier = Modifier.size(22.dp))
                 }
             }
             // Voz
@@ -3416,7 +3367,7 @@ private fun SavePlaceDialog(place: Place, fromMap: Boolean, onSave: (String) -> 
 
 @Composable
 private fun DashDivider() {
-    Spacer(Modifier.width(14.dp))
-    Box(Modifier.width(1.dp).height(40.dp).background(Color(0x26FFFFFF)))
-    Spacer(Modifier.width(14.dp))
+    Spacer(Modifier.width(10.dp))
+    Box(Modifier.width(1.dp).height(40.dp).background(rememberSkin().line))
+    Spacer(Modifier.width(12.dp))
 }

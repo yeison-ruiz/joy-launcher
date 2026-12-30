@@ -206,6 +206,7 @@ fun FreeMapPanel(
     // Noche y día: se revisa cada 5 minutos y cuando cambias el ajuste
     var day by remember { mutableStateOf(isDay(prefs)) }
     LaunchedEffect(themeTick) { while (true) { day = isDay(prefs); delay(300_000) } }
+    LaunchedEffect(day) { SkinState.dayMap = day }      // el tablero va con el mapa
     var sourceTick by remember { mutableIntStateOf(0) }
     LaunchedEffect(map) { if (map != null && FreeMap.refresh(ctx)) sourceTick++ }
     LaunchedEffect(map, day, sourceTick) {

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.TurnRight
@@ -46,7 +47,7 @@ import org.junit.Assert.assertEquals
 class ScreensTest {
     @OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
     @org.junit.Before fun letra() {
-        loadArt = { id -> android.graphics.BitmapFactory.decodeFile("src/main/res/drawable-xhdpi/" + when (id) { com.yeison.joylauncher.R.drawable.joy_casa -> "joy_casa"; com.yeison.joylauncher.R.drawable.joy_gas -> "joy_gas"; com.yeison.joylauncher.R.drawable.joy_mapa -> "joy_mapa"; com.yeison.joylauncher.R.drawable.joy_musica -> "joy_musica"; else -> "joy_com" } + ".webp").asImageBitmap() }
+loadArt = { id -> android.graphics.BitmapFactory.decodeFile("src/main/res/drawable-xhdpi/" + when (id) { com.yeison.joylauncher.R.drawable.joy_mapa -> "joy_mapa"; com.yeison.joylauncher.R.drawable.joy_apps -> "joy_apps"; else -> "joy_audifonos" } + ".webp").asImageBitmap() }
         Neon.letter = androidx.compose.ui.text.font.FontFamily(listOf(300, 400, 500, 600, 700).map {
             androidx.compose.ui.text.font.Font(java.io.File("src/main/res/font/outfit_$it.ttf"), androidx.compose.ui.text.font.FontWeight(it)) })
     }
@@ -168,59 +169,59 @@ class ScreensTest {
         Spotify.disconnect(c)
     }
 
-    /** La barra de Joy en el carro (400) y en el celular (338, corta para no tapar el carro), a varias horas. */
+    /** La barra de Joy en el carro (400) y en el celular (338, corta para no tapar el carro). */
     @Test fun barraDeJoy() {
-        @Composable fun Bar(w: Int, light: com.yeison.joylauncher.data.JoyScene.Palette, listening: Boolean = false, heard: String = "", msg: String? = null) =
-            AssistantBar(listening, heard, msg, false, false, null, {}, {}, {}, {}, Modifier.width(w.dp), light)
-        val s = com.yeison.joylauncher.data.JoyScene
+        @Composable fun Bar(w: Int, listening: Boolean = false, heard: String = "", msg: String? = null) = AssistantBar(listening, heard, msg, false, false, null, {}, {}, {}, {}, Modifier.width(w.dp))
         shot("barra", 700) { androidx.compose.foundation.layout.Column(Modifier.fillMaxSize().drawBehind { drawRect(Color(0xFF333E72)) }.padding(20.dp), androidx.compose.foundation.layout.Arrangement.SpaceBetween) {
-            Row(Modifier.fillMaxWidth(), androidx.compose.foundation.layout.Arrangement.SpaceBetween) { Bar(400, s.SUNSET); Bar(338, s.NIGHT) }
-            Row(Modifier.fillMaxWidth(), androidx.compose.foundation.layout.Arrangement.SpaceBetween) { Bar(400, s.DAY, true, "vamos para la casa"); Bar(338, s.DAWN, true) }
-            Row(Modifier.fillMaxWidth(), androidx.compose.foundation.layout.Arrangement.SpaceBetween) { Bar(400, s.SUNSET, msg = "Encontré 5 restaurantes cerca, dime cuál o toca uno en la lista"); Bar(338, s.DAY) }
+            Row(Modifier.fillMaxWidth(), androidx.compose.foundation.layout.Arrangement.SpaceBetween) { Bar(400); Bar(338) }
+            Row(Modifier.fillMaxWidth(), androidx.compose.foundation.layout.Arrangement.SpaceBetween) { Bar(400, true, "vamos para la casa"); Bar(338, true) }
+            Row(Modifier.fillMaxWidth(), androidx.compose.foundation.layout.Arrangement.SpaceBetween) { Bar(400, msg = "Encontré 5 restaurantes cerca, dime cuál o toca uno en la lista"); Bar(338) }
         } }
     }
 
-    /** La pantalla principal vestida a varias horas: barra lateral, música, velocidad, clima y viaje. */
-    @Test fun todaLaPantalla() {
-        val j = com.yeison.joylauncher.data.JoyScene; val app = androidx.test.core.app.ApplicationProvider.getApplicationContext<Application>()
+    /** El tablero completo con el mapa de noche y de día. */
+    @Test fun todoElTablero() {
+        val app = androidx.test.core.app.ApplicationProvider.getApplicationContext<Application>()
         val art = Bitmap.createBitmap(120, 120, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFFB03A2E.toInt()) }
-        for ((name, light, code, day) in listOf(Look("noche", j.NIGHT, 3, false), Look("dia", j.DAY, 2, true), Look("tarde", j.SUNSET, 63, true), Look("alba", j.DAWN, 0, true))) {
-            forcedLight = light
-            val media = MediaHub(app).apply { preview(com.yeison.joylauncher.media.NowPlaying(title = "Limonar", artist = "Greeicy", isPlaying = true, durationMs = 200_000, art = art)) }
-            shot("pantalla$name") { Box(Modifier.fillMaxSize().drawBehind { drawRect(Color(0xFF333E72)) }.railScene(light, 0f)) {
-                val now = java.util.Date(1767114500000L)
+        fun media(on: Boolean) = MediaHub(app).apply { preview(if (on) com.yeison.joylauncher.media.NowPlaying(title = "Limonar", artist = "Greeicy", isPlaying = true, durationMs = 200_000, art = art) else com.yeison.joylauncher.media.NowPlaying()) }
+        for (day in listOf(false, true)) {
+            SkinState.dayMap = day; val s = Skin(if (day) com.yeison.joylauncher.data.SkinTones.DAY else com.yeison.joylauncher.data.SkinTones.NIGHT)
+            shot(if (day) "tablerodia" else "tableronoche") { Box(Modifier.fillMaxSize().drawBehind { drawRect(Color(if (day) 0xFFE8ECF5 else 0xFF333E72)) }.railBack(s, 0f)) {
+                val now = java.util.Date(1767105200000L)
                 AppRail(now, emptyList(), {}, false, {}, {}, {})
                 androidx.compose.foundation.layout.Column(Modifier.padding(start = 94.dp, top = 14.dp), androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
+                    MediaCard(media(false), false, 340.dp); MediaCard(media(true), false, 340.dp)
                     Box(Modifier.width(340.dp)) { ManeuverBanner(com.yeison.joylauncher.data.Step("Gira a la derecha por la Carrera 14", "TURN_RIGHT", com.google.android.gms.maps.model.LatLng(0.0, 0.0)), 250.0) }
-                    MediaCard(media, false, 350.dp)
+                    Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(30.dp)) {
+                        for ((c, d) in listOf(0 to true, 0 to false, 2 to true, 3 to false, 63 to true, 95 to false, 45 to true)) Box(Modifier.size(43.dp).weatherArt(c, d))
+                    }
                 }
-                Box(Modifier.fillMaxSize().padding(start = 94.dp, end = 14.dp, bottom = 14.dp)) {
-                    SpeedWeather(com.yeison.joylauncher.data.Board.Parts(true, true), {}, if (day) 48 else 0, if (code == 63) 30 else null, com.yeison.joylauncher.data.Weather(tempC = 20, code = code, isDay = day), now, null, Modifier.align(androidx.compose.ui.Alignment.BottomStart))
-                    AssistantBar(false, "", null, false, false, null, {}, {}, {}, {}, Modifier.align(androidx.compose.ui.Alignment.BottomEnd).width(400.dp), light)
+                Box(Modifier.fillMaxSize().padding(start = 94.dp, end = 14.dp, bottom = 14.dp, top = 14.dp)) {
+                    StreetPill("Calle 49", 40f, 240.dp, Modifier.align(androidx.compose.ui.Alignment.TopEnd))
+                    SpeedWeather(com.yeison.joylauncher.data.Board.Parts(true, true), {}, if (day) 48 else 5, if (day) 30 else null, com.yeison.joylauncher.data.Weather(tempC = 22, code = if (day) 2 else 63, isDay = day), now, null, Modifier.align(androidx.compose.ui.Alignment.BottomStart))
+                    AssistantBar(false, "", null, false, false, null, {}, {}, {}, {}, Modifier.align(androidx.compose.ui.Alignment.BottomEnd).width(400.dp))
                 }
             } }
         }
-        forcedLight = null
+        SkinState.dayMap = false
     }
     /** Con ruta puesta: la tarjeta del viaje, la lista de lugares y los avisos. */
     @Test fun conRuta() {
-        val j = com.yeison.joylauncher.data.JoyScene; val o = com.google.android.gms.maps.model.LatLng(4.53, -75.67)
-        val place = com.yeison.joylauncher.data.Place("Estadio Centenario", "Cl. 21 # 13-55, Armenia", o)
-        for ((name, light) in listOf("noche" to j.NIGHT, "dia" to j.DAY)) {
-            forcedLight = light
-            shot("viaje$name") { androidx.compose.material3.ProvideTextStyle(androidx.compose.ui.text.TextStyle(fontFamily = Neon.letter)) { Box(Modifier.fillMaxSize().drawBehind { drawRect(Color(if (light == j.DAY) 0xFFE8ECF5 else 0xFF333E72)) }) {
+        val o = com.google.android.gms.maps.model.LatLng(4.53, -75.67); val place = com.yeison.joylauncher.data.Place("Estadio Centenario", "Cl. 21 # 13-55, Armenia", o)
+        for (day in listOf(false, true)) {
+            SkinState.dayMap = day
+            shot(if (day) "viajedia" else "viajenoche") { androidx.compose.material3.ProvideTextStyle(androidx.compose.ui.text.TextStyle(fontFamily = Neon.letter)) { Box(Modifier.fillMaxSize().drawBehind { drawRect(Color(if (day) 0xFFE8ECF5 else 0xFF333E72)) }) {
                 Row(Modifier.fillMaxSize().padding(14.dp), androidx.compose.foundation.layout.Arrangement.spacedBy(14.dp)) {
                     TripBar(null, place, com.yeison.joylauncher.data.RouteInfo(listOf(o, o), 1980, 9000), com.yeison.joylauncher.data.Progress(0, o, 0.0, 5400.0, 0, 200.0, 0f), 9000.0, true, {}, {}, {}, {}, Modifier)
                     androidx.compose.foundation.layout.Column(Modifier.width(300.dp), androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
-                        FasterRouteCard(6, {}, {}); UpdateCard("v1.149", false, 0, null) {}
+                        FasterRouteCard(6, {}, {}); UpdateCard("v1.150", false, 0, null) {}
                     }
                     NearbyPanel("Restaurantes", List(5) { place }, { "1,2 km" }, {}, {})
                 }
             } } }
         }
-        forcedLight = null
+        SkinState.dayMap = false
     }
-    private data class Look(val name: String, val light: com.yeison.joylauncher.data.JoyScene.Palette, val code: Int, val day: Boolean)
 
     @Test fun elEcualizador_marcaPorDondeVa_yEnPausaSeCalma() {
         assertEquals(0, Pulse.lit(0f)); assertEquals(40, Pulse.lit(0.5f)); assertEquals(80, Pulse.lit(1.4f))
