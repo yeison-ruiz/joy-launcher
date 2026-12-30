@@ -2408,7 +2408,7 @@ internal fun MediaCard(media: MediaHub, navigating: Boolean, width: Dp) {
     val hasAccess by media.hasAccess.collectAsState()
     val mode = com.yeison.joylauncher.media.MusicBar.mode(hasAccess, np.title, navigating)
     if (mode == com.yeison.joylauncher.media.MusicBar.Mode.HIDDEN) return
-    val base = Modifier.scenePanel(s, 29.dp, listOf(com.yeison.joylauncher.data.Topo.Peak(.7f, .3f, 69f, 1f), com.yeison.joylauncher.data.Topo.Peak(.1f, .9f, 46f, .6f)), 8, .38f)
+    val base = Modifier.scenePanel(s, 18.dp)
 
     if (mode == com.yeison.joylauncher.media.MusicBar.Mode.ASK_ACCESS || mode == com.yeison.joylauncher.media.MusicBar.Mode.IDLE) {
         Row(
@@ -2428,13 +2428,13 @@ internal fun MediaCard(media: MediaHub, navigating: Boolean, width: Dp) {
                 .padding(start = 5.dp, end = 5.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(Modifier.size(40.dp).vinyl(false))
+            Box(Modifier.size(40.dp).key(s, Key.UP, 13.dp), contentAlignment = Alignment.Center) { Art(R.drawable.joy_audifonos, null, Modifier.size(28.dp)) }
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(if (hasAccess) "Poner música" else "Activar la música", color = s.cream, fontSize = 14.5.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold, fontFamily = Neon.letter, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(if (hasAccess) "Abrir Spotify" else "Toca para dar permiso", color = s.dim, fontSize = 11.sp, lineHeight = 13.sp, fontWeight = FontWeight.Medium, fontFamily = Neon.letter, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            if (hasAccess && width >= 270.dp) Box(Modifier.padding(horizontal = 8.dp).size(76.dp, 28.dp).waves(s))
+            if (hasAccess && width >= 270.dp) Box(Modifier.padding(horizontal = 8.dp).size(76.dp, 28.dp).waves(s, "Joy") { 0f })
             Knob(40.dp, Icons.Rounded.PlayArrow, "Abrir la música", null)
         }
         return
@@ -2455,44 +2455,42 @@ internal fun MediaCard(media: MediaHub, navigating: Boolean, width: Dp) {
             .padding(start = 6.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        // La carátula, en su marco
         Box(
             Modifier
-                .size(if (compact) 38.dp else 46.dp)
-                .clip(CircleShape)
-                .vinyl(np.art != null)
-                .clickable { Apps.launch(context, np.packageName.ifBlank { Apps.SPOTIFY }) },
+                .size(if (compact) 40.dp else 46.dp)
+                .key(s, Key.UP, 13.dp)
+                .clickable { Apps.launch(context, np.packageName.ifBlank { Apps.SPOTIFY }) }
+                .padding(1.5.dp),
             contentAlignment = Alignment.Center
         ) {
             val art = np.art
             if (art != null) {
                 val img = remember(art) { art.asImageBitmap() }
-                Image(img, "Abrir la app de música", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            }
+                Image(img, "Abrir la app de música", contentScale = ContentScale.Crop, filterQuality = androidx.compose.ui.graphics.FilterQuality.Medium, modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(11.5.dp)))
+            } else Art(R.drawable.joy_audifonos, "Abrir la app de música", Modifier.size(if (compact) 26.dp else 32.dp))
         }
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(6.dp).clip(CircleShape).background(if (np.isPlaying) s.accent else s.dim))
-                Spacer(Modifier.width(6.dp))
-                Text(np.title, color = s.cream, fontSize = 15.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold, fontFamily = Neon.letter,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            if (np.artist.isNotBlank()) Text(np.artist, color = s.dim, fontSize = 12.sp, lineHeight = 15.sp, fontFamily = Neon.letter,
+            Text(np.title, color = s.cream, fontSize = if (compact) 13.5.sp else 15.sp, lineHeight = if (compact) 15.sp else 17.sp, fontWeight = FontWeight.SemiBold, fontFamily = Neon.letter,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (!compact && np.durationMs > 0) {
-                Spacer(Modifier.height(2.dp))
-                // Se lee al pintar: cada segundo solo se repinta esta línea
-                Canvas(Modifier.fillMaxWidth().height(6.dp)) {
-                    val y = size.height / 2; val x = (size.width * fraction).coerceIn(y, size.width - y); val w = 2.5.dp.toPx()
-                    drawLine(s.line, Offset(w / 2, y), Offset(size.width - w / 2, y), w, androidx.compose.ui.graphics.StrokeCap.Round)
-                    drawLine(s.accent, Offset(w / 2, y), Offset(x, y), w, androidx.compose.ui.graphics.StrokeCap.Round); drawCircle(s.accent, y, Offset(x, y))
-                }
+            // Sin duración (una emisora) no hay avance que mostrar: va el artista
+            if (np.durationMs > 0) {
+                Spacer(Modifier.height(if (compact) 2.dp else 4.dp))
+                Box(Modifier.fillMaxWidth().height(if (compact) 18.dp else 22.dp).waves(s, np.title + np.artist) { fraction })
+            } else if (np.artist.isNotBlank()) Text(np.artist, color = s.dim, fontSize = 12.sp, lineHeight = 15.sp, fontFamily = Neon.letter,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Spacer(Modifier.width(8.dp))
+        // Los controles, en su canal hundido; el play sobresale
+        Box(contentAlignment = Alignment.Center) {
+            Box(Modifier.matchParentSize().padding(vertical = if (compact) 2.dp else 3.dp).console(s, 20.dp))
+            Row(Modifier.padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (width >= 280.dp) MediaButton(Icons.Rounded.SkipPrevious, "Anterior", 38.dp) { media.previous() } else Spacer(Modifier.width(3.dp))
+                Knob(if (compact) 40.dp else 44.dp, if (np.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (np.isPlaying) "Pausar" else "Reproducir", { media.playPause() })
+                MediaButton(Icons.Rounded.SkipNext, "Siguiente", 38.dp) { media.next() }
             }
         }
-        Spacer(Modifier.width(4.dp))
-        if (width >= 280.dp) MediaButton(Icons.Rounded.SkipPrevious, "Anterior", 40.dp) { media.previous() }
-        Knob(if (compact) 40.dp else 46.dp, if (np.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (np.isPlaying) "Pausar" else "Reproducir", { media.playPause() })
-        MediaButton(Icons.Rounded.SkipNext, "Siguiente", 40.dp) { media.next() }
     }
 }
 

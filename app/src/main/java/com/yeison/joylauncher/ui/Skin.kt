@@ -46,9 +46,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yeison.joylauncher.data.SceneLoad
 import com.yeison.joylauncher.data.SkinTones
+import com.yeison.joylauncher.data.SongWave
 import com.yeison.joylauncher.data.Topo
 import kotlin.math.PI
-import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -138,7 +138,7 @@ internal var loadArt: ((Int) -> ImageBitmap)? = null
 fun Art(art: Int, label: String?, modifier: Modifier) =
     Image(loadArt?.let { f -> remember(art) { f(art) } } ?: ImageBitmap.imageResource(art), label, modifier, contentScale = ContentScale.Fit, filterQuality = FilterQuality.Medium)
 
-// ---- La perilla dorada: el micrófono y la pausa ----
+// ---- La perilla: el micrófono y la pausa ----
 
 /** Lo que se mueve en la perilla. Se lee al pintar: no vuelve a armar la pantalla. */
 @Stable
@@ -176,30 +176,27 @@ val JoyPump: ImageVector by lazy { icon("JoyPump", "M168,56V216H56V56A16,16,0,0,
 val JoyFork: ImageVector by lazy { icon("JoyFork", "M208,40V168H152S152,64,208,40Z" to .25f, "M72,88V40a8,8,0,0,1,16,0V88a8,8,0,0,1-16,0ZM216,40V224a8,8,0,0,1-16,0V176H152a8,8,0,0,1-8-8,268.75,268.75,0,0,1,7.22-56.88c9.78-40.49,28.32-67.63,53.63-78.47A8,8,0,0,1,216,40ZM200,53.9c-32.17,24.57-38.47,84.42-39.7,106.1H200ZM119.89,38.69a8,8,0,1,0-15.78,2.63L112,88.63a32,32,0,0,1-64,0l7.88-47.31a8,8,0,1,0-15.78-2.63l-8,48A8.17,8.17,0,0,0,32,88a48.07,48.07,0,0,0,40,47.32V224a8,8,0,0,0,16,0V135.32A48.07,48.07,0,0,0,128,88a8.17,8.17,0,0,0-.11-1.31Z" to 1f) }
 
 /**
- * La perilla: dorada, con aro de metal. Con [ticks], las rayitas de alrededor, que se prenden con tu voz.
+ * La perilla: de metal plateado, con un aro fino. Con [motion], el aro se prende en dorado y late mientras te escucha.
  * [onClick] null: lo toca el que la contiene.
  */
 @Composable
-fun Knob(size: Dp, icon: ImageVector, label: String, onClick: (() -> Unit)?, ticks: Boolean = false, motion: SceneMotion? = null) {
-    val s = rememberSkin()
+fun Knob(size: Dp, icon: ImageVector, label: String, onClick: (() -> Unit)?, motion: SceneMotion? = null) {
     Box((if (onClick != null) Modifier.press(onClick) else Modifier).size(size).drawWithCache {
-        val r = this.size.minDimension / 2; val c = Offset(this.size.width / 2, this.size.height / 2); val out = if (ticks) r * .84f else r; val ring = maxOf(out * .075f, 1.6.dp.toPx()); val gap = 1.dp.toPx(); val d = out - ring - gap
-        val steel = Brush.sweepGradient(*metal, center = c); val gold = Brush.radialGradient(0f to Skin.GoldHi, .5f to Skin.Gold, 1f to Skin.GoldLo, center = Offset(c.x - d * .22f, c.y - d * .4f), radius = d * 1.5f)
+        val r = this.size.minDimension / 2; val c = Offset(this.size.width / 2, this.size.height / 2); val e = 1.dp.toPx()
+        val out = if (motion != null) r - 3 * e else r; val d = out - 2.6f * e       // el micrófono deja campo para que el aro lata
+        val face = Brush.linearGradient(0f to Color(0xFFFDFDFF), .48f to Color(0xFFD3D9EA), 1f to Color(0xFF98A3C4), start = Offset(c.x - d * .6f, c.y - d * .85f), end = Offset(c.x + d * .6f, c.y + d * .85f))
         onDrawBehind {
-            if (ticks) { val v = motion?.voice ?: 0f; val t = motion?.t ?: 0f
-                for (a in 0 until 360 step 10) rotate(a.toFloat(), c) {
-                    val on = v > .3f && abs(sin(t * 5f + a * .11f)) > .45f; val big = a % 30 == 0
-                    drawLine(if (on || big) Skin.Gold else s.line, Offset(c.x, c.y - r), Offset(c.x, c.y - r * if (on) .885f else if (big) .91f else .935f), 1.2.dp.toPx(), StrokeCap.Round)
-                } }
-            drawCircle(steel, out, c); drawCircle(Color(0xFF10142C), out - ring, c); drawCircle(gold, d, c)
+            drawCircle(Color(0xFF10142C), out, c); drawCircle(Color(0xFF5C6898), out - .6f * e, c, style = Stroke(1.2f * e)); drawCircle(face, d, c)
+            val v = motion?.voice ?: 0f
+            if (v > 0f) { val w = (2f + 1.2f * sin(motion!!.t * 5f)) * e; drawCircle(Skin.Gold, out - e + w / 2, c, alpha = v.coerceIn(0f, 1f), style = Stroke(w)) }
         }
-    }, contentAlignment = Alignment.Center) { Icon(icon, label, tint = Color(0xFF241703), modifier = Modifier.size(size * if (ticks) .45f else .52f)) }
+    }, contentAlignment = Alignment.Center) { Icon(icon, label, tint = Color(0xFF1A2147), modifier = Modifier.size(size * if (motion != null) .48f else .54f)) }
 }
 
 /** El micrófono de Joy, el mismo en toda la app. */
 @Composable
 fun MicButton(size: Dp, listening: Boolean, onClick: (() -> Unit)?, label: String = "Hablar", motion: SceneMotion? = null) =
-    Knob(size, JoyMic, label, onClick, ticks = true, motion = motion ?: rememberSceneMotion(listening))
+    Knob(size, JoyMic, label, onClick, motion ?: rememberSceneMotion(listening))
 
 /** Casa, Gasolina y Comer. [lit]: 1 elegido, 0 normal, -1 eligieron otro. */
 @Composable
@@ -208,11 +205,11 @@ fun SceneChip(label: String, detail: String, icon: ImageVector, lit: Int, modifi
     androidx.compose.foundation.layout.BoxWithConstraints(modifier.alpha(if (lit < 0) .55f else 1f).scenePanel(s, 15.dp).then(if (lit > 0) Modifier.border(2.dp, Skin.Gold, shape) else Modifier)
         .clickable(onClickLabel = label, onClick = onClick), contentAlignment = Alignment.CenterStart) {
         val small = maxWidth < 118.dp
-        Row(Modifier.padding(start = if (small) 6.dp else 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(if (small) 31.dp else 34.dp).key(s, Key.EMPTY, 11.dp), contentAlignment = Alignment.Center) { Icon(icon, null, tint = s.accent, modifier = Modifier.size(if (small) 21.dp else 23.dp)) }
-            Spacer(Modifier.width(if (small) 6.dp else 9.dp))
+        Row(Modifier.padding(start = if (small) 5.dp else 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(if (small) 29.dp else 34.dp).key(s, Key.EMPTY, 11.dp), contentAlignment = Alignment.Center) { Icon(icon, null, tint = s.accent, modifier = Modifier.size(if (small) 20.dp else 23.dp)) }
+            Spacer(Modifier.width(if (small) 5.dp else 9.dp))
             Column {
-                Text(label, color = s.cream, fontSize = if (small) 12.5.sp else 14.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold, fontFamily = Neon.letter, maxLines = 1, softWrap = false)
+                Text(label, color = s.cream, fontSize = if (small) 12.sp else 14.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold, fontFamily = Neon.letter, maxLines = 1, softWrap = false)
                 Text(detail, color = s.dim, fontSize = 10.5.sp, lineHeight = 13.sp, fontWeight = FontWeight.Medium, fontFamily = Neon.letter, maxLines = 1, softWrap = false)
             }
         }
@@ -286,19 +283,12 @@ fun Modifier.weatherArt(code: Int, day: Boolean): Modifier = drawWithCache {
     } }
 }
 
-/** Un disco de vinilo; con carátula, ella va en el centro. */
-fun Modifier.vinyl(cover: Boolean): Modifier = drawWithCache {
-    val r = size.minDimension / 2; val e = 1.dp.toPx(); val c = Offset(size.width / 2, size.height / 2)
-    onDrawWithContent {
-        drawCircle(Color(0xFF0B0D1C), r); var q = r * .95f; while (q > r * .4f) { drawCircle(Color(0xFF232846), q, style = Stroke(.7f * e)); q -= 1.9f * e }
-        if (cover) { drawContent(); drawCircle(Color(0xFF0B0D1C), r * .9f, style = Stroke(r * .2f)); drawCircle(Color(0xFF0B0D1C), r * .13f); drawCircle(Skin.Gold, r * .06f) }
-        else { drawCircle(Brush.radialGradient(listOf(Skin.GoldHi, Skin.GoldLo), c, r * .5f), r * .37f); drawCircle(Color(0xFF10142C), r * .08f) }
-        drawCircle(Color(0xFF5966A8), r - e * .6f, style = Stroke(1.2f * e))
+/** Las ondas de la canción, que se van llenando. [fraction] se lee al pintar: cada segundo solo se repinta esto. */
+fun Modifier.waves(s: Skin, song: String, fraction: () -> Float): Modifier = drawWithCache {
+    val step = 3.5f.dp.toPx(); val w = 1.8f.dp.toPx(); val n = ((size.width + step - w) / step).toInt(); val bars = SongWave.bars(song, n)
+    val rest = Color(s.t.topo).copy(alpha = .8f)
+    onDrawBehind {
+        val on = SongWave.filled(fraction(), n)
+        for (i in 0 until n) { val h = size.height * bars[i]; drawRoundRect(if (i < on) s.accent else rest, Offset(i * step, (size.height - h) / 2), Size(w, h), CornerRadius(w / 2)) }
     }
-}
-
-/** Las ondas de la música, quietas. */
-fun Modifier.waves(s: Skin): Modifier = drawBehind {
-    val h = listOf(10, 18, 30, 22, 40, 54, 70, 48, 62, 38, 52, 30, 20, 34, 16, 10); val step = size.width / h.size; val w = step * .46f
-    for ((i, v) in h.withIndex()) { val y = size.height * v / 74f; drawRoundRect(if (i in 6..10) Skin.Gold else Color(0xFF6C78B8), Offset(i * step, (size.height - y) / 2), Size(w, y), CornerRadius(w / 2)) }
 }
