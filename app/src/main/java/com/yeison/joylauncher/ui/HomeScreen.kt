@@ -1289,7 +1289,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub, fresh: Boolean = false) {
                     if (streetShown && space.street > 0f) {
                         // Para dónde vas: se queda con el último rumbo, parado el GPS no sabe
                         var heading by remember { mutableStateOf<Float?>(null) }
-                        LaunchedEffect(loc) { loc?.let { if (it.hasBearing() && it.hasSpeed() && it.speed > 2f) heading = (it.bearing / 5).roundToInt() * 5f } }
+                        LaunchedEffect(loc) { loc?.let { if (it.hasBearing() && it.hasSpeed() && it.speed > 2f) heading = Math.round(it.bearing / 5) * 5f } }
                         StreetPill(street ?: "", heading, space.street.dp, Modifier.align(Alignment.TopEnd).padding(top = 16.dp, end = 14.dp + 52.dp * 3 + 10.dp * 3))
                     }
                 }
@@ -2491,7 +2491,7 @@ internal fun MediaCard(media: MediaHub, navigating: Boolean, width: Dp) {
         }
         Spacer(Modifier.width(4.dp))
         if (width >= 280.dp) MediaButton(Icons.Rounded.SkipPrevious, "Anterior", 40.dp) { media.previous() }
-        Knob(if (compact) 40.dp else 46.dp, if (np.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (np.isPlaying) "Pausar" else "Reproducir") { media.playPause() }
+        Knob(if (compact) 40.dp else 46.dp, if (np.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (np.isPlaying) "Pausar" else "Reproducir", { media.playPause() })
         MediaButton(Icons.Rounded.SkipNext, "Siguiente", 40.dp) { media.next() }
     }
 }
