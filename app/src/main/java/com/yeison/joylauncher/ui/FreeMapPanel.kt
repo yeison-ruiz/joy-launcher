@@ -237,11 +237,11 @@ fun FreeMapPanel(
     // La ruta centrada en las calles que dibuja el mapa. Se afina a medida que avanzas y el mapa carga lo que viene
     val align = remember(route) { route?.takeIf { it.points.size >= 2 }?.let { RouteAlign(RouteGeometry(it.points, emptyList())) } }
     var alignTick by remember { mutableIntStateOf(0) }
-    LaunchedEffect(style, align, ((progress?.along ?: 0.0) / 20).toInt(), alignTick) {
+    LaunchedEffect(style, align, ((progress?.along ?: 0.0) / 10).toInt(), alignTick) {
         val st = style ?: return@LaunchedEffect
         val r = route
         if (r == null || align == null) { st.data("ruta", nothing); st.data("tramos", nothing); return@LaunchedEffect }
-        val from = progress?.let { align.metersOf(it) } ?: 0.0      // el carro va un poquito más adelante: la cola queda escondida debajo de él
+        val from = ((progress?.let { align.metersOf(it) } ?: 0.0) + 5).coerceAtMost(align.total)      // arranca debajo del carro: atrás no se ve cola
         // La ruta trae miles de puntos: se arma aparte para no trabar el carro
         val (line, spans) = withContext(Dispatchers.Default) {
             val busy = r.traffic.filter { it.speed != "NORMAL" }.map { Triple(maxOf(align.metersAt(it.startIdx), from), align.metersAt(it.endIdx), it.speed) }.filter { it.second - it.first >= 5 }

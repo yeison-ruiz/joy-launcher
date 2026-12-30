@@ -153,6 +153,43 @@ class StreetTest {
         assertTrue(a.line(0.0).all { abs(Sim.east(it)) < 1.0 })
     }
 
+    // ---- "Se ve toda chueca, como si la hubiera hecho un niño de primaria" ----
+
+    /** El peor quiebre en [span] metros, y cuánto cambia de lado la línea (suma de curvas a un lado y al otro, en grados por 100 m). */
+    private fun crooked(p: List<LatLng>, span: Double = 10.0): Pair<Double, Double> {
+        val g = RouteGeometry(p, emptyList()); val h = (0..((g.total - span) / 2.5).toInt()).map { val m = it * 2.5; RouteGeometry.bearing(g.at(m, 0.0).snapped, g.at(m + span / 2, 0.0).snapped).toDouble() to RouteGeometry.bearing(g.at(m + span / 2, 0.0).snapped, g.at(m + span, 0.0).snapped).toDouble() }
+        return h.maxOf { RoadGraph.turn(it.first, it.second) } to h.sumOf { RoadGraph.turn(it.first, it.second) } / h.size * 100 / span
+    }
+    /** Como llega de Google: redondeado a cinco decimales (más de un metro) y con puntos muy juntos. */
+    private fun google(p: List<Pair<Double, Double>>, r: java.util.Random) = p.map { (n, e) -> Sim.ll(n + r.nextGaussian() * .8, e + r.nextGaussian() * .8).let { LatLng(Math.round(it.latitude * 1e5) / 1e5, Math.round(it.longitude * 1e5) / 1e5) } }
+
+    @Test fun calleCasiRecta_saleDerechita() {
+        for (seed in 1L..20L) for (drawn in listOf(false, true)) {
+            val r = java.util.Random(seed)
+            // La Calle 49: casi recta, con una curva muy abierta. El mapa la trae en pedazos rectos de 40 m, torcidos un metro
+            fun road(s: Double) = s to 14 * sin(s / 160)
+            val a = RouteAlign(RouteGeometry(google((0..60).map { road(it * 9.0 + r.nextDouble() * 5) }, r), emptyList()))
+            if (drawn) { val street = (0..14).map { road(it * 40.0) }.map { Sim.ll(it.first, it.second + r.nextGaussian()) }.map { doubleArrayOf(it.latitude, it.longitude) }; a.update(0.0, RoadGraph(listOf(street), Sim.LAT0, Sim.LNG0)) }
+            val line = a.line(20.0, 500.0); val (worst, total) = crooked(line)
+            assertTrue("Viaje $seed, calle dibujada $drawn: quiebre de ${"%.1f".format(worst)}°", worst < 5.0)
+            assertTrue("Viaje $seed, calle dibujada $drawn: culebrea ${"%.1f".format(total)}° cada 100 m", total < 22)
+            for (p in line) assertTrue("Se salió de la calle", abs(Sim.east(p) - road(Sim.north(p)).second) < 3.2)
+        }
+    }
+    @Test fun laEsquinaSigueSiendoEsquina() {
+        for (seed in 1L..10L) { val r = java.util.Random(seed)
+            val a = RouteAlign(RouteGeometry(google((0..20).map { it * 10.0 to 0.0 } + (1..20).map { 200.0 to it * 10.0 }, r), emptyList())); val line = a.line(0.0)
+            assertTrue("Cortó la esquina", line.minOf { Sim.dist(it, Sim.ll(200.0, 0.0)) } < 7); assertTrue("Quedó en punta: ${maxTurn(line).toInt()}°", maxTurn(line) < 25)
+            for (p in line) assertTrue("Se metió a la manzana", minOf(abs(Sim.east(p)), abs(Sim.north(p) - 200)) < 6) }
+    }
+    @Test fun elCarroMiraParaDondeVaLaLinea_yNuncaSeDevuelve() {
+        val r = java.util.Random(5); val a = RouteAlign(RouteGeometry(google((0..60).map { it * 9.0 to 14 * sin(it * 9.0 / 160) } + (1..30).map { 540.0 to 14 * sin(540.0 / 160) + it * 8 }, r), emptyList()))
+        val g = RouteGeometry(a.line(0.0), emptyList()); var prev = -1.0; var h = a.at(0.0).heading
+        for (i in 0..700) { val c = a.at(i.toDouble()); val p = g.progress(LatLng(c.lat, c.lng), 0)!!
+            assertTrue("A ${p.offRouteMeters} m de la línea", p.offRouteMeters < .3); assertTrue("Se devolvió", p.along >= prev - .05); prev = p.along
+            assertTrue("Giró de golpe en $i", RoadGraph.turn(c.heading, h) < 16); h = c.heading }
+    }
+
     @Test fun elCarroVaSobreLaMismaLinea() {
         val (a, off) = winding(8.0, 2.0)
         val geo = RouteGeometry(a.line(0.0), emptyList())

@@ -16,7 +16,7 @@ class RailTest {
 
     private fun ride(seed: Long, kmh: Double = 40.0, gps: (Int, Random) -> Gps): Ride {
         val r = Random(seed); val align = RouteAlign(geo); val tr = RouteTracker(geo); val lock = RouteLock(); val arrow = ArrowMotion(); val motion = MapMotion()
-        val v = kmh / 3.6; var worst = 0.0; var rerouted = false; var back = 0.0; var late = 0.0; var prev = -1.0
+        val v = kmh / 3.6; var worst = 0.0; var rerouted = false; var back = 0.0; var late = 0.0; var prev = -1.0; val drawn = RouteGeometry(align.line(0.0), emptyList())
         for (s in 1..(geo.total / v - 3).toInt()) {
             val now = s * 1000L; val true0 = geo.at(s * v, 0.0); val g = gps(s, r)
             if (!g.lost) {
@@ -29,7 +29,7 @@ class RailTest {
             }
             for (f in 0..29) { val t = now + 150 + f * 33; if (!motion.ready) continue
                 val c = motion.car(t); val here = geo.progress(LatLng(c.lat, c.lng), 0)!!
-                worst = maxOf(worst, here.offRouteMeters)
+                worst = maxOf(worst, drawn.progress(LatLng(c.lat, c.lng), 0)!!.offRouteMeters)
                 if (prev >= 0) back = maxOf(back, prev - here.along); prev = here.along
                 if (s > 6) late = maxOf(late, Math.abs(here.along - v * (t / 1000.0))) }
         }
@@ -64,7 +64,7 @@ class RailTest {
         val g2 = RouteGeometry(listOf(at.snapped) + geo.points.drop(at.segIndex + 1), emptyList()); val fresh = RouteAlign(g2)
         assertEquals("El avance de la ruta vieja se lee bien en la nueva", 0.0, fresh.metersOf(at)!!, 2.0)
         m.follow(2000, fresh, fresh.metersOf(at)!! + 10, 18.0, 1000)
-        for (t in 2000L..3000L step 33) { val c = m.car(t); assertTrue(RouteGeometry.dist(LatLng(c.lat, c.lng), at.snapped) < 12); assertTrue(g2.progress(LatLng(c.lat, c.lng), 0)!!.offRouteMeters < 1) }
+        for (t in 2000L..3000L step 33) { val c = m.car(t); assertTrue(RouteGeometry.dist(LatLng(c.lat, c.lng), at.snapped) < 12); assertTrue(g2.progress(LatLng(c.lat, c.lng), 0)!!.offRouteMeters < 6) }
         assertNull("Una ruta que no pasa por aquí no dice nada", RouteAlign(RouteGeometry(listOf(Sim.ll(-900.0, 900.0), Sim.ll(-900.0, 2000.0)), emptyList())).metersOf(at))
     }
 

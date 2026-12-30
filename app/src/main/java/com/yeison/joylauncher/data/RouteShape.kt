@@ -61,6 +61,90 @@ object RouteShape {
 }
 
 /**
+ * El pedazo de la ruta que tienes adelante, en una sola curva suave. Google manda los puntos redondeados al metro y el mapa trae
+ * las calles en pedacitos rectos: con el mapa inclinado y de cerca, eso se veía a puros quiebres.
+ * La línea y el carro salen de aquí: van exactamente por el mismo lado.
+ */
+class Track private constructor(private val lat0: Double, private val lng0: Double, private val x: DoubleArray, private val y: DoubleArray, private val along: DoubleArray, private val arc: DoubleArray) {
+    private val kx = 111_320.0 * cos(Math.toRadians(lat0))
+    val from get() = along.first()
+    val to get() = along.last()
+
+    private fun arcAt(m: Double): Double {
+        var i = java.util.Arrays.binarySearch(along, m).let { if (it >= 0) it else -it - 2 }.coerceIn(0, along.size - 2)
+        while (i < along.size - 2 && along[i + 1] <= along[i]) i++
+        val d = along[i + 1] - along[i]
+        return if (d <= 0) arc[i] else arc[i] + (arc[i + 1] - arc[i]) * ((m - along[i]) / d).coerceIn(0.0, 1.0)
+    }
+    private fun spot(s: Double): LatLng {
+        val f = (s / CELL).coerceIn(0.0, (x.size - 1).toDouble()); val i = floor(f).toInt().coerceAtMost(x.size - 2); val t = f - i
+        return LatLng(lat0 + (y[i] * (1 - t) + y[i + 1] * t) / KY, lng0 + (x[i] * (1 - t) + x[i + 1] * t) / kx)
+    }
+    /** El punto de la curva que corresponde a [m] metros de la ruta. */
+    fun at(m: Double) = spot(arcAt(m))
+    /** Dónde va el carro y para dónde mira. */
+    fun pose(m: Double): Pair<LatLng, Double> { val s = arcAt(m); val end = (x.size - 1) * CELL; return spot(s) to RouteGeometry.bearing(spot((s - 3).coerceAtLeast(0.0)), spot((s + 4).coerceAtMost(end))).toDouble() }
+    fun line(a: Double, b: Double): List<LatLng> {
+        val p = arcAt(a); val q = arcAt(b); val out = arrayListOf(spot(p)); var i = floor(p / CELL).toInt() + 1
+        while (i * CELL < q - 0.3) { if (i * CELL > p + 0.3) out += spot(i * CELL); i++ }
+        if (q > p) out += spot(q)
+        return out
+    }
+
+    companion object {
+        private const val KY = 110_540.0
+        private const val CELL = 2.5       // un punto cada tantos metros
+        private const val BEND = 1.2       // lo más que se puede correr de la calle por suavizarse
+        private val SOFT = doubleArrayOf(20.0, 15.0, 11.0, 8.0, 6.0, 4.5, 3.0, 2.0, 0.0)
+
+        /** [raw]: los puntos en orden, y [at] los metros de ruta de cada uno. */
+        fun of(raw: List<LatLng>, at: DoubleArray): Track? {
+            if (raw.size < 3 || at.last() - at.first() < 12) return null
+            val base = RouteShape.polish(thin(raw, 0.5)).points
+            val lat0 = base[0].latitude; val lng0 = base[0].longitude; val kx = 111_320.0 * cos(Math.toRadians(lat0))
+            // Puntos parejos a lo largo de la línea
+            val bx = DoubleArray(base.size) { (base[it].longitude - lng0) * kx }; val by = DoubleArray(base.size) { (base[it].latitude - lat0) * KY }
+            val cum = DoubleArray(base.size); for (i in 1 until base.size) cum[i] = cum[i - 1] + hypot(bx[i] - bx[i - 1], by[i] - by[i - 1])
+            val n = (cum.last() / CELL).toInt() + 2; if (cum.last() < 8) return null
+            val px = DoubleArray(n); val py = DoubleArray(n); var j = 0
+            for (i in 0 until n) { val s = minOf(i * CELL, cum.last()); while (j < base.size - 2 && cum[j + 1] < s) j++
+                val d = cum[j + 1] - cum[j]; val t = if (d > 0) (s - cum[j]) / d else 0.0; px[i] = bx[j] + (bx[j + 1] - bx[j]) * t; py[i] = by[j] + (by[j + 1] - by[j]) * t }
+            // Cada punto se suaviza lo más que se pueda sin salirse de la calle: mucho en las rectas, poquito en las esquinas
+            fun soft(v: DoubleArray, i: Int, sigma: Double): Double {
+                if (sigma <= 0) return v[i]
+                val w = (sigma * 2.6 / CELL).toInt(); var sum = v[i]; var all = 1.0
+                for (k in 1..w) { val g = Math.exp(-(k * CELL) * (k * CELL) / (2 * sigma * sigma))
+                    val a = if (i - k >= 0) v[i - k] else 2 * v[0] - v[minOf(k - i, n - 1)]; val b = if (i + k < n) v[i + k] else 2 * v[n - 1] - v[maxOf(0, 2 * (n - 1) - i - k)]
+                    sum += g * (a + b); all += 2 * g }
+                return sum / all
+            }
+            val best = DoubleArray(n) { i -> SOFT.first { s -> hypot(soft(px, i, s) - px[i], soft(py, i, s) - py[i]) <= BEND } }
+            // El cambio de "mucho" a "poquito" también va de a poquitos
+            val near = DoubleArray(n) { i -> var m = best[i]; for (k in 1..12) { val room = k * CELL * 0.35; if (i - k >= 0) m = minOf(m, best[i - k] + room); if (i + k < n) m = minOf(m, best[i + k] + room) }; m }
+            val x1 = DoubleArray(n) { soft(px, it, near[it]) }; val y1 = DoubleArray(n) { soft(py, it, near[it]) }
+            val x = DoubleArray(n) { soft(x1, it, 4.0) }; val y = DoubleArray(n) { soft(y1, it, 4.0) }      // la última lijada
+            // A qué altura de la curva queda cada metro de la ruta, siempre hacia adelante
+            val arc = DoubleArray(raw.size); var c = 0
+            for (i in raw.indices) { val rx = (raw[i].longitude - lng0) * kx; val ry = (raw[i].latitude - lat0) * KY; var bestD = Double.MAX_VALUE; var bestS = c * CELL
+                for (k in c until minOf(n - 1, c + 16)) { val vx = x[k + 1] - x[k]; val vy = y[k + 1] - y[k]; val l = vx * vx + vy * vy; val t = if (l > 0) (((rx - x[k]) * vx + (ry - y[k]) * vy) / l).coerceIn(0.0, 1.0) else 0.0
+                    val d = hypot(x[k] + vx * t - rx, y[k] + vy * t - ry); if (d < bestD - 1e-6) { bestD = d; bestS = (k + t) * CELL } }
+                arc[i] = if (i == 0) bestS else maxOf(arc[i - 1], bestS); c = (arc[i] / CELL).toInt().coerceAtMost(n - 2) }
+            return Track(lat0, lng0, x, y, at, arc)
+        }
+
+        /** Quita los puntos que no cambian la forma: así una esquina se ve como una sola y no como muchos quiebres. */
+        private fun thin(p: List<LatLng>, tol: Double): List<LatLng> {
+            val keep = BooleanArray(p.size); keep[0] = true; keep[p.size - 1] = true
+            val todo = ArrayDeque<Pair<Int, Int>>(); todo += 0 to p.size - 1
+            while (todo.isNotEmpty()) { val (a, b) = todo.removeLast(); var far = tol; var at = -1
+                for (i in a + 1 until b) { val d = RouteGeometry.segDist(p[i], p[a], p[b]).first; if (d > far) { far = d; at = i } }
+                if (at > 0) { keep[at] = true; todo += a to at; todo += at to b } }
+            return p.filterIndexed { i, _ -> keep[i] }
+        }
+    }
+}
+
+/**
  * La ruta viene de Google y las calles las dibuja OpenStreetMap: entre las dos hay unos metros de diferencia, y la ruta
  * se veía por la orilla, sobre el andén o con ondas. Aquí se busca por cuál calle dibujada va cada pedazo de la ruta
  * (mirando todo el tramo, no punto por punto) y la línea se calca sobre esa calle, con sus mismas curvas.
@@ -72,6 +156,11 @@ class RouteAlign(private val geo: RouteGeometry) : Rail {
     private val oy = FloatArray(n)
     private val on = BooleanArray(n)   // ese punto ya está calcado sobre una calle
     private val corner = HashMap<Int, LatLng>()    // esquina exacta entre el punto i y el i+1
+
+    /** La curva de lo que tienes adelante. Se cambia entera: el carro la lee en cada cuadro sin esperar. */
+    @Volatile private var track: Track? = null
+    private fun draw(along: Double) { trace(maxOf(0.0, along - 60), minOf(geo.total, along + AHEAD + 60)).let { (p, m) -> track = Track.of(p, m) } }
+    private fun trackAt(m: Double) = track?.takeIf { m >= it.from && m <= it.to }
 
     private class Spot(val e: RoadGraph.Edge?, val dx: Double, val dy: Double, val cost: Double) { var sum = 0.0; var from = -1 }
 
@@ -140,6 +229,7 @@ class RouteAlign(private val geo: RouteGeometry) : Rail {
             }
             // Lo que sigue más adelante todavía no se conoce: se llega a él sin escalón
             for (k in 1..FADE.toInt()) { val i = b + k; if (i >= n || on[i]) break; val f = (1 - k / FADE).toFloat(); ox[i] = ox[b] * f; oy[i] = oy[b] * f }
+            if (changed || trackAt((along + AHEAD * .6).coerceAtMost(geo.total)) == null) draw(along)
             changed
         }
     }
@@ -173,6 +263,7 @@ class RouteAlign(private val geo: RouteGeometry) : Rail {
 
     /** Dónde va y hacia dónde mira el carro a [along] metros: el rumbo sale de la calle dibujada, no de las ondas de Google. */
     fun pose(along: Double): Pair<LatLng, Double> {
+        along.coerceIn(0.0, geo.total).let { m -> trackAt(m)?.let { return it.pose(m) } }
         fun p(m: Double) = m.coerceIn(0.0, geo.total).let { place(geo.at(it, 0.0).snapped, it) }
         val a = p(along - 5); val b = p(along + 6)
         return p(along) to (if (RouteGeometry.dist(a, b) > 1) RouteGeometry.bearing(a, b).toDouble() else geo.at(along.coerceIn(0.0, geo.total), 0.0).bearing.toDouble())
@@ -195,28 +286,39 @@ class RouteAlign(private val geo: RouteGeometry) : Rail {
     /** Puntos de la ruta que faltan por calcar, cada [every] metros, para pedirle al mapa las calles por donde pasa. */
     @Synchronized fun ahead(along: Double, every: Double = 60.0): List<LatLng> = (0..(AHEAD / every).toInt()).map { along + it * every }.filter { it <= geo.total && !on[(it / STEP).toInt().coerceIn(0, n - 1)] }.map { geo.at(it, 0.0).snapped }
 
-    /** Lo que se pinta desde [from] metros: calcado de la calle donde ya se conoce; lejos, con menos puntos para no recargar la pantalla. */
-    @Synchronized fun line(from: Double, to: Double = geo.total): List<LatLng> {
-        val near = ArrayList<LatLng>(); val far = ArrayList<LatLng>(); val pts = geo.points
-        near += place(geo.at(from, 0.0).snapped, from)
-        var i = geo.at(from, 0.0).segIndex + 1; var lastAt = -1e9
-        var k = floor(from / STEP).toInt() + 1
-        val lastOn = (minOf(n - 1, (to / STEP).toInt()) downTo k).firstOrNull { on[it] } ?: -1
-        // Cerca: el punto calcado manda; los de Google solo donde no hay calle dibujada
-        while (k <= lastOn) {
-            val at = k * STEP
-            while (i < pts.size && geo.alongAt(i) <= at) { if (!on[k] || !on[k - 1]) near += place(pts[i], geo.alongAt(i)); i++ }
-            corner[k - 1]?.let { if (on[k] && at - STEP >= from) near += it }
-            near += place(geo.at(at, 0.0).snapped, at); k++
+    /** Los puntos de la ruta entre [from] y [to], calcados de la calle donde ya se conoce, con los metros de cada uno. */
+    private fun trace(from: Double, to: Double): Pair<List<LatLng>, DoubleArray> {
+        val out = ArrayList<LatLng>(); val at = ArrayList<Double>(); val pts = geo.points
+        fun put(p: LatLng, m: Double) { out += p; at += m }
+        val first = geo.at(from, 0.0); put(place(first.snapped, from), from)
+        var i = first.segIndex + 1; var k = floor(from / STEP).toInt() + 1
+        while (k < n && k * STEP < to) {
+            val m = k * STEP
+            while (i < pts.size && geo.alongAt(i) <= m) { val q = geo.alongAt(i); if (q > from && (!on[k] || !on[k - 1])) put(place(pts[i], q), q); i++ }
+            corner[k - 1]?.let { if (on[k] && m - STEP >= from) put(it, m - STEP / 2) }
+            put(place(geo.at(m, 0.0).snapped, m), m); k++
         }
+        put(place(geo.at(to, 0.0).snapped, to), to)
+        for (q in 1 until at.size) if (at[q] < at[q - 1]) at[q] = at[q - 1]
+        return out to at.toDoubleArray()
+    }
+
+    /** Lo que se pinta desde [from] metros: la curva suave adelante; más lejos, con menos puntos para no recargar la pantalla. */
+    @Synchronized fun line(from: Double, to: Double = geo.total): List<LatLng> {
+        // Solo si no hay nada trazado aquí. Un trancón que empieza lejos no mueve la curva que tienes al frente
+        if (track == null || from < track!!.from) draw(from)
+        val out = ArrayList<LatLng>(); val pts = geo.points; var at0 = from
+        val t = track
+        if (t != null && from >= t.from && from < t.to) { at0 = minOf(to, t.to); out += t.line(from, at0) } else out += place(geo.at(from, 0.0).snapped, from)
+        var i = geo.at(at0, 0.0).segIndex + 1; var lastAt = -1e9
         while (i < pts.size) {
             val at = geo.alongAt(i)
             if (at > to) break
-            if (at - from > DETAIL && at - lastAt < 35 && i < pts.size - 1) { i++; continue }
-            far += place(pts[i], at); lastAt = at; i++
+            if (at <= at0 || (at - from > DETAIL && at - lastAt < 35 && i < pts.size - 1)) { i++; continue }
+            out += place(pts[i], at); lastAt = at; i++
         }
-        if (to < geo.total) far += place(geo.at(to, 0.0).snapped, to)
-        return (if (lastOn > 0) RouteShape.polish(near).points else near) + far
+        if (to < geo.total && to > at0) out += place(geo.at(to, 0.0).snapped, to)
+        return out
     }
 
     private companion object {
