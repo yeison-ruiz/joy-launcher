@@ -12,7 +12,7 @@ class SongWaveTest {
     @Test fun `las rayitas nunca se salen ni desaparecen`() {
         for (t in listOf("", "a", "Canción con ñ y 🎵", "x".repeat(300))) for (n in listOf(0, 1, 2, 30, 90)) {
             val b = SongWave.bars(t, n); assertEquals(n, b.size)
-            assertTrue(b.all { it in SongWave.MIN..1f })
+            assertTrue(b.all { it in SongWave.MIN..1f }); if (n > 0) assertEquals(1f, b.max(), 1e-6f)
         }
     }
 

@@ -33,7 +33,8 @@ class MediaHub(private val context: Context) {
     val hasAccess: StateFlow<Boolean> = _hasAccess
 
     /** Solo para las pruebas: como si estuviera sonando [np]. */
-    internal fun preview(np: NowPlaying) { _hasAccess.value = true; _state.value = np }
+    internal fun preview(np: NowPlaying, at: Long = 0) { _hasAccess.value = true; previewAt = at; _state.value = np }
+    private var previewAt = 0L
 
     private val manager = context.getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
     private val listenerComponent = ComponentName(context, MediaListenerService::class.java)
@@ -149,7 +150,7 @@ class MediaHub(private val context: Context) {
 
     /** Posición actual estimada (para la línea de avance). */
     fun currentPosition(): Long {
-        val pb = playback ?: return 0
+        val pb = playback ?: return previewAt
         return MusicBar.position(
             pb.position, pb.lastPositionUpdateTime, pb.playbackSpeed, pb.state == PlaybackState.STATE_PLAYING,
             android.os.SystemClock.elapsedRealtime(), _state.value.durationMs

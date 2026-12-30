@@ -16,11 +16,12 @@ object SongWave {
     fun bars(song: String, count: Int): FloatArray {
         if (count <= 0) return FloatArray(0)
         val r = Random(song.hashCode()); val a = 2.2f + r.nextFloat() * 1.6f; val b = 5f + r.nextFloat() * 3f; val pa = r.nextFloat() * 6f; val pb = r.nextFloat() * 6f
-        return FloatArray(count) { i ->
+        val raw = FloatArray(count) { i ->
             val x = i / count.toFloat() * 2 * PI.toFloat()
             val swell = .3f + .45f * abs(sin(x * a / 2 + pa)) + .25f * abs(sin(x * b / 2 + pb))   // sube y baja por partes, como una canción
-            (swell * (.55f + .45f * r.nextFloat())).coerceIn(MIN, 1f)
+            swell * (.55f + .45f * r.nextFloat())
         }
+        val top = raw.max(); return FloatArray(count) { (raw[it] / top).coerceIn(MIN, 1f) }     // la más alta llega arriba
     }
 
     /** Cuántas rayitas van llenas. Apenas arranca ya se ve una, y solo se llenan todas al final. */

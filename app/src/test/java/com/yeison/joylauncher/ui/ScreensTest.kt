@@ -183,7 +183,7 @@ loadArt = { id -> android.graphics.BitmapFactory.decodeFile("src/main/res/drawab
     @Test fun todoElTablero() {
         val app = androidx.test.core.app.ApplicationProvider.getApplicationContext<Application>()
         val art = Bitmap.createBitmap(120, 120, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFFB03A2E.toInt()) }
-        fun media(on: Boolean) = MediaHub(app).apply { preview(if (on) com.yeison.joylauncher.media.NowPlaying(title = "Limonar", artist = "Greeicy", isPlaying = true, durationMs = 200_000, art = art) else com.yeison.joylauncher.media.NowPlaying()) }
+        fun media(on: Boolean) = MediaHub(app).apply { preview(if (on) com.yeison.joylauncher.media.NowPlaying(title = "Limonar", artist = "Greeicy", isPlaying = true, durationMs = 200_000, art = art) else com.yeison.joylauncher.media.NowPlaying(), 124_000) }
         for (day in listOf(false, true)) {
             SkinState.dayMap = day; val s = Skin(if (day) com.yeison.joylauncher.data.SkinTones.DAY else com.yeison.joylauncher.data.SkinTones.NIGHT)
             shot(if (day) "tablerodia" else "tableronoche") { Box(Modifier.fillMaxSize().drawBehind { drawRect(Color(if (day) 0xFFE8ECF5 else 0xFF333E72)) }.railBack(s, 0f)) {
@@ -195,6 +195,7 @@ loadArt = { id -> android.graphics.BitmapFactory.decodeFile("src/main/res/drawab
                     Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(30.dp)) {
                         for ((c, d) in listOf(0 to true, 0 to false, 2 to true, 3 to false, 63 to true, 95 to false, 45 to true)) Box(Modifier.size(43.dp).weatherArt(c, d))
                     }
+                    MediaCard(media(true), true, 340.dp); MediaCard(media(true), true, 200.dp)     // en ruta: ancha y angosta
                 }
                 Box(Modifier.fillMaxSize().padding(start = 94.dp, end = 14.dp, bottom = 14.dp, top = 14.dp)) {
                     StreetPill("Calle 49", 40f, 240.dp, Modifier.align(androidx.compose.ui.Alignment.TopEnd))
