@@ -68,7 +68,7 @@ import android.location.Location
 private typealias MapLatLng = org.maplibre.android.geometry.LatLng
 
 /** ¿Toca mapa de día? Automático: de 6 a. m. a 6 p. m. */
-private fun isDay(prefs: Prefs): Boolean = when (prefs.mapTheme) {
+internal fun isDay(prefs: Prefs): Boolean = when (prefs.mapTheme) {
     "day" -> true
     "night" -> false
     else -> java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) in 6..17

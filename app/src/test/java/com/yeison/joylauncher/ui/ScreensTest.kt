@@ -202,6 +202,24 @@ class ScreensTest {
         }
         forcedLight = null
     }
+    /** Con ruta puesta: la tarjeta del viaje, la lista de lugares y los avisos. */
+    @Test fun conRuta() {
+        val j = com.yeison.joylauncher.data.JoyScene; val o = com.google.android.gms.maps.model.LatLng(4.53, -75.67)
+        val place = com.yeison.joylauncher.data.Place("Estadio Centenario", "Cl. 21 # 13-55, Armenia", o)
+        for ((name, light) in listOf("noche" to j.NIGHT, "dia" to j.DAY)) {
+            forcedLight = light
+            shot("viaje$name") { androidx.compose.material3.ProvideTextStyle(androidx.compose.ui.text.TextStyle(fontFamily = Neon.letter)) { Box(Modifier.fillMaxSize().drawBehind { drawRect(Color(if (light == j.DAY) 0xFFE8ECF5 else 0xFF333E72)) }) {
+                Row(Modifier.fillMaxSize().padding(14.dp), androidx.compose.foundation.layout.Arrangement.spacedBy(14.dp)) {
+                    TripBar(null, place, com.yeison.joylauncher.data.RouteInfo(listOf(o, o), 1980, 9000), com.yeison.joylauncher.data.Progress(0, o, 0.0, 5400.0, 0, 200.0, 0f), 9000.0, true, {}, {}, {}, {}, Modifier)
+                    androidx.compose.foundation.layout.Column(Modifier.width(300.dp), androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
+                        FasterRouteCard(6, {}, {}); UpdateCard("v1.149", false, 0, null) {}
+                    }
+                    NearbyPanel("Restaurantes", List(5) { place }, { "1,2 km" }, {}, {})
+                }
+            } } }
+        }
+        forcedLight = null
+    }
     private data class Look(val name: String, val light: com.yeison.joylauncher.data.JoyScene.Palette, val code: Int, val day: Boolean)
 
     @Test fun elEcualizador_marcaPorDondeVa_yEnPausaSeCalma() {

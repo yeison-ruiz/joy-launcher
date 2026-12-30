@@ -1231,14 +1231,16 @@ fun HomeScreen(media: MediaHub, location: LocationHub, fresh: Boolean = false) {
                     )
                 }
                 }
-                if (!musicSplit) Box(
+                // Con el mapa claro esas sombras se veían como mugre en los bordes
+                val dayMap = freeMap && remember(now.time / 60000) { isDay(prefs) }
+                if (!musicSplit && !dayMap) Box(
                     Modifier
                         .fillMaxSize()
                         .background(Brush.horizontalGradient(0f to Color(0x55080C14), 0.12f to Color.Transparent, 0.88f to Color.Transparent, 1f to Color(0x55080C14)))
                 )
 
                 // Niebla arriba para que el horizonte 3D se pierda
-                if (!musicSplit) Box(
+                if (!musicSplit && !dayMap) Box(
                     Modifier
                         .fillMaxWidth()
                         .height(150.dp)
@@ -2097,7 +2099,7 @@ private fun ordinalPick(text: String): Int? {
 // ============================== LUGARES CERCANOS ==============================
 
 @Composable
-private fun NearbyPanel(title: String, places: List<Place>, distance: (Place) -> String?, onPick: (Place) -> Unit, onClose: () -> Unit) {
+internal fun NearbyPanel(title: String, places: List<Place>, distance: (Place) -> String?, onPick: (Place) -> Unit, onClose: () -> Unit) {
     val s = rememberSkin()
     val shape = RoundedCornerShape(28.dp)
     val mint = s.accent
@@ -2217,7 +2219,7 @@ private fun MessageCard(m: Messages.Msg, onReply: () -> Unit, onClose: () -> Uni
 }
 
 @Composable
-private fun FasterRouteCard(minutes: Int, onTake: () -> Unit, onClose: () -> Unit) {
+internal fun FasterRouteCard(minutes: Int, onTake: () -> Unit, onClose: () -> Unit) {
     val s = rememberSkin()
     Row(
         Modifier.fillMaxWidth().scenePanel(s, 22.dp, .74f)
@@ -2241,7 +2243,7 @@ private fun FasterRouteCard(minutes: Int, onTake: () -> Unit, onClose: () -> Uni
 }
 
 @Composable
-private fun UpdateCard(tag: String, downloading: Boolean, percent: Int, error: String?, onUpdate: () -> Unit) {
+internal fun UpdateCard(tag: String, downloading: Boolean, percent: Int, error: String?, onUpdate: () -> Unit) {
     val s = rememberSkin()
     Row(
         Modifier
