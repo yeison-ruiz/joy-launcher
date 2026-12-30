@@ -19,7 +19,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -34,11 +33,9 @@ object Neon {
     val Mist = Color(0xFFAAB4C8)
     val Ink = Color(0xFF050409)
 
-    /** La letra (Outfit). Las pruebas la cargan del archivo. */
-    @OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
-    var letter: FontFamily = FontFamily(listOf(300, 400, 500, 600, 700).map {
-        Font(R.font.outfit, FontWeight(it), variationSettings = FontVariation.Settings(FontVariation.weight(it)))
-    })
+    /** La letra (Outfit), un archivo por grosor: con uno solo variable, algunos celulares la pintaban siempre flaquita. */
+    var letter: FontFamily = FontFamily(Font(R.font.outfit_300, FontWeight.Light), Font(R.font.outfit_400, FontWeight.Normal), Font(R.font.outfit_500, FontWeight.Medium),
+        Font(R.font.outfit_600, FontWeight.SemiBold), Font(R.font.outfit_700, FontWeight.Bold))
 }
 
 /** Resplandor redondo detrás de algo: una sola pintada, no gasta. */

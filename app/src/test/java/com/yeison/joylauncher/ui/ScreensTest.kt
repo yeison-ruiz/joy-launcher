@@ -48,8 +48,7 @@ class ScreensTest {
     @org.junit.Before fun letra() {
         loadArt = { id -> android.graphics.BitmapFactory.decodeFile("src/main/res/drawable-xhdpi/" + when (id) { com.yeison.joylauncher.R.drawable.joy_casa -> "joy_casa"; com.yeison.joylauncher.R.drawable.joy_gas -> "joy_gas"; else -> "joy_com" } + ".webp").asImageBitmap() }
         Neon.letter = androidx.compose.ui.text.font.FontFamily(listOf(300, 400, 500, 600, 700).map {
-            androidx.compose.ui.text.font.Font(java.io.File("src/main/res/font/outfit.ttf"), androidx.compose.ui.text.font.FontWeight(it),
-                variationSettings = androidx.compose.ui.text.font.FontVariation.Settings(androidx.compose.ui.text.font.FontVariation.weight(it))) })
+            androidx.compose.ui.text.font.Font(java.io.File("src/main/res/font/outfit_$it.ttf"), androidx.compose.ui.text.font.FontWeight(it)) })
     }
     /**
      * El reloj de animaciones de Compose vive más que cada prueba. Si la anterior terminó con un cuadro pendiente, el simulador

@@ -2488,10 +2488,12 @@ internal fun AssistantBar(
                             Box(Modifier.size(6.dp).clip(CircleShape).background(Color(light.accent)))
                         }
                     }
-                    Text(text, color = Color.White, fontSize = if (idle) 17.sp else 15.sp, lineHeight = if (idle) 23.sp else 18.sp, fontWeight = FontWeight.Medium, fontFamily = Neon.letter,
-                        maxLines = if (idle) 1 else 2, overflow = TextOverflow.Ellipsis)
+                    // Con la letra del celular en grande no cabía y salía "¿A dónde vamo…": se encoge lo justo
+                    var fit by remember(text, tight) { mutableStateOf(1f) }
+                    Text(text, color = Color.White, fontSize = (if (idle) 17.sp else 15.sp) * fit, lineHeight = if (idle) 23.sp else 18.sp, fontWeight = FontWeight.Medium, fontFamily = Neon.letter,
+                        maxLines = if (idle) 1 else 2, overflow = TextOverflow.Ellipsis, onTextLayout = { if (it.hasVisualOverflow && fit > .72f) fit -= .06f })
                 }
-                Spacer(Modifier.width(30.dp))      // ahí van el nevado y el carrito
+                Spacer(Modifier.width(if (tight) 22.dp else 30.dp))      // ahí van el nevado y el carrito
                 MicButton(66.dp, listening, null, if (listening) "Dejar de escuchar" else "Hablar", light, motion)
             }
             Spacer(Modifier.height(8.dp))
