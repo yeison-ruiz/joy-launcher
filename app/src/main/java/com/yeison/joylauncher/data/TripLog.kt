@@ -137,6 +137,7 @@ object TripTrim {
 class TripShare(private val file: File) {
     private val code = 1000 + java.security.SecureRandom().nextInt(9000)
     private var server: java.net.ServerSocket? = null
+    var trouble = ""; private set
 
     /** @return la dirección para escribir en el celular, o null si la pantalla no está en ninguna red. */
     fun start(): String? = runCatching {
@@ -146,7 +147,7 @@ class TripShare(private val file: File) {
         val s = listOf(8080, 8181, 0).firstNotNullOf { p -> runCatching { java.net.ServerSocket(p, 4, ip) }.getOrNull() }; server = s
         Thread({ while (!s.isClosed) runCatching { s.accept().use { serve(it) } } }, "mandar-viaje").apply { isDaemon = true }.start()
         "${ip.hostAddress}:${s.localPort}/$code"
-    }.getOrNull()
+    }.onFailure { trouble = it.toString() }.getOrNull()
 
     private fun serve(c: java.net.Socket) {
         c.soTimeout = 4000

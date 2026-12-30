@@ -40,7 +40,9 @@ class TripLogTest {
     }
     @Test fun elCelularLoBaja_soloConElCodigo() {
         val c = RuntimeEnvironment.getApplication(); val f = java.io.File(c.cacheDir, "v.txt").apply { writeText("hola") }
-        val s = TripShare(f); val a = s.start() ?: return      // sin red no hay dirección
+        val s = TripShare(f); val a = s.start()
+        println("OK? \"direccion\" $a · ${s.trouble} · " + java.net.NetworkInterface.getNetworkInterfaces().toList().joinToString { it.name + it.inetAddresses.toList() })
+        assertNotNull("No dio dirección: ${s.trouble}", a); a!!
         fun get(path: String) = java.net.Socket(a.substringBefore(':'), a.substringAfter(':').substringBefore('/').toInt()).use { k -> k.getOutputStream().write("GET $path HTTP/1.1\r\n\r\n".toByteArray()); k.getInputStream().bufferedReader().readText() }
         assertTrue(get("/" + a.substringAfter('/')).endsWith("hola")); assertTrue(get("/").startsWith("HTTP/1.1 404")); assertTrue(get("/99999").startsWith("HTTP/1.1 404")); s.stop()
     }
