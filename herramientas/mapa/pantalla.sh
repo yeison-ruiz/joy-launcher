@@ -17,10 +17,10 @@ sleep 45; adb shell am force-stop $P
 paseo noche 30 --es tema night; sleep 4; foto nochedos
 adb shell dumpsys gfxinfo $P | grep -E "Total frames|Janky|90th" | sed 's/^/LOG fps /'; adb shell dumpsys meminfo $P | grep -E "TOTAL PSS|TOTAL:" | sed 's/^/LOG mem /'
 errores 25 noche
-paseo largo 22 --es tema night --es viaje bogota --ei salto 100; errores 3 largo
-paseo plano 22 --es tema night --ez plano true
-paseo guardando 35 --es tema day --ez guardar true; adb logcat -d -s PASEO:I | grep guardar | tail -4 | sed 's/^/LOG zona /'; errores 4 guardando
-paseo via 40 --es tema night --es viaje pereira --ez lluvia true --ei salto 10700 --ei kmh 60; errores 4 via
+paseo corrida 35 --es tema night --ei corrida 8 --ez sitios true; errores 3 corrida
+paseo corridados 26 --es tema day --ei corrida -8 --es viaje bogota --ei salto 100
+paseo plano 22 --es tema night --ez plano true --ei corrida 8
+paseo via 30 --es tema night --es viaje pereira --ei salto 10700 --ei kmh 60 --ei corrida 7
 # La app completa, tal como se publica
 adb install -r app/build/outputs/apk/release/app-release.apk 2>&1 | tail -1
 for x in ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION RECORD_AUDIO; do adb shell pm grant $P android.permission.$x; done

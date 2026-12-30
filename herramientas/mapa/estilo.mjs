@@ -9,17 +9,17 @@ const iconos=Object.keys(JSON.parse(fs.readFileSync(out+'/iconos.json'))).filter
 const KEY=['case',['in',['get','subclass'],['literal',iconos]],['get','subclass'],['in',['get','class'],['literal',iconos]],['get','class'],'x']
 const vacio={type:'geojson',data:{type:'FeatureCollection',features:[]}}
 const P={
- noche:{piso:'#333e72',verde:'#28636b',uso:'#3b477f',agua:'#1c3a78',rio:'#1f4288',borde:'#262f5a',sendero:'#5a659f',c1:'#7f88c3',c2:'#8c95cf',c3:'#a0a9de',c4:'#adb5ea',flecha:'flecha',calle:'#ffffff',barrio:'#bcc7ff',lugar:'#e4e8ff',ciudad:'#ffffff',halo:'#1d2550',vo:.7,bo:1,luz:.6},
- dia:{piso:'#eceff5',verde:'#c4e3cd',uso:'#e2e6ef',agua:'#a3c9ee',rio:'#a3c9ee',borde:'#cbd2e0',sendero:'#c9cfdd',c1:'#ffffff',c2:'#ffffff',c3:'#ffeec0',c4:'#ffdc8f',flecha:'flecha_dia',calle:'#1f2533',barrio:'#4c5a86',lugar:'#3a4256',ciudad:'#1f2533',halo:'#ffffff',vo:.8,bo:1,luz:.45}}
+ noche:{piso:'#333e72',verde:'#28636b',uso:'#3b477f',agua:'#1c3a78',rio:'#1f4288',borde:'#262f5a',sendero:'#5a659f',c1:'#7f88c3',c2:'#8c95cf',c3:'#a0a9de',c4:'#adb5ea',flecha:'flecha',calle:'#ffffff',barrio:'#bcc7ff',lugar:'#e4e8ff',ciudad:'#ffffff',halo:'#1d2550',vo:.7,bo:1,luz:.42},
+ dia:{piso:'#eceff5',verde:'#c4e3cd',uso:'#e2e6ef',agua:'#a3c9ee',rio:'#a3c9ee',borde:'#cbd2e0',sendero:'#c9cfdd',c1:'#ffffff',c2:'#ffffff',c3:'#ffeec0',c4:'#ffdc8f',flecha:'flecha_dia',calle:'#1f2533',barrio:'#4c5a86',lugar:'#3a4256',ciudad:'#1f2533',halo:'#ffffff',vo:.8,bo:1,luz:.3}}
 for(const[n,p]of Object.entries(P)){
  const halo={'text-halo-color':p.halo,'text-halo-width':1.5,'text-halo-blur':.4}
  const line=(id,f,color,w,extra={})=>({id,type:'line',source:'calles','source-layer':'transportation',filter:f,layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':color,'line-width':w,...extra}})
- // Neón: resplandor ancho, cuerpo con la orilla suave y centro encendido
+ // Neón: resplandor ancho, cuerpo con la orilla limpia y centro apenas más claro
  const luz=(id,src,color,w,blur,op)=>({id,type:'line',source:src,layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':color,'line-width':w,'line-blur':blur,'line-opacity':op}})
  const JAM=(a,b)=>['match',['get','c'],'jam',a,b]
- const neon=[luz('ruta-luz','ruta','#2F7DF6',W(15,26,70,190),W(9,16,46,125),p.luz),luz('tramos-luz','tramos',JAM('#ff2f45','#ff9a1f'),W(15,26,70,190),W(9,16,46,125),p.luz),
-  luz('ruta','ruta','#4A97FF',W(6.5,11,30,86),W(1,1.6,4,11),1),luz('tramos','tramos',JAM('#ff4458','#ffab33'),W(6.5,11,30,86),W(1,1.6,4,11),1),
-  luz('ruta-centro','ruta','#EAF4FF',W(1.8,3.2,9,26),W(1,1.8,5,14),.95),luz('tramos-centro','tramos',JAM('#FFE3E6','#FFF3DC'),W(1.8,3.2,9,26),W(1,1.8,5,14),.95)]
+ const neon=[luz('ruta-luz','ruta','#2F7DF6',W(12,19,50,136),W(6,9,24,64),p.luz),luz('tramos-luz','tramos',JAM('#ff2f45','#ff9a1f'),W(12,19,50,136),W(6,9,24,64),p.luz),
+  luz('ruta','ruta','#3F8CFF',W(6.5,11,30,86),.6,1),luz('tramos','tramos',JAM('#ff4458','#ffab33'),W(6.5,11,30,86),.6,1),
+  luz('ruta-centro','ruta','#9CC8FF',W(2.6,4.6,13,38),W(1.5,2.6,7.5,22),.9),luz('tramos-centro','tramos',JAM('#FFA6AF','#FFDB9A'),W(2.6,4.6,13,38),W(1.5,2.6,7.5,22),.9)]
  const s={version:8,name:'Joy '+n,glyphs:'asset://mapa/letras/{fontstack}/{range}.pbf',sprite:'asset://mapa/iconos',
  sources:{calles:'__CALLES__',ruta:vacio,tramos:vacio,destino:vacio,lugares:vacio,avisos:vacio},
  layers:[{id:'piso',type:'background',paint:{'background-color':p.piso}},

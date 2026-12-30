@@ -50,7 +50,14 @@ class PaseoActivity : ComponentActivity() {
                 val p = withContext(Dispatchers.IO) {
                     val j = JSONObject(assets.open("paseo/$trip.json").bufferedReader().readText())
                         .getJSONArray("routes").getJSONObject(0).getJSONObject("geometry").getJSONArray("coordinates")
-                    com.yeison.joylauncher.data.RouteShape.polish((0 until j.length()).map { LatLng(j.getJSONArray(it).getDouble(1), j.getJSONArray(it).getDouble(0)) }).points
+                    (0 until j.length()).map { LatLng(j.getJSONArray(it).getDouble(1), j.getJSONArray(it).getDouble(0)) }.let { osm ->
+                        // Como la manda Google: corrida unos metros y con ondas
+                        val off = intent.getIntExtra("corrida", 0); if (off == 0) return@let osm
+                        val g = RouteGeometry(osm, emptyList()); var m = 0.0; val out = ArrayList<LatLng>()
+                        while (m < g.total) { val q = g.at(m, 0.0); val r = Math.toRadians(q.bearing + 90.0); val o = off + 2 * Math.sin(m / 9)
+                            out += LatLng(q.snapped.latitude + o * Math.cos(r) / 110_540, q.snapped.longitude + o * Math.sin(r) / 111_000); m += 8 }
+                        out
+                    }.let { com.yeison.joylauncher.data.RouteShape.polish(it).points }
                 }
                 pts = p
                 val geo = RouteGeometry(p, emptyList()); val tracker = RouteTracker(geo); var along = skip; val rnd = Random(4)
@@ -70,6 +77,7 @@ class PaseoActivity : ComponentActivity() {
                 fun near(m: Double) = it.indices.firstOrNull { i -> g.alongAt(i) >= m } ?: it.lastIndex
                 listOf(com.yeison.joylauncher.data.TrafficSpan(near(skip + 330), near(skip + 850), "TRAFFIC_JAM")) }) } }
             FreeMapPanel(location = loc, is3D = !intent.getBooleanExtra("plano", false), follow = true, onUserMoved = {}, route = route,
+                picks = if (intent.getBooleanExtra("sitios", false)) listOf(LatLng(4.541, -75.669), LatLng(4.53, -75.69), LatLng(4.55, -75.66)) else emptyList(),
                 destination = route?.let { Place("Destino", "", it.points.last()) }, progress = prog, progressAt = at, speedKmh = kmh, onMap = { mv, m ->
                     var n = 0; var cpu = 0.0; var gl = 0.0; var last: org.maplibre.android.maps.RenderingStats? = null; var t0 = SystemClock.elapsedRealtime()
                     val hide = intent.getStringExtra("sin")?.split(",").orEmpty()

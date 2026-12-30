@@ -143,8 +143,6 @@ fun HomeScreen(media: MediaHub, location: LocationHub, fresh: Boolean = false) {
     var showDrawer by remember { mutableStateOf(false) }
     var is3D by remember { mutableStateOf(true) }
     var follow by remember { mutableStateOf(true) }
-    // Si moviste el mapa con el dedo, a los 10 s vuelve a seguirte (como los navegadores)
-    LaunchedEffect(follow) { if (!follow) { delay(10_000); follow = true } }
     val showMusic = true
     /** Pantalla dividida: la música a la izquierda y el mapa a la derecha. */
     var musicSplit by remember { mutableStateOf(false) }
@@ -165,6 +163,8 @@ fun HomeScreen(media: MediaHub, location: LocationHub, fresh: Boolean = false) {
     LaunchedEffect(nearbyPlaces) { if (nearbyPlaces != null) { delay(90_000); follow = true; nearbyPlaces = null } }
     var showSettings by remember { mutableStateOf(false) }
     var destination by remember { mutableStateOf<Place?>(null) }
+    // Si moviste el mapa con el dedo, a los 10 s vuelve a seguirte (como los navegadores). Escogiendo un sitio, espera
+    LaunchedEffect(follow, nearbyPlaces == null, destination == null) { if (!follow && (nearbyPlaces == null || destination != null)) { delay(10_000); follow = true } }
     var arrived by remember { mutableStateOf<Arrival?>(null) }
     // Lugar por guardar (y si vino de dejar presionado el mapa)
     var saveDraft by remember { mutableStateOf<Pair<Place, Boolean>?>(null) }
@@ -617,6 +617,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub, fresh: Boolean = false) {
                         // Lejísimos y no nombraste esa ciudad: no arranca solo
                         val p = pick.list.first()
                         farAsk = p
+                        follow = false      // se ve de lejos para que lo reconozcas; al aceptar, vuelve al 3D
                         nearbyTitle = "¿Es este?"
                         nearbyPlaces = pick.list
                         reply("Solo encontré ${p.name}, y queda a ${(pick.meters / 1000).toInt()} kilómetros. Si es ese, tócalo en la lista")

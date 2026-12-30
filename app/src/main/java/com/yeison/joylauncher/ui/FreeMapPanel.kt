@@ -79,19 +79,28 @@ internal fun routeColor(key: String): Pair<String, String> = when (key) {
     "pearl" -> "#cfdcf5" to "#a9c0ee"
     "mint" -> "#45d6a0" to "#1fbf88"
     "lavender" -> "#a690ff" to "#8468f5"
-    else -> "#4A97FF" to "#2F7DF6"
+    else -> "#3F8CFF" to "#2F7DF6"
 }
 
-/** Calles que el mapa ya dibujó alrededor de un punto (sin internet). Sin ciclorrutas, senderos ni carril de TransMilenio. */
-private fun roadsAround(m: MapLibreMap, lat: Double, lng: Double, ahead: Boolean): List<List<DoubleArray>> {
-    val p = m.projection.toScreenLocation(MapLatLng(lat, lng)); val r = 220f
+/**
+ * Calles que el mapa ya dibujó alrededor de un punto y a lo largo de [path] (sin internet). Sin ciclorrutas, senderos
+ * ni carril de TransMilenio. Las vías internas de conjuntos sí cuentan: por ahí también pasan rutas.
+ */
+private fun roadsAround(m: MapLibreMap, lat: Double, lng: Double, path: List<LatLng>, w: Int, h: Int): List<List<DoubleArray>> {
+    if (m.cameraPosition.zoom < 14.5) return emptyList()      // desde tan lejos no se dibujan todas
     val lines = ArrayList<List<DoubleArray>>()
     fun add(l: List<Point>) { lines += l.map { doubleArrayOf(it.latitude(), it.longitude()) } }
-    for (f in m.queryRenderedFeatures(RectF(p.x - r, p.y - (if (ahead) 380f else r), p.x + r, p.y + r), "c1", "c2", "c3", "c4")) {
-        val kind = if (f.hasProperty("class")) f.getStringProperty("class") else ""
-        // Con ruta, las entradas de parqueaderos y callejones pegados a la vía no cuentan: halaban la línea hacia ellos
-        if (kind == "busway" || (ahead && kind == "service")) continue
-        when (val g = f.geometry()) { is LineString -> add(g.coordinates()); is MultiLineString -> g.coordinates().forEach { add(it) }; else -> {} }
+    fun look(p: android.graphics.PointF, r: Float) {
+        if (p.x < -r || p.y < -r || p.x > w + r || p.y > h + r) return
+        for (f in m.queryRenderedFeatures(RectF(p.x - r, p.y - r, p.x + r, p.y + r), "c1", "c2", "c3", "c4")) {
+            if (f.hasProperty("class") && f.getStringProperty("class") == "busway") continue
+            when (val g = f.geometry()) { is LineString -> add(g.coordinates()); is MultiLineString -> g.coordinates().forEach { add(it) }; else -> {} }
+        }
+    }
+    look(m.projection.toScreenLocation(MapLatLng(lat, lng)), 220f)
+    for (q in path) {
+        val c = m.projection.toScreenLocation(MapLatLng(q.latitude, q.longitude)); val side = m.projection.toScreenLocation(MapLatLng(q.latitude + 0.00028, q.longitude + 0.00028))
+        look(c, maxOf(kotlin.math.abs(side.x - c.x), kotlin.math.abs(side.y - c.y)).coerceIn(16f, 160f))
     }
     return lines
 }
@@ -252,12 +261,12 @@ fun FreeMapPanel(
         style?.data("destino", destination?.let { FeatureCollection.fromFeature(Feature.fromGeometry(Point.fromLngLat(it.latLng.longitude, it.latLng.latitude))) } ?: nothing)
     }
     // Lugares cercanos: se marcan con su número y la cámara los encuadra todos
-    LaunchedEffect(style, picks) {
+    LaunchedEffect(style, picks, destination == null) {
         val st = style ?: return@LaunchedEffect
         st.data("lugares", FeatureCollection.fromFeatures(picks.mapIndexed { i, p -> Feature.fromGeometry(Point.fromLngLat(p.longitude, p.latitude)).also { it.addStringProperty("n", "${i + 1}") } }))
         val m = map
-        if (picks.isNotEmpty() && m != null) runCatching {
-            finger[0] = true
+        // Solo si todavía no has escogido: con la ruta ya puesta, el mapa se queda siguiéndote en 3D
+        if (picks.isNotEmpty() && destination == null && !follow && m != null) runCatching {
             val d = ctx.resources.displayMetrics.density
             val all = LatLngBounds.Builder()
             (picks + listOfNotNull(location?.let { LatLng(it.latitude, it.longitude) })).forEach {
@@ -279,15 +288,19 @@ fun FreeMapPanel(
     LaunchedEffect(map, style) {
         val m = map ?: return@LaunchedEffect
         if (style == null) return@LaunchedEffect
-        val policy = RoadQueryPolicy()
+        var policy = RoadQueryPolicy()
         var kept = false
+        var fresh: RouteAlign? = null; var tries = 0; var triedAt = 0L
         while (true) {
             val l = curLoc.value; val pr = curProgress.value
             val now = SystemClock.elapsedRealtime()
             val onRoute = pr != null && pr.offRouteMeters <= 25
+            // Ruta recién puesta: se calca ya mismo, aunque estés parqueado, y se repite mientras el mapa termina de cargar
+            if (curAlign.value !== fresh) { fresh = curAlign.value; tries = 0; triedAt = 0L }
+            if (fresh != null && onRoute && tries < 5 && now - triedAt > 1200) { tries++; triedAt = now; policy = RoadQueryPolicy() }
             if (l != null && policy.shouldQuery(now, l.latitude, l.longitude, RoadMatcher.roadCount, onRoute)) {
                 policy.queried(now, l.latitude, l.longitude)
-                val lines = runCatching { roadsAround(m, l.latitude, l.longitude, ahead = onRoute) }.getOrDefault(emptyList())
+                val lines = runCatching { roadsAround(m, l.latitude, l.longitude, if (onRoute) curAlign.value?.ahead(pr!!.along).orEmpty() else emptyList(), view.width, view.height) }.getOrDefault(emptyList())
                 if (lines.isNotEmpty()) {
                     withContext(Dispatchers.Default) { RoadMatcher.addLines(lines, l.latitude, l.longitude) }
                     roadsReady = true
@@ -309,7 +322,7 @@ fun FreeMapPanel(
     // A dónde debe ir el carro con cada lectura del GPS
     val arrow = remember { ArrowMotion() }
     val routeLock = remember { RouteLock() }
-    LaunchedEffect(location, progress?.snapped, progressAt, is3D, roadsReady, baseZoom) {
+    LaunchedEffect(location, progress?.snapped, progressAt, is3D, roadsReady, baseZoom, alignTick) {
         val l = location ?: return@LaunchedEffect
         // Llegó una lectura nueva pero el avance en la ruta todavía es el de la anterior: ya viene en camino.
         if (progress != null && progressAt != l.elapsedRealtimeNanos) return@LaunchedEffect
@@ -322,11 +335,8 @@ fun FreeMapPanel(
         val spot: LatLng
         if (onRoute && progress != null) {
             RoadMatcher.reset()
-            val pts = route?.points
-            if (pts != null && progress.segIndex < pts.size - 1) {
-                val (p, b) = ArrowMotion.walk(pts, progress.segIndex, progress.snapped, plan.meters)
-                spot = align?.place(p, progress.along + plan.meters) ?: p; heading = b
-            } else { spot = align?.place(progress.snapped, progress.along) ?: progress.snapped; heading = progress.bearing.toDouble() }
+            val pose = align?.pose(progress.along + plan.meters)
+            spot = pose?.first ?: progress.snapped; heading = pose?.second ?: progress.bearing.toDouble()
         } else {
             val m = RoadMatcher.match(l.latitude, l.longitude, if (l.hasAccuracy()) l.accuracy else 20f,
                 if (l.hasSpeed()) l.speed else 0f, if (moving && l.hasBearing()) l.bearing else null, System.currentTimeMillis())
@@ -352,7 +362,7 @@ fun FreeMapPanel(
     val three = rememberUpdatedState(is3D)
     val covered = rememberUpdatedState(coveredLeft)
     val size = rememberUpdatedState(carScale)
-    LaunchedEffect(follow) { if (follow) finger[0] = false }
+    LaunchedEffect(follow, picks, route) { if (follow) finger[0] = false }
     LaunchedEffect(map) {
         val m = map ?: return@LaunchedEffect
         var catching: CamCatch? = null

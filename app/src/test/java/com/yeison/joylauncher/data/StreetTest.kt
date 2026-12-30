@@ -113,8 +113,36 @@ class StreetTest {
         val line = a.line(0.0)
         for (p in line) { val n = Sim.north(p); val e = Sim.east(p)
             assertTrue("Quedó a un lado de la calle (n ${n.toInt()}, e ${e.toInt()})", minOf(abs(e), abs(n - 300)) < 5) }
-        val mid = line.filter { Sim.north(it) in 60.0..240.0 }; assertTrue(mid.all { abs(Sim.east(it)) < 1.5 })
+        val mid = line.filter { Sim.north(it) in 60.0..240.0 }; assertTrue(mid.all { abs(Sim.east(it)) < 1.5 }); assertTrue("No pasa por la esquina", line.minOf { Sim.dist(it, Sim.ll(300.0, 0.0)) } < 8)
         assertTrue("El corrimiento dejó un quiebre", maxTurn(line) < 25)
+    }
+
+    /** Una vía de conjunto con curvas: Google la trae corrida y con ondas, y al lado hay otra vía y un parqueadero. */
+    private fun winding(shift: Double, wave: Double, k: Double = 1.0): Pair<RouteAlign, (LatLng) -> Double> {
+        fun road(s: Double) = s to 45 * sin(s / 70) * k
+        val street = (0..60).map { road(it * 10.0) }
+        fun l(q: List<Pair<Double, Double>>) = q.map { (n, e) -> Sim.ll(n, e).let { doubleArrayOf(it.latitude, it.longitude) } }
+        val g = RoadGraph(listOf(l(street), l(street.map { it.first + 4 to it.second + 24 }), l(listOf(road(200.0), 205.0 to road(200.0).second - 40)), l(listOf(road(330.0), 322.0 to road(330.0).second + 35))), Sim.LAT0, Sim.LNG0)
+        val google = (0..75).map { i -> val s = i * 8.0; road(s).let { Sim.ll(it.first + wave * sin(s / 9), it.second + shift + wave * sin(s / 13)) } }
+        val a = RouteAlign(RouteGeometry(RouteShape.polish(google).points, emptyList()))
+        for (m in 0..600 step 40) a.update(m.toDouble(), g)
+        val pts = street.map { Sim.ll(it.first, it.second) }
+        return a to { p: LatLng -> (0 until pts.size - 1).minOf { RouteGeometry.segDist(p, pts[it], pts[it + 1]).first } }
+    }
+
+    @Test fun viaDeConjuntoConCurvas_laLineaVaPorLaCalle_noPorElAnden() {
+        for (shift in listOf(0.0, 6.0, -6.0, 9.0, -9.0)) for (wave in listOf(0.0, 2.0)) {
+            val (a, off) = winding(shift, wave); val line = a.line(0.0)
+            val body = line.filter { Sim.north(it) in 20.0..560.0 }; val worst = body.maxOf { off(it) }
+            assertTrue("Corrida $shift, ondas $wave: quedó a ${"%.1f".format(worst)} m", worst < 1.6)
+            assertTrue("Ondas en la línea: ${maxTurn(body).toInt()}°", maxTurn(body) < 25)
+        }
+    }
+
+    @Test fun elCarroVaSobreLaMismaLinea() {
+        val (a, off) = winding(8.0, 2.0)
+        val geo = RouteGeometry(a.line(0.0), emptyList())
+        for (m in 60..500 step 7) { val p = a.line(m.toDouble()).first(); assertTrue("Carro a ${off(p)} m de la calle", off(p) < 1.6); assertTrue(geo.progress(p, 0)!!.offRouteMeters < 2.5) }
     }
 
     @Test fun sinCallesEnMemoria_laRutaNoSeMueve() {
