@@ -17,7 +17,7 @@ import org.json.JSONObject
 class SignArt(private val ctx: Context, private val d: Float = ctx.resources.displayMetrics.density, private val open: (String) -> java.io.InputStream) {
     private val sheet by lazy { open("iconos@2x.png").use { BitmapFactory.decodeStream(it) } }
     private val where by lazy { JSONObject(open("iconos@2x.json").bufferedReader().use { it.readText() }) }
-    private fun letter(w: Int) = runCatching { Typeface.create(androidx.core.content.res.ResourcesCompat.getFont(ctx, R.font.outfit), w, false) }.getOrDefault(Typeface.DEFAULT_BOLD)
+    private fun letter(w: Int) = runCatching { androidx.core.content.res.ResourcesCompat.getFont(ctx, if (w >= 700) R.font.outfit_700 else if (w >= 600) R.font.outfit_600 else R.font.outfit_500)!! }.getOrDefault(Typeface.DEFAULT_BOLD)
     private val title = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt(); textSize = 14f * d; typeface = letter(600) }
     private val detail = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFB9C3E6.toInt(); textSize = 12f * d; typeface = letter(500) }
     private val card = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF121829.toInt() }
