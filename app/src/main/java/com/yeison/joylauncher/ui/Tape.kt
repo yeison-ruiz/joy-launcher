@@ -74,9 +74,10 @@ internal fun SendTripDialog(onClose: () -> Unit) {
     var file by remember { mutableStateOf<File?>(null) }
     var ready by remember { mutableStateOf(false) }
     var address by remember { mutableStateOf<String?>(null) }
+    var why by remember { mutableStateOf("") }
     LaunchedEffect(Unit) { file = withContext(Dispatchers.IO) { runCatching { TripLog.export(c) }.getOrNull() }; ready = true }
     val share = remember(file) { file?.let { TripShare(it) } }
-    LaunchedEffect(share) { if (share != null) address = withContext(Dispatchers.IO) { share.start() } }
+    LaunchedEffect(share) { if (share != null) { val a = withContext(Dispatchers.IO) { share.start() }; address = a; if (a == null) why = share.trouble.ifEmpty { "sin red" } } }
     DisposableEffect(share) { onDispose { share?.stop() } }
     Box(Modifier.fillMaxSize().background(Color(0xAA000000)).clickable(onClick = onClose), contentAlignment = Alignment.Center) {
         Column(
@@ -95,6 +96,7 @@ internal fun SendTripDialog(onClose: () -> Unit) {
                         Text(it, color = Color(0xFFF2C14E), fontSize = 28.sp, fontWeight = FontWeight.Bold)
                         Text("Se descarga el archivo viaje-joy.txt. El celular tiene que ser el que le comparte internet a esta pantalla. Deja esta ventana abierta mientras baja.", color = JoyColors.TextDim, fontSize = 13.sp)
                     }
+                    if (why.isNotEmpty()) Text("Para pasarlo directo al celular, conecta esta pantalla al internet de tu celular y vuelve a abrir esta ventana. ($why)", color = JoyColors.TextDim, fontSize = 13.sp)
                     SettingsButton("Mandar por otra app", Icons.Rounded.Share, primary = address == null) {
                         runCatching {
                             val uri = FileProvider.getUriForFile(c, c.packageName + ".files", f)
