@@ -99,6 +99,14 @@ class PaseoActivity : ComponentActivity() {
                         }
                     }) },
                 rain = if (intent.getBooleanExtra("lluvia", false)) com.yeison.joylauncher.data.RainAhead.Rain(12, false, skip + 1500) else null)
+            // La caja negra: graba un minuto de paseo y abre la ventana para mandarlo
+            if (intent.getBooleanExtra("caja", false)) {
+                val log = com.yeison.joylauncher.data.TripLog; var send by remember { mutableStateOf(false) }
+                LaunchedEffect(Unit) { log.start(this@PaseoActivity); delay(75_000); log.stop(this@PaseoActivity); send = true }
+                LaunchedEffect(loc) { loc?.let { log.fix("f", it) } }
+                androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize().padding(14.dp), androidx.compose.ui.Alignment.TopEnd) { com.yeison.joylauncher.ui.TapePill() }
+                if (send) com.yeison.joylauncher.ui.SendTripDialog {}
+            }
             // La barra de Joy encima del mapa: 36 s quieta y luego escuchando, para medir cuánto pesa
             if (intent.getBooleanExtra("barra", false)) {
                 var hear by remember { mutableStateOf(false) }

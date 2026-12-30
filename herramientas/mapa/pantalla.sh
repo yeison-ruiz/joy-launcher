@@ -20,6 +20,11 @@ errores 25 noche
 adb shell am force-stop $P; adb shell am start -W -n $P/.PaseoActivity --es tema night --ez voz true --ei kmh 0 >/dev/null
 sleep 8; foto vozantes; sleep 7; foto vozlista; sleep 9; foto vozdestino; sleep 9; foto vozdespues; errores 12 voz
 paseo barra 45 --es tema night --ez ruta false --ez barra true; sleep 16; foto barraquieta; errores 25 barra
+# La caja negra: graba, y el archivo se baja por la red como lo haría el celular
+paseo grabando 45 --es tema night --ei kmh 90 --ez caja true; sleep 45; foto caja
+adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; D=$(adb shell cat /sdcard/u.xml | grep -oE '[0-9]+(\.[0-9]+){3}:[0-9]+/[0-9]+' | head -1); echo "LOG caja direccion $D"
+if [ -n "$D" ]; then A=${D%%:*}; R=${D#*:}; adb shell "printf 'GET /${R#*/} HTTP/1.1\r\n\r\n' | nc -w 8 $A ${R%%/*}" > viaje.txt; head -5 viaje.txt | sed 's/^/LOG caja /'; cut -d, -f1 viaje.txt | sort | uniq -c | sort -rn | head -14 | sed 's/^/LOG caja tipos /'; base64 -w 3000 viaje.txt | sed 's/^/VIAJE:/'; fi
+errores 12 caja
 paseo perla 28 --es tema night --es color pearl --ei cerca 187 --es viaje bogota --ei salto 100
 paseo azul 28 --es tema night --ei cerca 187 --es viaje bogota --ei salto 100
 # La app completa, tal como se publica
