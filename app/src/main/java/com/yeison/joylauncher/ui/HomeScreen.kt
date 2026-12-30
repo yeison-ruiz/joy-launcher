@@ -2152,7 +2152,7 @@ private fun MessageCard(m: Messages.Msg, onReply: () -> Unit, onClose: () -> Uni
             ) { Icon(Icons.Rounded.Chat, null, tint = Color.White, modifier = Modifier.size(20.dp)) }
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Text(m.sender, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(m.sender, color = s.cream, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(m.app, color = s.dim, fontSize = 12.sp)
             }
             Icon(
@@ -2191,7 +2191,7 @@ internal fun FasterRouteCard(minutes: Int, onTake: () -> Unit, onClose: () -> Un
         Icon(Icons.Rounded.AltRoute, null, tint = s.accent, modifier = Modifier.size(26.dp))
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text("Ruta $minutes min más rápida", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Text("Ruta $minutes min más rápida", color = s.cream, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             Text("Hay tráfico en la ruta actual", color = s.dim, fontSize = 12.sp)
         }
         Text(
@@ -2217,7 +2217,7 @@ internal fun UpdateCard(tag: String, downloading: Boolean, percent: Int, error: 
         Icon(Icons.Rounded.SystemUpdate, null, tint = s.accent, modifier = Modifier.size(24.dp))
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(if (downloading) "Descargando $percent%" else "Versión nueva $tag", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Text(if (downloading) "Descargando $percent%" else "Versión nueva $tag", color = s.cream, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             Text(error ?: "Se instala encima, sin perder nada", color = s.dim, fontSize = 12.sp, maxLines = 2)
         }
         if (!downloading) {
@@ -2776,13 +2776,13 @@ internal fun TripBar(
                         style = androidx.compose.ui.graphics.drawscope.Stroke(sw))
                     if (minutes != null) {
                         val sweep = 360f * ring.coerceIn(0.01f, 1f)
-                        drawArc(mint, -90f, sweep, false, tl, arc,
+                        drawArc(s.fill, -90f, sweep, false, tl, arc,
                             style = androidx.compose.ui.graphics.drawscope.Stroke(sw, cap = androidx.compose.ui.graphics.StrokeCap.Round))
                         val ang = Math.toRadians((-90f + sweep).toDouble())
                         val r = arc.width / 2
                         val c = Offset(center.x + (r * kotlin.math.cos(ang)).toFloat(), center.y + (r * kotlin.math.sin(ang)).toFloat())
                         drawCircle(s.panel, 7.dp.toPx(), c)
-                        drawCircle(mint, 7.dp.toPx(), c, style = androidx.compose.ui.graphics.drawscope.Stroke(3.dp.toPx()))
+                        drawCircle(s.fill, 7.dp.toPx(), c, style = androidx.compose.ui.graphics.drawscope.Stroke(3.dp.toPx()))
                     }
                     drawCircle(s.panel, arc.width / 2 - sw / 2 - 4.dp.toPx(), center)
                 }
