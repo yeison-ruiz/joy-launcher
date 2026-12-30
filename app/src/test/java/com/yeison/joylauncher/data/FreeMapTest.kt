@@ -41,6 +41,12 @@ class FreeMapTest {
         assertEquals(listOf(300.0 to end), a.free(100.0, listOf(100.0 to 300.0))); assertTrue(a.free(end, emptyList()).isEmpty())
     }
 
+    @Test fun laRutaCabeEnLaCalle() {
+        fun widths(id: String) = layers(style("noche")).first { it.getString("id") == id }.getJSONObject("paint").getJSONArray("line-width").let { a -> listOf(6, 8, 10).associateWith { a.getDouble(it) } }
+        val street = widths("c1"); val route = widths("ruta")
+        for (i in listOf(8, 10)) assertTrue("Más ancha que la calle: ${route[i]} / ${street[i]}", route[i]!! < street[i]!!)
+    }
+
     @Test fun ningunaCapa_dibujaLetreroPorLetrero() {
         // Con symbol-sort-key el motor hace un dibujo por letrero: el mapa bajaba de 29 a 4 cuadros por segundo
         for (n in listOf("noche", "dia")) for (l in layers(style(n))) assertFalse(l.getString("id"), l.optJSONObject("layout")?.has("symbol-sort-key") == true)

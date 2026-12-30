@@ -36,6 +36,7 @@ class PaseoActivity : ComponentActivity() {
         Prefs(this).mapTheme = intent.getStringExtra("tema") ?: "night"
         Log.i("PASEO", "mapa libre disponible: ${FreeMap.available(this)}")
         com.yeison.joylauncher.ui.TILT = intent.getIntExtra("grados", 62).toDouble()
+        Prefs(this).routeColor = intent.getStringExtra("color") ?: "ice"; Prefs(this).freeZoom = intent.getIntExtra("cerca", 180) / 10f
         setContent {
             var pts by remember { mutableStateOf<List<LatLng>?>(null) }
             var loc by remember { mutableStateOf<Location?>(null) }

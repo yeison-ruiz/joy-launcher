@@ -74,12 +74,12 @@ private fun isDay(prefs: Prefs): Boolean = when (prefs.mapTheme) {
     else -> java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) in 6..17
 }
 
-/** Color de la ruta: cuerpo y resplandor. */
-internal fun routeColor(key: String): Pair<String, String> = when (key) {
-    "pearl" -> "#cfdcf5" to "#a9c0ee"
-    "mint" -> "#45d6a0" to "#1fbf88"
-    "lavender" -> "#a690ff" to "#8468f5"
-    else -> "#3F8CFF" to "#2F7DF6"
+/** Color de la ruta: cuerpo, resplandor y centro. */
+internal fun routeColor(key: String): Triple<String, String, String> = when (key) {
+    "pearl" -> Triple("#d9e4fa", "#a9c0ee", "#ffffff")
+    "mint" -> Triple("#45d6a0", "#1fbf88", "#a5f2d6")
+    "lavender" -> Triple("#a690ff", "#8468f5", "#d6cbff")
+    else -> Triple("#3F8CFF", "#2F7DF6", "#9CC8FF")
 }
 
 /** Una calle del mapa. [oneWay]: solo se anda en el orden de sus puntos. */
@@ -216,7 +216,8 @@ fun FreeMapPanel(
     }
     // Abrió bien: si algún día no abre, la próxima vez Joy usa el mapa de Google
     LaunchedEffect(styleTick) { if (styleTick > 0) { delay(6000); FreeMap.opened(ctx) } }
-    LaunchedEffect(style, themeTick) { routeColor(prefs.routeColor).let { (body, glow) ->
+    LaunchedEffect(style, themeTick) { routeColor(prefs.routeColor).let { (body, glow, core) ->
+        style?.getLayerAs<LineLayer>("ruta-centro")?.setProperties(PropertyFactory.lineColor(core))
         style?.getLayerAs<LineLayer>("ruta")?.setProperties(PropertyFactory.lineColor(body)); style?.getLayerAs<LineLayer>("ruta-luz")?.setProperties(PropertyFactory.lineColor(glow))
     } }
 

@@ -19,6 +19,8 @@ adb shell dumpsys gfxinfo $P | grep -E "Total frames|Janky|90th" | sed 's/^/LOG 
 errores 25 noche
 adb shell am force-stop $P; adb shell am start -W -n $P/.PaseoActivity --es tema night --ez voz true --ei kmh 0 >/dev/null
 sleep 8; foto vozantes; sleep 7; foto vozlista; sleep 9; foto vozdestino; sleep 9; foto vozdespues; errores 12 voz
+paseo perla 28 --es tema night --es color pearl --ei cerca 187 --es viaje bogota --ei salto 100
+paseo azul 28 --es tema night --ei cerca 187 --es viaje bogota --ei salto 100
 # La app completa, tal como se publica
 adb install -r app/build/outputs/apk/release/app-release.apk 2>&1 | tail -1
 for x in ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION RECORD_AUDIO; do adb shell pm grant $P android.permission.$x; done
