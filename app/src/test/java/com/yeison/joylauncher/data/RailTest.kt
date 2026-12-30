@@ -81,4 +81,43 @@ class RailTest {
         assertTrue("Tardó $at s", at in 5..12)
         for (s in 76..80) assertTrue(lock.onRoute(t.update(Sim.ll(500.0, 300.0 + (s - 75) * 10), 90f, 6f, s * 1000L, 10f)!!.progress))
     }
+
+    // ---- La app se cerró manejando (30 dic): la ruta iba a un punto y volvía justo al mismo ----
+    private fun meters(vararg q: Pair<Double, Double>) = q.map { (x, y) -> LatLng(4.55 + y / 110_540.0, -75.66 + x / (111_320.0 * Math.cos(Math.toRadians(4.55)))) }
+    private fun List<LatLng>.sane() = all { it.latitude.isFinite() && it.longitude.isFinite() && it.latitude in 4.0..5.0 && it.longitude in -76.0..-75.0 }
+    private fun along(p: List<LatLng>) = DoubleArray(p.size).also { for (i in 1 until p.size) it[i] = it[i - 1] + RouteGeometry.dist(p[i - 1], p[i]) }
+
+    @Test fun `ir y volver al mismo punto no cierra la app`() {
+        val p = meters(0.0 to 0.0, 40.0 to 0.0, 48.0 to 0.0, 40.0 to 0.0, 40.0 to 60.0, 40.0 to 120.0)
+        assertTrue(RouteShape.polish(p).points.sane())
+        val t = Track.of(p, along(p)); assertNotNull(t); assertTrue(t!!.line(t.from, t.to).sane())
+        val a = RouteAlign(RouteGeometry(p, emptyList())); assertTrue(a.line(0.0).sane())
+        var m = 0.0; while (m < a.total) { val c = a.at(m); assertTrue(c.lat.isFinite() && c.lng.isFinite() && c.heading.isFinite()); m += 1 }
+    }
+
+    @Test fun `cinco mil rutas raras y ninguna cierra la app`() {
+        val r = java.util.Random(172)
+        repeat(5000) { n ->
+            val q = ArrayList<Pair<Double, Double>>(); q += 0.0 to 0.0; var h = 0.0
+            repeat(2 + r.nextInt(30)) {
+                val (x, y) = q.last()
+                when (r.nextInt(8)) {
+                    0 -> q += x to y                                                      // repetido
+                    1 -> if (q.size > 1) q += q[q.size - 2]                               // se devuelve al mismo punto
+                    2 -> if (q.size > 3) q += q[q.size - 3]
+                    3 -> { h += Math.PI; q += x + 9 * Math.sin(h) to y + 9 * Math.cos(h) } // pico
+                    4 -> q += x + r.nextDouble() * .5 to y                               // casi encimado
+                    else -> { if (r.nextInt(3) == 0) h += (r.nextInt(3) - 1) * Math.PI / 2; val d = 1 + r.nextDouble() * 90; q += x + d * Math.sin(h) to y + d * Math.cos(h) }
+                }
+            }
+            if (q.size < 2) return@repeat                     // la app no dibuja una ruta de un solo punto
+            val p = meters(*q.toTypedArray())
+            assertTrue("polish $n", RouteShape.polish(p).points.sane())
+            Track.of(p, along(p))?.let { t -> assertTrue("curva $n", t.line(t.from, t.to).sane()) }
+            val a = RouteAlign(RouteGeometry(p, emptyList()))
+            if (n % 5 == 0) a.update(0.0, RoadGraph(listOf(q.map { (x, y) -> doubleArrayOf(4.55 + (y + 4) / 110_540.0, -75.66 + (x + 3) / 110_970.0) }), 4.55, -75.66))
+            assertTrue("ruta $n", a.line(0.0).sane()); assertTrue("ruta $n", a.line(a.total / 3, a.total / 2).sane())
+            for (k in 0..20) a.at(a.total * k / 20).let { assertTrue("carro $n", it.lat.isFinite() && it.lng.isFinite() && it.heading.isFinite()) }
+        }
+    }
 }

@@ -243,11 +243,11 @@ fun FreeMapPanel(
         if (r == null || align == null) { st.data("ruta", nothing); st.data("tramos", nothing); return@LaunchedEffect }
         val from = ((progress?.let { align.metersOf(it) } ?: 0.0) + 5).coerceAtMost(align.total)      // arranca debajo del carro: atrás no se ve cola
         // La ruta trae miles de puntos: se arma aparte para no trabar el carro
-        val (line, spans) = withContext(Dispatchers.Default) {
+        val (line, spans) = withContext(Dispatchers.Default) { runCatching {     // si algo falla se queda la línea que ya estaba; la app no se cierra
             val busy = r.traffic.filter { it.speed != "NORMAL" }.map { Triple(maxOf(align.metersAt(it.startIdx), from), align.metersAt(it.endIdx), it.speed) }.filter { it.second - it.first >= 5 }
             align.free(from, busy.map { it.first to it.second }).map { (a, b) -> Feature.fromGeometry(align.line(a, b).shape()) } to
                 busy.map { (a, b, sp) -> Feature.fromGeometry(align.line(a, b).shape()).also { it.addStringProperty("c", if (sp == "TRAFFIC_JAM") "jam" else "slow") } }
-        }
+        }.getOrNull() } ?: return@LaunchedEffect
         if (style !== st) return@LaunchedEffect
         st.data("ruta", FeatureCollection.fromFeatures(line)); st.data("tramos", FeatureCollection.fromFeatures(spans))
     }
@@ -259,7 +259,7 @@ fun FreeMapPanel(
         val g = geo; val r = route
         if (g == null || r == null) { st.data("avisos", nothing); return@LaunchedEffect }
         val along = progress?.along ?: 0.0
-        val signs = withContext(Dispatchers.Default) { com.yeison.joylauncher.data.RoadSigns.traffic(g, r.traffic, along) + listOfNotNull(com.yeison.joylauncher.data.RoadSigns.rain(g, rain, along)) }
+        val signs = withContext(Dispatchers.Default) { runCatching { com.yeison.joylauncher.data.RoadSigns.traffic(g, r.traffic, along) + listOfNotNull(com.yeison.joylauncher.data.RoadSigns.rain(g, rain, along)) }.getOrDefault(emptyList()) }
         runCatching {
             signs.forEach { if (st.getImage(it.key) == null) st.addImage(it.key, art.draw(it)) }
             st.data("avisos", FeatureCollection.fromFeatures(signs.map { s -> Feature.fromGeometry(Point.fromLngLat(s.at.longitude, s.at.latitude)).also { it.addStringProperty("i", s.key) } }))
@@ -311,7 +311,7 @@ fun FreeMapPanel(
                 policy.queried(now, l.latitude, l.longitude)
                 val lines = runCatching { roadsAround(m, l.latitude, l.longitude, if (onRoute) curAlign.value?.let { it.ahead(it.metersOf(pr!!) ?: 0.0) }.orEmpty() else emptyList(), view.width, view.height) }.getOrDefault(emptyList())
                 if (lines.isNotEmpty()) {
-                    withContext(Dispatchers.Default) { RoadMatcher.addLines(lines.map { it.pts }, l.latitude, l.longitude) }
+                    withContext(Dispatchers.Default) { runCatching { RoadMatcher.addLines(lines.map { it.pts }, l.latitude, l.longitude) } }
                     roadsReady = true
                     if (!kept) { kept = true; prefs.saveSpot(l.latitude, l.longitude) }
                 }
@@ -321,7 +321,7 @@ fun FreeMapPanel(
                     while (along.size > 500) along.remove(along.keys.first())
                     val roads = along.values.toList()
                     val moved = withContext(Dispatchers.Default) {
-                        al.update(curProgress.value?.let { al.metersOf(it) } ?: 0.0, com.yeison.joylauncher.data.RoadGraph(roads.map { it.pts }, l.latitude, l.longitude, roads.indices.filterTo(HashSet()) { roads[it].oneWay }))
+                        runCatching { al.update(curProgress.value?.let { al.metersOf(it) } ?: 0.0, com.yeison.joylauncher.data.RoadGraph(roads.map { it.pts }, l.latitude, l.longitude, roads.indices.filterTo(HashSet()) { roads[it].oneWay })) }.getOrDefault(false)
                     }
                     if (moved) alignTick++
                 }

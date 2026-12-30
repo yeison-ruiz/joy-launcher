@@ -33,8 +33,12 @@ object RouteShape {
             while (keep.size >= 3) {
                 val (a, b, c) = keep.takeLast(3)
                 if (turn(a, b, c) > 140 && minOf(len(a, b), len(b, c)) < SPIKE) keep.removeAt(keep.size - 2) else break
+                // Sin el pico quedan juntos el punto de ida y el de vuelta: si son el mismo sobra uno. Dejar los dos dividía por cero
+                if (len(a, c) < SAME) { if (i != last) keep.removeAt(keep.size - 1) else if (keep.size > 2) keep.removeAt(keep.size - 2); break }
             }
         }
+
+        if (keep.size < 2) return Result(raw, IntArray(raw.size) { it })
 
         // 2) Cada esquina se vuelve una curva
         val out = ArrayList<LatLng>(keep.size * 2); val where = IntArray(raw.size) { -1 }
@@ -43,7 +47,7 @@ object RouteShape {
             val b = keep[k]
             if (k == 0 || k == keep.size - 1) { where[b] = out.size; out += raw[b]; continue }
             val a = keep[k - 1]; val c = keep[k + 1]; val t = turn(a, b, c)
-            if (t < 6 || t > 150) { where[b] = out.size; out += raw[b]; continue }
+            if (t < 6 || t > 150 || minOf(len(a, b), len(b, c)) < 0.01) { where[b] = out.size; out += raw[b]; continue }
             val la = len(a, b); val lc = len(b, c)
             val cut = minOf(CORNER, la * 0.48, lc * 0.48)
             val sx = x[b] + (x[a] - x[b]) * cut / la; val sy = y[b] + (y[a] - y[b]) * cut / la
@@ -105,7 +109,8 @@ class Track private constructor(private val lat0: Double, private val lng0: Doub
             // Puntos parejos a lo largo de la línea
             val bx = DoubleArray(base.size) { (base[it].longitude - lng0) * kx }; val by = DoubleArray(base.size) { (base[it].latitude - lat0) * KY }
             val cum = DoubleArray(base.size); for (i in 1 until base.size) cum[i] = cum[i - 1] + hypot(bx[i] - bx[i - 1], by[i] - by[i - 1])
-            val n = (cum.last() / CELL).toInt() + 2; if (cum.last() < 8) return null
+            if (!cum.last().isFinite() || cum.last() < 8) return null
+            val n = (cum.last() / CELL).toInt() + 2
             val px = DoubleArray(n); val py = DoubleArray(n); var j = 0
             for (i in 0 until n) { val s = minOf(i * CELL, cum.last()); while (j < base.size - 2 && cum[j + 1] < s) j++
                 val d = cum[j + 1] - cum[j]; val t = if (d > 0) (s - cum[j]) / d else 0.0; px[i] = bx[j] + (bx[j + 1] - bx[j]) * t; py[i] = by[j] + (by[j + 1] - by[j]) * t }
@@ -118,7 +123,7 @@ class Track private constructor(private val lat0: Double, private val lng0: Doub
                     sum += g * (a + b); all += 2 * g }
                 return sum / all
             }
-            val best = DoubleArray(n) { i -> SOFT.first { s -> hypot(soft(px, i, s) - px[i], soft(py, i, s) - py[i]) <= BEND } }
+            val best = DoubleArray(n) { i -> SOFT.firstOrNull { s -> hypot(soft(px, i, s) - px[i], soft(py, i, s) - py[i]) <= BEND } ?: 0.0 }
             // El cambio de "mucho" a "poquito" también va de a poquitos
             val near = DoubleArray(n) { i -> var m = best[i]; for (k in 1..12) { val room = k * CELL * 0.35; if (i - k >= 0) m = minOf(m, best[i - k] + room); if (i + k < n) m = minOf(m, best[i + k] + room) }; m }
             val x1 = DoubleArray(n) { soft(px, it, near[it]) }; val y1 = DoubleArray(n) { soft(py, it, near[it]) }
@@ -159,7 +164,8 @@ class RouteAlign(private val geo: RouteGeometry) : Rail {
 
     /** La curva de lo que tienes adelante. Se cambia entera: el carro la lee en cada cuadro sin esperar. */
     @Volatile private var track: Track? = null
-    private fun draw(along: Double) { trace(maxOf(0.0, along - 60), minOf(geo.total, along + AHEAD + 60)).let { (p, m) -> track = Track.of(p, m) } }
+    // Si no hay curva, se dibuja la calle tal cual
+    private fun draw(along: Double) { trace(maxOf(0.0, along - 60), minOf(geo.total, along + AHEAD + 60)).let { (p, m) -> track = runCatching { Track.of(p, m) }.getOrNull() } }
     private fun trackAt(m: Double) = track?.takeIf { m >= it.from && m <= it.to }
 
     private class Spot(val e: RoadGraph.Edge?, val dx: Double, val dy: Double, val cost: Double) { var sum = 0.0; var from = -1 }
