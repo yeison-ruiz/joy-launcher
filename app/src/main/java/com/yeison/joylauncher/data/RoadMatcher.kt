@@ -188,6 +188,9 @@ object RoadMatcher {
     private fun close(a: Path, b: Path) = hypot(a.e.x(a.s) - b.e.x(b.s), a.e.y(a.s) - b.e.y(b.s)) < 6 && RoadGraph.turn(a.e.heading, b.e.heading) < 30
     private fun here(g: RoadGraph, p: Path) = g.at(p.e.x(p.s), p.e.y(p.s)) to p.e.heading
 
+    /** Por dónde se va de [from] (donde está dibujado el carro) a [to], sin salirse de las calles. null: no hay camino corto. */
+    fun way(from: LatLng, heading: Double, to: LatLng, toHeading: Double): List<LatLng>? = roads?.let { StreetWay.between(it, from, heading, to, toHeading) }
+
     @Synchronized fun reset() { paths = emptyList(); best = null; lostSince = 0L }
 
     /** Dónde estarás [meters] más adelante siguiendo derecho por la calle; en una esquina sin "derecho", espera ahí. */

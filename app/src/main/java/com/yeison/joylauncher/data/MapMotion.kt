@@ -78,21 +78,27 @@ class MapMotion {
         val g = if (snap || was == null) null else CarPose(was.lat - on.lat, was.lng - on.lng, Angle.diff(on.heading, was.heading))
         val view = if (snap) on.heading else viewBearing(now); val z = if (to == null) zoom else zoom(now)
         gap = if (g == null || far(CarPose(on.lat, on.lng, 0.0), was!!, 40.0)) CarPose(0.0, 0.0, 0.0) else g
-        rail = r; mFrom = start0; mTo = goal; viewFrom = view; zoomFrom = z; zoomTo = zoom
+        way = null; rail = r; mFrom = start0; mTo = goal; viewFrom = view; zoomFrom = z; zoomTo = zoom
         to = r.at(goal); start = now; moveMs = ms.coerceAtLeast(1); turnMs = minOf(moveMs, TURN)
     }
 
-    /** Nueva posición: hay que estar allá en [ms]. */
-    fun go(now: Long, target: CarPose, zoom: Double, ms: Long) {
+    // Sin ruta también va por la calle: [way] es el camino hasta la posición nueva, volteando en las esquinas
+    private var way: WayRail? = null
+
+    /**
+     * Nueva posición: hay que estar allá en [ms], andando por [path]. [street]: es una posición sobre una calle; si no hay camino por
+     * las calles y queda lejos, se pasa de una en vez de atravesar las casas.
+     */
+    fun go(now: Long, target: CarPose, zoom: Double, ms: Long, path: List<com.google.android.gms.maps.model.LatLng>? = null, street: Boolean = false) {
         val t = to
         // La primera vez, un salto grande, o al soltarse de la ruta para coger otra calle: de una, sin atravesar las casas
-        if (t == null || far(car(now), target, if (rail != null) 40.0 else JUMP)) {
-            rail = null
+        if (t == null || far(car(now), target, if (street && path == null) HOP else if (rail != null && path == null) 40.0 else JUMP)) {
+            rail = null; way = null
             from = target; to = target; start = now; moveMs = 1; turnMs = 1; viewFrom = target.heading; zoomFrom = zoom; zoomTo = zoom
             return
         }
         val view = viewBearing(now); val z = zoom(now)
-        from = car(now); rail = null; viewFrom = view; zoomFrom = z
+        from = car(now); rail = null; way = path?.takeIf { it.size >= 2 }?.let(::WayRail)?.takeIf { it.length > 1 }; viewFrom = view; zoomFrom = z
         to = target; zoomTo = zoom; start = now; moveMs = ms.coerceAtLeast(1); turnMs = minOf(moveMs, TURN)
     }
 
@@ -110,6 +116,14 @@ class MapMotion {
             return CarPose(p.lat + gap.lat * f, p.lng + gap.lng * f, Angle.mix(p.heading, p.heading + gap.heading, f)).also { shown = it; shownM = m }
         }
         shown = null
+        way?.let { w ->
+            val (p, h) = w.at(w.length * k); val f = 1 - k(now, turnMs)
+            // Si se había pasado de la esquina se acomoda de para atrás, pero el carro no da la vuelta: gira derecho a su rumbo nuevo
+            val back = h == null || w.length < 60 && (abs(Angle.diff(h, from.heading)) > 110 || abs(Angle.diff(h, t.heading)) > 110)
+            if (back) return CarPose(p.latitude, p.longitude, Angle.mix(from.heading, t.heading, k(now, turnMs)))
+            val dir = h!!
+            return CarPose(p.latitude, p.longitude, Angle.mix(dir, from.heading, f * f))
+        }
         return CarPose(from.lat + (t.lat - from.lat) * k, from.lng + (t.lng - from.lng) * k, Angle.mix(from.heading, t.heading, k(now, turnMs)))
     }
     /** Hacia dónde mira la cámara: gira más despacio que el carro, así en las curvas se ve al carro voltear. */
@@ -119,6 +133,7 @@ class MapMotion {
     companion object {
         private const val TURN = 700L
         private const val JUMP = 400.0
+        private const val HOP = 22.0
     }
 }
 

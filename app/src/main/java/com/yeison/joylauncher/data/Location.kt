@@ -168,6 +168,7 @@ class LocationHub(context: Context, private val google: LocationSource = PlayLoc
 
     private fun onNmeaPosition(sentence: String, speed: Float, now: Long) {
         val (lat, lng) = Nmea.position(sentence) ?: return
+        TripLog.add("n", lat, lng, speed)
         nmeaAt = now
         val silent = now - maxOf(cbAt, startedAt) > 2500
         if (!silent && !callbackFrozen(now, lat, lng)) return
@@ -254,6 +255,7 @@ class LocationHub(context: Context, private val google: LocationSource = PlayLoc
     internal val listener = object : LocationListener {
         override fun onLocationChanged(loc: Location) {
             val now = android.os.SystemClock.elapsedRealtime()
+            TripLog.fix("g", loc)
             // Mientras Google esté mandando, el directo no se mezcla (dos fuentes intercaladas hacen temblar la flecha)
             if (googleFineAt > 0L && now - googleFineAt < 4000) return
             if (loc.provider == LocationManager.GPS_PROVIDER) directAt = now
@@ -274,6 +276,7 @@ class LocationHub(context: Context, private val google: LocationSource = PlayLoc
 
     /** Ubicación del servicio de Google. Precisa = vale como GPS; imprecisa (WiFi o antenas) = como red. */
     private fun onGoogle(loc: Location) {
+        TripLog.fix("f", loc)
         val now = android.os.SystemClock.elapsedRealtime()
         val fine = loc.hasAccuracy() && loc.accuracy <= 35f
         val l = Location(loc).apply { provider = if (fine) LocationManager.GPS_PROVIDER else LocationManager.NETWORK_PROVIDER }

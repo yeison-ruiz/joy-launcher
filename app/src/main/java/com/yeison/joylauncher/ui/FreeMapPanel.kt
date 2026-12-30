@@ -35,6 +35,7 @@ import com.yeison.joylauncher.data.Place
 import com.yeison.joylauncher.data.Prefs
 import com.yeison.joylauncher.data.Progress
 import com.yeison.joylauncher.data.RoadMatcher
+import com.yeison.joylauncher.data.TripLog
 import com.yeison.joylauncher.data.RoadQueryPolicy
 import com.yeison.joylauncher.data.RouteAlign
 import com.yeison.joylauncher.data.RouteGeometry
@@ -230,13 +231,15 @@ fun FreeMapPanel(
     LaunchedEffect(map) {
         if (map == null) return@LaunchedEffect
         view.addOnDidFinishRenderingFrameListener(MapView.OnDidFinishRenderingFrameListener { _, _, _ -> frames.incrementAndGet() })
-        while (true) { delay(1000); if (load.second(frames.getAndSet(0), driving.value)) lighter++ }
+        while (true) { delay(1000); val n = frames.getAndSet(0); TripLog.add("F", n); if (load.second(n, driving.value)) lighter++ }
     }
     LaunchedEffect(style, lighter) { load.hidden.forEach { style?.getLayer(it)?.setProperties(PropertyFactory.visibility("none")) } }
 
     // La ruta centrada en las calles que dibuja el mapa. Se afina a medida que avanzas y el mapa carga lo que viene
     val align = remember(route) { route?.takeIf { it.points.size >= 2 }?.let { RouteAlign(RouteGeometry(it.points, emptyList())) } }
     var alignTick by remember { mutableIntStateOf(0) }
+    val taping by TripLog.recording.collectAsState()
+    LaunchedEffect(route, taping) { if (taping) route?.let { TripLog.route(it.points) } ?: TripLog.add("N") }      // N: sin ruta
     LaunchedEffect(style, align, ((progress?.along ?: 0.0) / 10).toInt(), alignTick) {
         val st = style ?: return@LaunchedEffect
         val r = route
@@ -310,6 +313,7 @@ fun FreeMapPanel(
             if (l != null && policy.shouldQuery(now, l.latitude, l.longitude, RoadMatcher.roadCount, onRoute)) {
                 policy.queried(now, l.latitude, l.longitude)
                 val lines = runCatching { roadsAround(m, l.latitude, l.longitude, if (onRoute) curAlign.value?.let { it.ahead(it.metersOf(pr!!) ?: 0.0) }.orEmpty() else emptyList(), view.width, view.height) }.getOrDefault(emptyList())
+                if (TripLog.on) { TripLog.add("Q", lines.size, onRoute, RoadMatcher.roadCount, m.cameraPosition.zoom); lines.forEach { TripLog.street(it.key, it.pts, it.oneWay) } }
                 if (lines.isNotEmpty()) {
                     withContext(Dispatchers.Default) { runCatching { RoadMatcher.addLines(lines.map { it.pts }, l.latitude, l.longitude) } }
                     roadsReady = true
@@ -353,15 +357,19 @@ fun FreeMapPanel(
         if (onRoute && progress != null && align != null) {
             RoadMatcher.reset()
             // Si el avance todavía es el de la ruta anterior, se espera el nuevo, que ya viene
-            align.metersOf(progress)?.let { motion.follow(now, align, (it + plan.meters).coerceAtMost(align.total), zoom, plan.durationMs) }
+            val here = align.metersOf(progress)
+            here?.let { motion.follow(now, align, (it + plan.meters).coerceAtMost(align.total), zoom, plan.durationMs) }
+            TripLog.fix("L", l); TripLog.add("D", "ruta", progress.snapped.latitude, progress.snapped.longitude, progress.bearing, plan.meters, plan.durationMs, here, progress.along, progress.offRouteMeters, progress.doubtful)
             return@LaunchedEffect
         }
         val cur = if (motion.ready) motion.car(now).heading else 0.0
         val heading: Double
         val spot: LatLng
+        val onStreet: Boolean
         run {
             val m = RoadMatcher.match(l.latitude, l.longitude, if (l.hasAccuracy()) l.accuracy else 20f,
                 if (l.hasSpeed()) l.speed else 0f, if (moving && l.hasBearing()) l.bearing else null, System.currentTimeMillis())
+            onStreet = m != null
             val next = if (m != null && moving) RoadMatcher.ahead(plan.meters) else null
             when {
                 next != null -> { spot = next.first; heading = next.second }
@@ -374,7 +382,10 @@ fun FreeMapPanel(
             }
         }
         val at = arrow.noReverse(spot, heading)
-        motion.go(now, CarPose(at.latitude, at.longitude, heading), zoom, plan.durationMs)
+        // De una lectura a la otra también se va por la calle, volteando en las esquinas
+        val path = if (onStreet && motion.ready) motion.car(now).let { c -> RoadMatcher.way(LatLng(c.lat, c.lng), c.heading, at, heading) } else null
+        motion.go(now, CarPose(at.latitude, at.longitude, heading), zoom, plan.durationMs, path, onStreet)
+        TripLog.fix("L", l); TripLog.add("D", if (onStreet) "calle" else "suelto", at.latitude, at.longitude, heading, plan.meters, plan.durationMs, RoadMatcher.roadCount, path?.size, progress?.left)
     }
 
     // Un solo reloj para el carro y la cámara
@@ -389,7 +400,7 @@ fun FreeMapPanel(
         var last: Cam? = null
         var wasFollowing = false
         var wasTilt = 0.0; var was3D = three.value; var wasLeft = -1; var wasH = -1
-        var drawnAt = 0L
+        var drawnAt = 0L; var loggedAt = 0L
         while (true) {
             withFrameMillis { }
             val now = SystemClock.elapsedRealtime()
@@ -398,6 +409,7 @@ fun FreeMapPanel(
             val w = view.width; val h = view.height
             if (!motion.ready || w == 0 || h == 0) continue
             val pose = motion.car(now)
+            if (TripLog.on && now - loggedAt >= 250) { loggedAt = now; TripLog.add("C", pose.lat, pose.lng, pose.heading, following.value) }
             val left = covered.value; val d3 = three.value
             val go = following.value && !finger[0]
             var x = 0f; var y = 0f; var locked = false

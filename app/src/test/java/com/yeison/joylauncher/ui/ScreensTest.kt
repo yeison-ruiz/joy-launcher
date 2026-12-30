@@ -207,6 +207,15 @@ loadArt = { id -> android.graphics.BitmapFactory.decodeFile("src/main/res/drawab
         SkinState.dayMap = false
     }
     /** Con ruta puesta: la tarjeta del viaje, la lista de lugares y los avisos. */
+    @Test fun mandarElRecorrido() {
+        val c = androidx.test.core.app.ApplicationProvider.getApplicationContext<Application>(); val log = com.yeison.joylauncher.data.TripLog
+        log.start(c); for (i in 0..200) log.add("f", 4.53 + i * 1e-4, -75.67, 5f)
+        shot("caja", 1500) { Box(Modifier.fillMaxSize().drawBehind { drawRect(Color(0xFF333E72)) }) {
+            androidx.compose.foundation.layout.Column(Modifier.padding(14.dp), androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) { TapePill(); TripRecorder {} }
+            Box(Modifier.fillMaxSize().padding(start = 400.dp)) { SendTripDialog {} } } }
+        log.stop(c)
+    }
+
     @Test fun conRuta() {
         val o = com.google.android.gms.maps.model.LatLng(4.53, -75.67); val place = com.yeison.joylauncher.data.Place("Estadio Centenario", "Cl. 21 # 13-55, Armenia", o)
         for (day in listOf(false, true)) {

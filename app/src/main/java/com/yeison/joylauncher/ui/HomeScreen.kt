@@ -174,7 +174,8 @@ fun HomeScreen(media: MediaHub, location: LocationHub, fresh: Boolean = false) {
     var route by remember { mutableStateOf<RouteInfo?>(null) }
     var routeError by remember { mutableStateOf<String?>(null) }
     var lastCrash by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(Unit) { lastCrash = CrashLog.takeLast(context) }
+    LaunchedEffect(Unit) { lastCrash = CrashLog.takeLast(context); com.yeison.joylauncher.data.TripLog.resume(context) }
+    var sendTrip by remember { mutableStateOf(false) }
     // Si algo falla en una orden, se muestra el error en vez de cerrarse la app
     var scopeError by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope {
@@ -415,7 +416,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub, fresh: Boolean = false) {
         // Fuera de la ruta: recalcular
         // Solo con buena señal y varias lecturas seguidas lejos de la ruta (un salto del GPS no cuenta)
         if (tr.leftRoute && System.currentTimeMillis() - lastReroute > 12_000) {
-            tracker.rerouted()
+            tracker.rerouted(); com.yeison.joylauncher.data.TripLog.add("E", "recalcula")
             lastReroute = System.currentTimeMillis()
             voice.say("Recalculando ruta")
             rerouteTick++
@@ -1313,6 +1314,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub, fresh: Boolean = false) {
                             Icon(Icons.Rounded.Settings, "Ajustes", tint = rememberSkin().cream, modifier = Modifier.size(22.dp))
                         }
                     }
+                    TapePill()
                     AnimatedVisibility(visible = !follow) {
                         CircleButton(onClick = { follow = true }) {
                             Icon(Icons.Rounded.MyLocation, "Centrar", tint = rememberSkin().cream, modifier = Modifier.size(22.dp))
@@ -1568,6 +1570,8 @@ fun HomeScreen(media: MediaHub, location: LocationHub, fresh: Boolean = false) {
             )
         }
 
+        if (sendTrip) SendTripDialog { sendTrip = false }
+
         // Llegada: animación de celebración (se cierra sola)
         arrived?.let { a ->
             LaunchedEffect(a) { delay(9000); arrived = null }
@@ -1631,6 +1635,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub, fresh: Boolean = false) {
                 },
                 gpsStatus = gpsStatus + "\n" +
                     if (gpsStatus.contains("no manda datos")) "Flecha: esperando que vuelva el GPS" else com.yeison.joylauncher.data.RoadMatcher.status,
+                onSendTrip = { showSettings = false; sendTrip = true },
                 onGpsFix = {
                     // Abre los permisos de la app para cambiar la ubicación a "precisa"
                     runCatching {
@@ -2937,6 +2942,7 @@ private fun SettingsPanel(
     onVoiceChannel: () -> Unit,
     gpsStatus: String,
     onGpsFix: () -> Unit,
+    onSendTrip: () -> Unit,
     sensLabel: String,
     onSens: () -> Unit,
     spotifyLabel: String,
@@ -3019,6 +3025,7 @@ private fun SettingsPanel(
                 Text(gpsStatus, color = if (gpsStatus.contains("⚠") || gpsStatus.startsWith("No")) Color(0xFFF6AEA9) else JoyColors.Text, fontSize = 14.sp)
                 if (gpsStatus.contains("APROXIMADA") || gpsStatus.startsWith("No"))
                     SettingsButton("Arreglar permiso de ubicación", Icons.Rounded.MyLocation, primary = true, onClick = onGpsFix)
+                TripRecorder(onSendTrip)
             }
             extras()
             // Diagnóstico
@@ -3231,7 +3238,7 @@ private fun ExtrasSettings(here: LatLng?, streetName: String?, routePoints: List
 }
 
 @Composable
-private fun SettingsButton(label: String, icon: ImageVector, primary: Boolean, onClick: () -> Unit) {
+internal fun SettingsButton(label: String, icon: ImageVector, primary: Boolean, onClick: () -> Unit) {
     Row(
         Modifier
             .height(48.dp)
