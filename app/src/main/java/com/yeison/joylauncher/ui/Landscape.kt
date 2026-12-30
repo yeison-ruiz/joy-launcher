@@ -187,11 +187,14 @@ internal var loadArt: ((Int) -> ImageBitmap)? = null
 @Composable
 fun SceneChip(label: String, art: Int, lit: Int, modifier: Modifier, onClick: () -> Unit) {
     val shape = RoundedCornerShape(14.dp); val img = loadArt?.let { f -> remember(art) { f(art) } } ?: ImageBitmap.imageResource(art)
-    Box(modifier.clip(shape).drawBehind {
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier.clip(shape).drawBehind {
         // El dibujo va pegado a la derecha y las letras a la izquierda
         val k = maxOf(size.width / img.width, size.height / img.height); val w = (img.width * k).roundToInt(); val h = (img.height * k).roundToInt()
-        drawImage(img, dstOffset = IntOffset(size.width.roundToInt() - w, (size.height.roundToInt() - h) / 2), dstSize = IntSize(w, h), alpha = if (lit < 0) .5f else 1f, filterQuality = FilterQuality.Medium)
+        // En un botón angosto el dibujo se corre un poco, para que no quede debajo de las letras
+        val shift = ((118.dp.toPx() - size.width) * .8f).coerceIn(0f, maxOf(0f, w - size.width)).roundToInt()
+        drawImage(img, dstOffset = IntOffset(size.width.roundToInt() - w + shift, (size.height.roundToInt() - h) / 2), dstSize = IntSize(w, h), alpha = if (lit < 0) .5f else 1f, filterQuality = FilterQuality.Medium)
     }.then(if (lit > 0) Modifier.border(2.5.dp, Color(0xFFFFE3A3), shape) else Modifier).clickable(onClickLabel = label, onClick = onClick), contentAlignment = Alignment.CenterStart) {
-        Text(label, color = Color(0xFFFFF6E6), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, fontFamily = Neon.letter, maxLines = 1, softWrap = false, modifier = Modifier.padding(start = 10.dp))
+        val small = maxWidth < 118.dp
+        Text(label, color = Color(0xFFFFF6E6), fontSize = if (small) 12.5.sp else 14.sp, fontWeight = FontWeight.SemiBold, fontFamily = Neon.letter, maxLines = 1, softWrap = false, modifier = Modifier.padding(start = if (small) 8.dp else 10.dp))
     }
 }

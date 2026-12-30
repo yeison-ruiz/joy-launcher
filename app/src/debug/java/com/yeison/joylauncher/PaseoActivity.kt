@@ -6,6 +6,9 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -96,6 +99,14 @@ class PaseoActivity : ComponentActivity() {
                         }
                     }) },
                 rain = if (intent.getBooleanExtra("lluvia", false)) com.yeison.joylauncher.data.RainAhead.Rain(12, false, skip + 1500) else null)
+            // La barra de Joy encima del mapa: 36 s quieta y luego escuchando, para medir cuánto pesa
+            if (intent.getBooleanExtra("barra", false)) {
+                var hear by remember { mutableStateOf(false) }
+                LaunchedEffect(Unit) { delay(36_000); hear = true; Log.i("PASEO", "MIDE barra escuchando"); delay(16_000); hear = false; Log.i("PASEO", "MIDE barra quieta otra vez") }
+                androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize(), androidx.compose.ui.Alignment.BottomEnd) {
+                    com.yeison.joylauncher.ui.AssistantBar(hear, "", null, false, false, null, {}, {}, {}, {}, androidx.compose.ui.Modifier.padding(14.dp))
+                }
+            }
         }
     }
 }

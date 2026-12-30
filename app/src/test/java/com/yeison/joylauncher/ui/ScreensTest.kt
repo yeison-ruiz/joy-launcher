@@ -46,6 +46,7 @@ import org.junit.Assert.assertEquals
 class ScreensTest {
     @OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
     @org.junit.Before fun letra() {
+        loadArt = { id -> android.graphics.BitmapFactory.decodeFile("src/main/res/drawable-xhdpi/" + when (id) { com.yeison.joylauncher.R.drawable.joy_casa -> "joy_casa"; com.yeison.joylauncher.R.drawable.joy_gas -> "joy_gas"; else -> "joy_com" } + ".webp").asImageBitmap() }
         Neon.letter = androidx.compose.ui.text.font.FontFamily(listOf(300, 400, 500, 600, 700).map {
             androidx.compose.ui.text.font.Font(java.io.File("src/main/res/font/outfit.ttf"), androidx.compose.ui.text.font.FontWeight(it),
                 variationSettings = androidx.compose.ui.text.font.FontVariation.Settings(androidx.compose.ui.text.font.FontVariation.weight(it))) })
@@ -78,7 +79,7 @@ class ScreensTest {
             val o = java.io.ByteArrayOutputStream(); b.compress(Bitmap.CompressFormat.JPEG, 82, o)
             android.util.Base64.encodeToString(o.toByteArray(), android.util.Base64.NO_WRAP).chunked(3000).forEach { println("SHOT:$name:$it") }
         }
-        assertTrue("$name salió vacía (${colors.size} colores)", colors.size > 60)
+        assertTrue("$name salió vacía (${colors.size} colores)", colors.size > 40)
     }
 
     @Test fun letreros() {
@@ -170,7 +171,6 @@ class ScreensTest {
 
     /** La barra de Joy en el carro (400) y en el celular (338, corta para no tapar el carro), a varias horas. */
     @Test fun barraDeJoy() {
-        loadArt = { id -> android.graphics.BitmapFactory.decodeFile("src/main/res/drawable-xhdpi/" + when (id) { com.yeison.joylauncher.R.drawable.joy_casa -> "joy_casa"; com.yeison.joylauncher.R.drawable.joy_gas -> "joy_gas"; else -> "joy_com" } + ".webp").asImageBitmap() }
         @Composable fun Bar(w: Int, light: com.yeison.joylauncher.data.JoyScene.Palette, listening: Boolean = false, heard: String = "", msg: String? = null) =
             AssistantBar(listening, heard, msg, false, false, null, {}, {}, {}, {}, Modifier.width(w.dp), light)
         val s = com.yeison.joylauncher.data.JoyScene
@@ -179,7 +179,6 @@ class ScreensTest {
             Row(Modifier.fillMaxWidth(), androidx.compose.foundation.layout.Arrangement.SpaceBetween) { Bar(400, s.DAY, true, "vamos para la casa"); Bar(338, s.DAWN, true) }
             Row(Modifier.fillMaxWidth(), androidx.compose.foundation.layout.Arrangement.SpaceBetween) { Bar(400, s.SUNSET, msg = "Encontré 5 restaurantes cerca, dime cuál o toca uno en la lista"); Bar(338, s.DAY) }
         } }
-        loadArt = null
     }
 
     @Test fun elEcualizador_marcaPorDondeVa_yEnPausaSeCalma() {

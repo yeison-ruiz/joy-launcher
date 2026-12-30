@@ -2488,10 +2488,10 @@ internal fun AssistantBar(
                             Box(Modifier.size(6.dp).clip(CircleShape).background(Color(light.accent)))
                         }
                     }
-                    Text(text, color = Color.White, fontSize = if (idle) 18.sp else 15.sp, lineHeight = if (idle) 23.sp else 18.sp, fontWeight = FontWeight.Medium, fontFamily = Neon.letter,
+                    Text(text, color = Color.White, fontSize = if (idle) 17.sp else 15.sp, lineHeight = if (idle) 23.sp else 18.sp, fontWeight = FontWeight.Medium, fontFamily = Neon.letter,
                         maxLines = if (idle) 1 else 2, overflow = TextOverflow.Ellipsis)
                 }
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(30.dp))      // ahí van el nevado y el carrito
                 MicButton(66.dp, listening, null, if (listening) "Dejar de escuchar" else "Hablar", light, motion)
             }
             Spacer(Modifier.height(8.dp))
