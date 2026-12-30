@@ -1154,6 +1154,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub, fresh: Boolean = false) {
         Modifier
             .fillMaxSize()
             .background(JoyColors.Background)
+            .then(if (musicSplit) Modifier else Modifier.railScene(rememberSceneLight(), WindowInsets.displayCutout.getLeft(density, androidx.compose.ui.unit.LayoutDirection.Ltr).toFloat()))
             .windowInsetsPadding(WindowInsets.displayCutout)
     ) {
         Row(
@@ -1289,14 +1290,13 @@ fun HomeScreen(media: MediaHub, location: LocationHub, fresh: Boolean = false) {
                                 .padding(top = 18.dp, end = 14.dp + 52.dp * 3 + 10.dp * 3)
                                 .widthIn(max = space.street.dp)
                                 .height(44.dp)
-                                .clip(Pill)
-                                .background(JoyColors.Card)
-                                .padding(horizontal = 18.dp),
+                                .roadSign(rememberSkin(), 12.dp)
+                                .padding(horizontal = 16.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Rounded.Navigation, null, tint = JoyColors.Accent, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Rounded.Navigation, null, tint = Skin.Amber, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text(street ?: "", color = JoyColors.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                            Text(street ?: "", color = Color(com.yeison.joylauncher.data.SkinTones.CREAM), fontSize = 15.sp, fontWeight = FontWeight.Bold, fontFamily = Neon.letter, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                         }
                     }
                 }
@@ -1314,7 +1314,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub, fresh: Boolean = false) {
                             Icon(Icons.Rounded.Search, "Buscar destino", tint = JoyColors.Text, modifier = Modifier.size(24.dp))
                         }
                         CircleButton(onClick = { is3D = !is3D; follow = true }) {
-                            Text(if (is3D) "2D" else "3D", color = JoyColors.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                            Text(if (is3D) "2D" else "3D", color = JoyColors.Text, fontSize = 17.sp, fontWeight = FontWeight.Bold, fontFamily = Neon.letter)
                         }
                         CircleButton(onClick = { showSettings = true }) {
                             Icon(Icons.Rounded.Settings, "Ajustes", tint = JoyColors.Text, modifier = Modifier.size(22.dp))
@@ -1949,7 +1949,7 @@ private fun makePuck(): Bitmap {
 // ============================== BARRA DE APPS ==============================
 
 @Composable
-private fun AppRail(
+internal fun AppRail(
     now: Date,
     railApps: List<String>,
     onRemoveApp: (String) -> Unit,
@@ -1958,6 +1958,7 @@ private fun AppRail(
     onMusic: () -> Unit,
     onApps: () -> Unit,
 ) {
+    val s = rememberSkin()
     val context = LocalContext.current
     val time = remember(now.time / 1000) { SimpleDateFormat("h:mm", Locale("es", "CO")).format(now) }
     Column(
@@ -1967,32 +1968,32 @@ private fun AppRail(
             .padding(vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text(time, color = JoyColors.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        Text(time, color = s.cream, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, fontFamily = Neon.letter)
         Column(
             Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically)
         ) {
             Box {
-                AppTile(listOf(Color(0xFFFFFFFF), Color(0xFFE3E8EF)), onClick = onHome) { PinIcon() }
+                ArtTile(R.drawable.joy_mapa, "Mapa", Modifier.size(54.dp).clip(RoundedCornerShape(17.dp)).clickable(onClick = onHome))
                 Box(
                     Modifier
                         .align(Alignment.CenterStart)
                         .offset(x = (-12).dp)
-                        .size(width = 4.dp, height = 12.dp)
+                        .size(width = 4.dp, height = 22.dp)
                         .clip(RoundedCornerShape(2.dp))
-                        .background(JoyColors.Accent)
+                        .background(Skin.Amber)
                 )
             }
             Box {
-                AppTile(listOf(Color(0xFF3BE27A), Color(0xFF14A44A)), onClick = onMusic) { BarsIcon(Color(0xFF06331A), 28.dp) }
+                ArtTile(R.drawable.joy_musica, "Música", Modifier.size(54.dp).clip(RoundedCornerShape(17.dp)).clickable(onClick = onMusic))
                 if (musicShown) {
                     Box(
                         Modifier
                             .align(Alignment.CenterStart)
                             .offset(x = (-12).dp)
-                            .size(width = 4.dp, height = 12.dp)
+                            .size(width = 4.dp, height = 22.dp)
                             .clip(RoundedCornerShape(2.dp))
-                            .background(Color(0xFF3BE27A))
+                            .background(Skin.Amber)
                     )
                 }
             }
@@ -2002,61 +2003,30 @@ private fun AppRail(
                     Modifier
                         .size(54.dp)
                         .clip(RoundedCornerShape(17.dp))
-                        .border(1.dp, Color(0x29FFFFFF), RoundedCornerShape(17.dp))
+                        .background(Color(s.light.sky).copy(alpha = .72f))
+                        .dashed(s.dim, 17.dp)
                         .clickable(onClick = onApps),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Rounded.Add, "Agregar app a la barra", tint = JoyColors.TextDim, modifier = Modifier.size(26.dp))
+                    Icon(Icons.Rounded.Add, "Agregar app a la barra", tint = s.cream, modifier = Modifier.size(26.dp))
                 }
             }
         }
         Box(
             Modifier
                 .size(54.dp)
-                .clip(RoundedCornerShape(17.dp))
-                .background(Color(0xFF1F2124))
-                .border(1.dp, Color(0x14FFFFFF), RoundedCornerShape(17.dp))
+                .scenePanel(s, 17.dp, 1.2f)
                 .clickable(onClick = onApps),
             contentAlignment = Alignment.Center
         ) {
             Canvas(Modifier.size(24.dp)) {
-                val s = size.width / 24f
-                val r = CornerRadius(2.5f * s)
-                drawRoundRect(JoyColors.Accent, Offset(3 * s, 3 * s), Size(8 * s, 8 * s), r)
-                drawRoundRect(JoyColors.Text, Offset(13 * s, 3 * s), Size(8 * s, 8 * s), r)
-                drawRoundRect(JoyColors.Text, Offset(3 * s, 13 * s), Size(8 * s, 8 * s), r)
-                drawRoundRect(JoyColors.Text, Offset(13 * s, 13 * s), Size(8 * s, 8 * s), r)
+                val u = size.width / 24f; val r = CornerRadius(3f * u)
+                drawRoundRect(Skin.Orange, Offset(2 * u, 2 * u), Size(9 * u, 9 * u), r)
+                drawRoundRect(Skin.Amber, Offset(13 * u, 2 * u), Size(9 * u, 9 * u), r)
+                drawRoundRect(Skin.Teal, Offset(2 * u, 13 * u), Size(9 * u, 9 * u), r)
+                drawRoundRect(s.cream, Offset(13 * u, 13 * u), Size(9 * u, 9 * u), r)
             }
         }
-    }
-}
-
-@Composable
-private fun AppTile(colors: List<Color>, onClick: () -> Unit, content: @Composable () -> Unit) {
-    Box(
-        Modifier
-            .size(54.dp)
-            .clip(RoundedCornerShape(17.dp))
-            .background(Brush.linearGradient(colors))
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) { content() }
-}
-
-@Composable
-private fun PinIcon() {
-    Canvas(Modifier.size(32.dp)) {
-        val s = size.width / 32f
-        val pin = Path().apply {
-            moveTo(16 * s, 29 * s)
-            cubicTo(16 * s, 29 * s, 7 * s, 20.8f * s, 7 * s, 13.8f * s)
-            cubicTo(7 * s, 8.8f * s, 11 * s, 4.8f * s, 16 * s, 4.8f * s)
-            cubicTo(21 * s, 4.8f * s, 25 * s, 8.8f * s, 25 * s, 13.8f * s)
-            cubicTo(25 * s, 20.8f * s, 16 * s, 29 * s, 16 * s, 29 * s)
-            close()
-        }
-        drawPath(pin, Brush.verticalGradient(listOf(Color(0xFF5B9BFF), Color(0xFF1A5FE0))))
-        drawCircle(Color.White, 3.6f * s, Offset(16 * s, 13.6f * s))
     }
 }
 
@@ -2076,24 +2046,12 @@ private fun ArrowIcon(color: Color, size: Dp = 28.dp) {
 }
 
 @Composable
-private fun BarsIcon(color: Color, size: Dp) {
-    Canvas(Modifier.size(size)) {
-        val s = this.size.width / 24f
-        val r = CornerRadius(1.5f * s)
-        drawRoundRect(color, Offset(3 * s, 9 * s), Size(3 * s, 6 * s), r)
-        drawRoundRect(color, Offset(8 * s, 5 * s), Size(3 * s, 14 * s), r)
-        drawRoundRect(color, Offset(13 * s, 7.5f * s), Size(3 * s, 9 * s), r)
-        drawRoundRect(color, Offset(18 * s, 10 * s), Size(3 * s, 4 * s), r)
-    }
-}
-
-@Composable
 private fun CircleButton(onClick: () -> Unit, content: @Composable () -> Unit) {
+    val s = rememberSkin()
     Box(
         Modifier
             .size(52.dp)
-            .clip(CircleShape)
-            .background(JoyColors.Card)
+            .scenePanel(s, 26.dp)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) { content() }
@@ -2140,8 +2098,9 @@ private fun ordinalPick(text: String): Int? {
 
 @Composable
 private fun NearbyPanel(title: String, places: List<Place>, distance: (Place) -> String?, onPick: (Place) -> Unit, onClose: () -> Unit) {
+    val s = rememberSkin()
     val shape = RoundedCornerShape(28.dp)
-    val mint = Color(0xFF6EE7B7)
+    val mint = s.accent
     Column(
         Modifier
             .padding(top = 74.dp, bottom = 14.dp, end = 14.dp)
@@ -2149,8 +2108,8 @@ private fun NearbyPanel(title: String, places: List<Place>, distance: (Place) ->
             .fillMaxHeight()
             .shadow(24.dp, shape, ambientColor = Color(0x66000000), spotColor = Color(0x66000000))
             .clip(shape)
-            .background(Color(0xFA0F1319))
-            .border(1.dp, Color(0xFF1B212B), shape)
+            .background(s.panel)
+            .border(1.dp, s.line, shape)
             .clickable(enabled = false) {}
             .padding(14.dp)
     ) {
@@ -2166,14 +2125,14 @@ private fun NearbyPanel(title: String, places: List<Place>, distance: (Place) ->
             )
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Text("CERCA DE TI · ${places.size}", color = Color(0xFF56627A), fontSize = 11.sp, letterSpacing = 1.5.sp, lineHeight = 13.sp)
-                Text(title.ifBlank { "Lugares" }, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Medium,
+                Text("CERCA DE TI · ${places.size}", color = s.dim, fontSize = 11.sp, letterSpacing = 1.5.sp, lineHeight = 13.sp)
+                Text(title.ifBlank { "Lugares" }, color = s.cream, fontSize = 18.sp, fontWeight = FontWeight.Medium,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Box(
-                Modifier.size(38.dp).clip(CircleShape).background(Color(0xFF151A22)).clickable(onClick = onClose),
+                Modifier.size(38.dp).clip(CircleShape).background(s.hill).clickable(onClick = onClose),
                 contentAlignment = Alignment.Center
-            ) { Icon(Icons.Rounded.Close, "Cerrar", tint = Color(0xFF8A96AC), modifier = Modifier.size(18.dp)) }
+            ) { Icon(Icons.Rounded.Close, "Cerrar", tint = s.dim, modifier = Modifier.size(18.dp)) }
         }
         LazyColumn(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(places.size) { i ->
@@ -2184,29 +2143,29 @@ private fun NearbyPanel(title: String, places: List<Place>, distance: (Place) ->
                     Modifier
                         .fillMaxWidth()
                         .clip(rs)
-                        .background(Color(0xFF151A22))
-                        .border(1.dp, if (first) Color(0xFF2A5A48) else Color.Transparent, rs)
+                        .background(s.hill)
+                        .border(1.dp, if (first) s.accent else Color.Transparent, rs)
                         .clickable { onPick(p) }
                         .padding(horizontal = 12.dp, vertical = 11.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
-                        Modifier.size(32.dp).clip(CircleShape).background(if (first) mint else Color(0xFF1F2631)),
+                        Modifier.size(32.dp).clip(CircleShape).background(if (first) mint else s.panel),
                         contentAlignment = Alignment.Center
-                    ) { Text("${i + 1}", color = if (first) Color(0xFF05070A) else Color(0xFFCFD6E3), fontSize = 14.sp, fontWeight = FontWeight.Medium) }
+                    ) { Text("${i + 1}", color = if (first) Color(s.light.mic) else s.cream, fontSize = 14.sp, fontWeight = FontWeight.Medium) }
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(p.name, color = Color.White, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(p.address, color = Color(0xFF8A96AC), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(p.name, color = s.cream, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(p.address, color = s.dim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     distance(p)?.let {
                         Spacer(Modifier.width(8.dp))
-                        Text(it, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                        Text(it, color = s.cream, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                     }
                 }
             }
         }
-        Text("Toca uno para marcar la ruta", color = Color(0xFF56627A), fontSize = 12.sp,
+        Text("Toca uno para marcar la ruta", color = s.dim, fontSize = 12.sp,
             modifier = Modifier.fillMaxWidth().padding(top = 10.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     }
 }
@@ -2215,13 +2174,11 @@ private fun NearbyPanel(title: String, places: List<Place>, distance: (Place) ->
 
 @Composable
 private fun MessageCard(m: Messages.Msg, onReply: () -> Unit, onClose: () -> Unit) {
-    val shape = RoundedCornerShape(22.dp)
+    val s = rememberSkin()
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(Brush.verticalGradient(listOf(Color(0xF51B2232), Color(0xF50B0F17))))
-            .border(1.dp, Brush.verticalGradient(listOf(Color(0x40FFFFFF), Color(0x0AFFFFFF))), shape)
+            .scenePanel(s, 22.dp, .8f)
             .padding(16.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -2232,28 +2189,28 @@ private fun MessageCard(m: Messages.Msg, onReply: () -> Unit, onClose: () -> Uni
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(m.sender, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(m.app, color = Color(0xFF8C96A6), fontSize = 12.sp)
+                Text(m.app, color = s.dim, fontSize = 12.sp)
             }
             Icon(
-                Icons.Rounded.Close, "Cerrar", tint = Color(0xFF8C96A6),
+                Icons.Rounded.Close, "Cerrar", tint = s.dim,
                 modifier = Modifier.size(32.dp).clip(CircleShape).clickable(onClick = onClose).padding(6.dp)
             )
         }
         Spacer(Modifier.height(10.dp))
-        Text(m.text, color = Color(0xFFE4E9F0), fontSize = 15.sp, maxLines = 3, overflow = TextOverflow.Ellipsis, lineHeight = 20.sp)
+        Text(m.text, color = s.cream, fontSize = 15.sp, maxLines = 3, overflow = TextOverflow.Ellipsis, lineHeight = 20.sp)
         if (m.reply != null) {
             Spacer(Modifier.height(12.dp))
             Row(
                 Modifier
                     .clip(RoundedCornerShape(50))
-                    .background(Color(0x2625D366))
+                    .background(Color(s.light.sky))
                     .clickable(onClick = onReply)
                     .padding(horizontal = 16.dp, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Icons.Rounded.Mic, null, tint = Color(0xFF5BE394), modifier = Modifier.size(18.dp))
+                Icon(Icons.Rounded.Mic, null, tint = s.accent, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("Responder por voz", color = Color(0xFF5BE394), fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                Text("Responder por voz", color = s.accent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -2261,53 +2218,49 @@ private fun MessageCard(m: Messages.Msg, onReply: () -> Unit, onClose: () -> Uni
 
 @Composable
 private fun FasterRouteCard(minutes: Int, onTake: () -> Unit, onClose: () -> Unit) {
-    val shape = RoundedCornerShape(22.dp)
+    val s = rememberSkin()
     Row(
-        Modifier.fillMaxWidth().clip(shape)
-            .background(Brush.horizontalGradient(listOf(Color(0xF51B3A2A), Color(0xF5101820))))
-            .border(1.dp, Color(0x332EE08A), shape)
+        Modifier.fillMaxWidth().scenePanel(s, 22.dp, .74f)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(Icons.Rounded.AltRoute, null, tint = Color(0xFF5BE394), modifier = Modifier.size(26.dp))
+        Icon(Icons.Rounded.AltRoute, null, tint = s.accent, modifier = Modifier.size(26.dp))
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text("Ruta $minutes min más rápida", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-            Text("Hay tráfico en la ruta actual", color = Color(0xFF8C96A6), fontSize = 12.sp)
+            Text("Hay tráfico en la ruta actual", color = s.dim, fontSize = 12.sp)
         }
         Text(
-            "Tomar", color = Color(0xFF0B0F17), fontSize = 14.sp, fontWeight = FontWeight.Bold,
-            modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0xFF5BE394)).clickable(onClick = onTake)
+            "Tomar", color = Color(s.light.mic), fontSize = 14.sp, fontWeight = FontWeight.Bold,
+            modifier = Modifier.clip(RoundedCornerShape(50)).background(s.accent).clickable(onClick = onTake)
                 .padding(horizontal = 16.dp, vertical = 8.dp)
         )
-        Icon(Icons.Rounded.Close, "Cerrar", tint = Color(0xFF8C96A6),
+        Icon(Icons.Rounded.Close, "Cerrar", tint = s.dim,
             modifier = Modifier.padding(start = 6.dp).size(30.dp).clip(CircleShape).clickable(onClick = onClose).padding(5.dp))
     }
 }
 
 @Composable
 private fun UpdateCard(tag: String, downloading: Boolean, percent: Int, error: String?, onUpdate: () -> Unit) {
-    val shape = RoundedCornerShape(22.dp)
+    val s = rememberSkin()
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(Color(0xF5141820))
-            .border(1.dp, Color(0x1FFFFFFF), shape)
+            .scenePanel(s, 22.dp, .74f)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(Icons.Rounded.SystemUpdate, null, tint = Color(0xFF7CB7FF), modifier = Modifier.size(24.dp))
+        Icon(Icons.Rounded.SystemUpdate, null, tint = s.accent, modifier = Modifier.size(24.dp))
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(if (downloading) "Descargando $percent%" else "Versión nueva $tag", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-            Text(error ?: "Se instala encima, sin perder nada", color = Color(0xFF8C96A6), fontSize = 12.sp, maxLines = 2)
+            Text(error ?: "Se instala encima, sin perder nada", color = s.dim, fontSize = 12.sp, maxLines = 2)
         }
         if (!downloading) {
             Spacer(Modifier.width(8.dp))
             Text(
-                "Actualizar", color = Color(0xFF0B0F17), fontSize = 14.sp, fontWeight = FontWeight.Bold,
-                modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0xFF7CB7FF)).clickable(onClick = onUpdate)
+                "Actualizar", color = Color(s.light.mic), fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.clip(RoundedCornerShape(50)).background(s.accent).clickable(onClick = onUpdate)
                     .padding(horizontal = 14.dp, vertical = 8.dp)
             )
         }
@@ -2315,7 +2268,8 @@ private fun UpdateCard(tag: String, downloading: Boolean, percent: Int, error: S
 }
 
 @Composable
-private fun SpeedWeather(parts: com.yeison.joylauncher.data.Board.Parts, onWidth: (Int) -> Unit, speed: Int, limit: Int?, weather: Weather?, now: Date, tripMinutes: Int?, modifier: Modifier) {
+internal fun SpeedWeather(parts: com.yeison.joylauncher.data.Board.Parts, onWidth: (Int) -> Unit, speed: Int, limit: Int?, weather: Weather?, now: Date, tripMinutes: Int?, modifier: Modifier) {
+    val s = rememberSkin()
     val over = limit != null && speed > limit + 5
     val es = Locale("es", "CO")
     val hora = remember(now.time / 1000) { SimpleDateFormat("h:mm", es).format(now) }
@@ -2324,27 +2278,10 @@ private fun SpeedWeather(parts: com.yeison.joylauncher.data.Board.Parts, onWidth
     Row(modifier.onSizeChanged { onWidth(it.width) }, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom) {
         // Velocímetro con anillo
         Box {
-        Box(
-            Modifier
-                .size(80.dp)
-                .clip(RoundedCornerShape(24.dp))
-                .background(Color(0xF0202226))
-                .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(24.dp)),
-            contentAlignment = Alignment.Center
-        ) {
-            val frac = (speed / 120f).coerceIn(0f, 1f)
-            androidx.compose.foundation.Canvas(Modifier.size(66.dp)) {
-                val stroke = androidx.compose.ui.graphics.drawscope.Stroke(width = 5.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
-                drawArc(Color(0x26FFFFFF), startAngle = 135f, sweepAngle = 270f, useCenter = false, style = stroke)
-                if (frac > 0f) drawArc(
-                    if (over) Brush.sweepGradient(listOf(Color(0xFFFF5A5F), Color(0xFFFF8A65), Color(0xFFFF5A5F)))
-                    else Brush.sweepGradient(listOf(Color(0xFF5B9BFF), Color(0xFF81C995), Color(0xFF5B9BFF))),
-                    startAngle = 135f, sweepAngle = 270f * frac, useCenter = false, style = stroke
-                )
-            }
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("$speed", color = if (over) Color(0xFFFF6B6B) else Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold, lineHeight = 24.sp)
-                Text("km/h", color = JoyColors.TextDim, fontSize = 10.sp, lineHeight = 11.sp)
+        Box(Modifier.size(80.dp).scenePanel(s, 24.dp, .84f).dial(s, speed, over), contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(top = 5.dp)) {
+                Text("$speed", color = if (over) s.red else s.cream, fontSize = 25.sp, fontWeight = FontWeight.Bold, lineHeight = 25.sp, fontFamily = Neon.letter)
+                Text("km/h", color = s.dim, fontSize = 10.sp, lineHeight = 11.sp, fontWeight = FontWeight.Medium, fontFamily = Neon.letter)
             }
         }
         // Señal de límite de velocidad (como las de la calle)
@@ -2367,33 +2304,27 @@ private fun SpeedWeather(parts: com.yeison.joylauncher.data.Board.Parts, onWidth
         Row(
             Modifier
                 .height(80.dp)
-                .clip(RoundedCornerShape(24.dp))
-                .background(Brush.verticalGradient(listOf(Color(0xF2262A31), Color(0xF21A1D22))))
-                .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(24.dp))
+                .scenePanel(s, 24.dp, .8f, 60f)
                 .padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             // Hora
             Column(verticalArrangement = Arrangement.Center) {
                 Row(verticalAlignment = Alignment.Bottom) {
-                    Text(hora, color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.SemiBold, lineHeight = 28.sp)
+                    Text(hora, color = s.cream, fontSize = 30.sp, fontWeight = FontWeight.Bold, lineHeight = 30.sp, fontFamily = Neon.letter)
                     Spacer(Modifier.width(3.dp))
-                    Text(ampm, color = Color(0xFF9FB8E8), fontSize = 12.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(bottom = 3.dp))
+                    Text(ampm, color = s.accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, fontFamily = Neon.letter, modifier = Modifier.padding(bottom = 3.dp))
                 }
-                Text(fecha, color = JoyColors.TextDim, fontSize = 11.sp, maxLines = 1)
+                Text(fecha, color = s.dim, fontSize = 12.sp, fontWeight = FontWeight.Medium, fontFamily = Neon.letter, maxLines = 1)
             }
             // Clima
             if (weather != null && parts.weather) {
-                val (c1, c2) = weatherColors(weather)
-                DashDivider()
-                Box(
-                    Modifier.size(40.dp).clip(CircleShape).background(Brush.linearGradient(listOf(c1, c2))),
-                    contentAlignment = Alignment.Center
-                ) { Icon(weatherIcon(weather), null, tint = Color.White, modifier = Modifier.size(22.dp)) }
-                Spacer(Modifier.width(10.dp))
+                Spacer(Modifier.width(16.dp))
+                Box(Modifier.size(50.dp).weatherArt(s, weather.code, weather.isDay))
+                Spacer(Modifier.width(9.dp))
                 Column {
-                    Text("${weather.tempC}°", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold, lineHeight = 26.sp)
-                    if (parts.label) Text(weather.label, color = JoyColors.TextDim, fontSize = 11.sp, maxLines = 1)
+                    Text("${weather.tempC}°", color = s.cream, fontSize = 25.sp, fontWeight = FontWeight.Bold, lineHeight = 26.sp, fontFamily = Neon.letter)
+                    if (parts.label) Text(weather.label, color = s.dim, fontSize = 11.sp, fontFamily = Neon.letter, maxLines = 1)
                 }
             }
             // Tiempo del viaje (solo cuando vas con ruta)
@@ -2401,30 +2332,12 @@ private fun SpeedWeather(parts: com.yeison.joylauncher.data.Board.Parts, onWidth
                 DashDivider()
                 Column {
                     val h = tripMinutes / 60; val m = tripMinutes % 60
-                    Text(if (h > 0) "${h}h ${m}m" else "$m min", color = Color(0xFF7FE0B0), fontSize = 22.sp, fontWeight = FontWeight.Bold, lineHeight = 24.sp)
-                    Text("de viaje", color = JoyColors.TextDim, fontSize = 11.sp)
+                    Text(if (h > 0) "${h}h ${m}m" else "$m min", color = s.accent, fontSize = 22.sp, fontWeight = FontWeight.Bold, lineHeight = 24.sp, fontFamily = Neon.letter)
+                    Text("de viaje", color = s.dim, fontSize = 11.sp, fontFamily = Neon.letter)
                 }
             }
         }
     }
-}
-
-private fun weatherColors(w: Weather): Pair<Color, Color> = when (w.code) {
-    0 -> if (w.isDay) Color(0xFFFFC94D) to Color(0xFFFF8A3D) else Color(0xFF7B8CFF) to Color(0xFF3D4BB8)
-    1, 2 -> if (w.isDay) Color(0xFFFFC94D) to Color(0xFF8AB4F8) else Color(0xFF7B8CFF) to Color(0xFF5F6B85)
-    3, 45, 48 -> Color(0xFFAAB4C3) to Color(0xFF6B7585)
-    95, 96, 99 -> Color(0xFFB388FF) to Color(0xFF5E35B1)
-    in 51..82 -> Color(0xFF6FB6FF) to Color(0xFF2F6FE0)
-    else -> Color(0xFFAAB4C3) to Color(0xFF6B7585)
-}
-
-private fun weatherIcon(w: Weather): ImageVector = when (w.code) {
-    0 -> if (w.isDay) Icons.Rounded.WbSunny else Icons.Rounded.NightsStay
-    1, 2, 3 -> Icons.Rounded.Cloud
-    45, 48 -> Icons.Rounded.Dehaze
-    95, 96, 99 -> Icons.Rounded.Thunderstorm
-    in 51..82 -> Icons.Rounded.WaterDrop
-    else -> Icons.Rounded.Cloud
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -2520,11 +2433,11 @@ private fun RailAppTile(pkg: String, onRemove: () -> Unit) {
         Modifier
             .size(54.dp)
             .clip(RoundedCornerShape(17.dp))
-            .background(Color(0xFF1F2124))
+            .background(Color(0xFFF2EBD6))
             .combinedClickable(onClick = { Apps.launch(context, pkg) }, onLongClick = onRemove),
         contentAlignment = Alignment.Center
     ) {
-        Image(icon.asImageBitmap(), null, modifier = Modifier.size(42.dp))
+        Image(icon.asImageBitmap(), null, modifier = Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)))
     }
 }
 
@@ -2535,14 +2448,14 @@ private fun RailAppTile(pkg: String, onRemove: () -> Unit) {
  * Escucha los cambios aquí adentro: cambiar de canción no vuelve a dibujar el mapa.
  */
 @Composable
-private fun MediaCard(media: MediaHub, navigating: Boolean, width: Dp) {
+internal fun MediaCard(media: MediaHub, navigating: Boolean, width: Dp) {
+    val s = rememberSkin()
     val context = LocalContext.current
     val np by media.state.collectAsState()
     val hasAccess by media.hasAccess.collectAsState()
     val mode = com.yeison.joylauncher.media.MusicBar.mode(hasAccess, np.title, navigating)
     if (mode == com.yeison.joylauncher.media.MusicBar.Mode.HIDDEN) return
-    val shape = RoundedCornerShape(29.dp)
-    val base = Modifier.clip(shape).background(Color(0xFA0F1319)).border(1.dp, Color(0xFF1B212B), shape)
+    val base = Modifier.scenePanel(s, 29.dp, .72f)
 
     if (mode == com.yeison.joylauncher.media.MusicBar.Mode.ASK_ACCESS || mode == com.yeison.joylauncher.media.MusicBar.Mode.IDLE) {
         Row(
@@ -2566,7 +2479,7 @@ private fun MediaCard(media: MediaHub, navigating: Boolean, width: Dp) {
             Spacer(Modifier.width(10.dp))
             Text(
                 if (hasAccess) "Toca para poner música" else "Toca para activar la música",
-                color = Color(0xFFCFD6E3), fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
+                color = s.cream, fontSize = 14.sp, fontWeight = FontWeight.Medium, fontFamily = Neon.letter, maxLines = 1, overflow = TextOverflow.Ellipsis
             )
         }
         return
@@ -2591,7 +2504,7 @@ private fun MediaCard(media: MediaHub, navigating: Boolean, width: Dp) {
             Modifier
                 .size(if (compact) 38.dp else 46.dp)
                 .clip(CircleShape)
-                .background(Color(0xFF1F2631))
+                .record(s)
                 .clickable { Apps.launch(context, np.packageName.ifBlank { Apps.SPOTIFY }) },
             contentAlignment = Alignment.Center
         ) {
@@ -2599,56 +2512,37 @@ private fun MediaCard(media: MediaHub, navigating: Boolean, width: Dp) {
             if (art != null) {
                 val img = remember(art) { art.asImageBitmap() }
                 Image(img, "Abrir la app de música", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            } else BarsIcon(Color(0xFF8A96AC), 22.dp)
+            } else Spacer(Modifier.size(1.dp))
         }
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(6.dp).clip(CircleShape).background(if (np.isPlaying) Color(0xFF1ED760) else Color(0xFF56627A)))
+                Box(Modifier.size(6.dp).clip(CircleShape).background(if (np.isPlaying) s.accent else s.dim))
                 Spacer(Modifier.width(6.dp))
-                Text(np.title, color = Color.White, fontSize = 14.sp, lineHeight = 17.sp, fontWeight = FontWeight.Medium,
+                Text(np.title, color = s.cream, fontSize = 15.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold, fontFamily = Neon.letter,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            if (np.artist.isNotBlank()) Text(np.artist, color = Color(0xFF8A96AC), fontSize = 12.sp, lineHeight = 15.sp,
+            if (np.artist.isNotBlank()) Text(np.artist, color = s.dim, fontSize = 12.sp, lineHeight = 15.sp, fontFamily = Neon.letter,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (!compact && np.durationMs > 0) {
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(2.dp))
                 // Se lee al pintar: cada segundo solo se repinta esta línea
-                Canvas(Modifier.fillMaxWidth().height(2.dp)) {
-                    drawRect(Color(0xFF1F2631))
-                    drawRect(Color(0xFFCFD6E3), size = Size(size.width * fraction, size.height))
+                Canvas(Modifier.fillMaxWidth().height(6.dp)) {
+                    val y = size.height / 2; val x = (size.width * fraction).coerceIn(y, size.width - y); val w = 2.5.dp.toPx()
+                    drawLine(s.line, Offset(w / 2, y), Offset(size.width - w / 2, y), w, androidx.compose.ui.graphics.StrokeCap.Round)
+                    drawLine(s.accent, Offset(w / 2, y), Offset(x, y), w, androidx.compose.ui.graphics.StrokeCap.Round); drawCircle(s.accent, y, Offset(x, y))
                 }
             }
         }
         Spacer(Modifier.width(4.dp))
         if (width >= 280.dp) MediaButton(Icons.Rounded.SkipPrevious, "Anterior", 40.dp) { media.previous() }
-        Box(
-            Modifier
-                .size(if (compact) 38.dp else 42.dp)
-                .clip(CircleShape)
-                .background(Color.White)
-                .clickable { media.playPause() },
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                if (np.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                if (np.isPlaying) "Pausar" else "Reproducir", tint = Color(0xFF05070A), modifier = Modifier.size(25.dp)
-            )
-        }
+        SunButton(if (compact) 40.dp else 46.dp, s.light, if (np.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (np.isPlaying) "Pausar" else "Reproducir") { media.playPause() }
         MediaButton(Icons.Rounded.SkipNext, "Siguiente", 40.dp) { media.next() }
     }
 }
 
 @Composable
-private fun MusicBadge() {
-    Box(
-        Modifier
-            .size(26.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(Brush.linearGradient(listOf(Color(0xFF3BE27A), Color(0xFF14A44A)))),
-        contentAlignment = Alignment.Center
-    ) { BarsIcon(Color(0xFF06331A), 15.dp) }
-}
+private fun MusicBadge() = ArtTile(R.drawable.joy_musica, "", Modifier.size(28.dp).clip(RoundedCornerShape(9.dp)))
 
 @Composable
 private fun MediaButton(icon: ImageVector, label: String, size: Dp = 56.dp, onClick: () -> Unit) {
@@ -2659,7 +2553,7 @@ private fun MediaButton(icon: ImageVector, label: String, size: Dp = 56.dp, onCl
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Icon(icon, label, tint = JoyColors.Text, modifier = Modifier.size(size * 0.62f))
+        Icon(icon, label, tint = Color(com.yeison.joylauncher.data.SkinTones.CREAM), modifier = Modifier.size(size * 0.62f))
     }
 }
 
@@ -2858,7 +2752,7 @@ private fun SearchScreen(near: LatLng?, onClose: () -> Unit, onPicked: (Place) -
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun TripBar(
+internal fun TripBar(
     status: String?,
     place: Place,
     route: RouteInfo?,
@@ -2871,6 +2765,7 @@ private fun TripBar(
     onSave: () -> Unit,
     modifier: Modifier,
 ) {
+    val s = rememberSkin()
     // Lo que falta, en vivo: distancia por la ruta y tiempo proporcional con tráfico
     val remainingM = progress?.remainingMeters ?: route?.meters?.toDouble()
     val remainingS = if (route != null && remainingM != null && route.meters > 0)
@@ -2890,9 +2785,9 @@ private fun TripBar(
     val distUnit = distText?.substringAfterLast(' ', "")
 
     // Diseño: el tiempo que falta en grande dentro de un anillo que se llena con el viaje
-    val mint = Color(0xFF6EE7B7)
-    val dim = Color(0xFF56627A)
-    val sub = Color(0xFF8A96AC)
+    val mint = s.accent
+    val dim = s.dim
+    val sub = s.dim
     val shape = RoundedCornerShape(28.dp)
     val ring by androidx.compose.animation.core.animateFloatAsState(
         done, androidx.compose.animation.core.tween(900), label = "ring"
@@ -2912,9 +2807,7 @@ private fun TripBar(
         modifier
             .width(330.dp)
             .shadow(24.dp, shape, ambientColor = Color(0x66000000), spotColor = Color(0x66000000))
-            .clip(shape)
-            .background(Color(0xFA0F1319))
-            .border(1.dp, Color(0xFF1B212B), shape)
+            .scenePanel(s, 28.dp, .6f)
             .padding(start = 18.dp, end = 18.dp, top = 18.dp, bottom = 12.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -2927,7 +2820,7 @@ private fun TripBar(
                     val inset = sw / 2 + 3.dp.toPx()
                     val arc = androidx.compose.ui.geometry.Size(size.width - inset * 2, size.height - inset * 2)
                     val tl = Offset(inset, inset)
-                    drawArc(Color(0xFF161C25), 0f, 360f, false, tl, arc,
+                    drawArc(s.line, 0f, 360f, false, tl, arc,
                         style = androidx.compose.ui.graphics.drawscope.Stroke(sw))
                     if (minutes != null) {
                         val sweep = 360f * ring.coerceIn(0.01f, 1f)
@@ -2936,10 +2829,10 @@ private fun TripBar(
                         val ang = Math.toRadians((-90f + sweep).toDouble())
                         val r = arc.width / 2
                         val c = Offset(center.x + (r * kotlin.math.cos(ang)).toFloat(), center.y + (r * kotlin.math.sin(ang)).toFloat())
-                        drawCircle(Color(0xFF05070A), 7.dp.toPx(), c)
+                        drawCircle(s.panel, 7.dp.toPx(), c)
                         drawCircle(mint, 7.dp.toPx(), c, style = androidx.compose.ui.graphics.drawscope.Stroke(3.dp.toPx()))
                     }
-                    drawCircle(Color(0xFF0A0D12), arc.width / 2 - sw / 2 - 4.dp.toPx(), center)
+                    drawCircle(s.panel, arc.width / 2 - sw / 2 - 4.dp.toPx(), center)
                 }
                 if (minutes == null) {
                     CircularProgressIndicator(color = mint, strokeWidth = 2.5.dp, modifier = Modifier.size(28.dp))
@@ -2948,7 +2841,7 @@ private fun TripBar(
                         val h = minutes / 60; val m = minutes % 60
                         Text(
                             if (h > 0) "$h:${m.toString().padStart(2, '0')}" else "$minutes",
-                            color = Color.White,
+                            color = s.cream,
                             fontSize = if (h > 0) 36.sp else if (minutes >= 100) 42.sp else 56.sp,
                             lineHeight = 56.sp, fontWeight = FontWeight.Medium, letterSpacing = (-2).sp
                         )
@@ -2960,17 +2853,17 @@ private fun TripBar(
             Column(Modifier.weight(1f)) {
                 Text("LLEGADA", color = dim, fontSize = 11.sp, letterSpacing = 1.5.sp, lineHeight = 13.sp)
                 Row(verticalAlignment = Alignment.Bottom) {
-                    Text(etaClock ?: "--", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Medium, lineHeight = 28.sp)
+                    Text(etaClock ?: "--", color = s.cream, fontSize = 24.sp, fontWeight = FontWeight.Medium, lineHeight = 28.sp)
                     Spacer(Modifier.width(4.dp))
                     Text((etaAmPm ?: "").replace(".", "").replace(" ", "").lowercase(), color = sub, fontSize = 12.sp,
                         modifier = Modifier.padding(bottom = 4.dp))
                 }
                 Spacer(Modifier.height(10.dp))
-                Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFF1B212B)))
+                Box(Modifier.fillMaxWidth().height(1.dp).background(s.line))
                 Spacer(Modifier.height(10.dp))
                 Text("DISTANCIA", color = dim, fontSize = 11.sp, letterSpacing = 1.5.sp, lineHeight = 13.sp)
                 Row(verticalAlignment = Alignment.Bottom) {
-                    Text(distNum ?: "--", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Medium, lineHeight = 28.sp)
+                    Text(distNum ?: "--", color = s.cream, fontSize = 24.sp, fontWeight = FontWeight.Medium, lineHeight = 28.sp)
                     Spacer(Modifier.width(4.dp))
                     Text(distUnit ?: "", color = sub, fontSize = 12.sp, modifier = Modifier.padding(bottom = 4.dp))
                 }
@@ -2978,11 +2871,11 @@ private fun TripBar(
         }
         Spacer(Modifier.height(14.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Rounded.Place, null, tint = Color(0xFFFF6B81), modifier = Modifier.size(18.dp))
+            Icon(Icons.Rounded.Place, null, tint = s.red, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
             Text(
                 if (minutes == null) (status ?: "Calculando ruta…") else place.name,
-                color = Color(0xFFCFD6E3), fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                color = s.cream, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
             if (minutes != null) {
@@ -2993,7 +2886,7 @@ private fun TripBar(
         Spacer(Modifier.height(12.dp))
         // Barra segmentada: voz · guardar · terminar
         Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color(0xFF151A22)).padding(4.dp),
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(Color(s.light.sky)).padding(4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
@@ -3003,21 +2896,21 @@ private fun TripBar(
             ) {
                 Icon(if (voiceOn) Icons.Rounded.VolumeUp else Icons.Rounded.VolumeOff,
                     if (voiceOn) "Silenciar voz" else "Activar voz",
-                    tint = if (voiceOn) Color(0xFFCFD6E3) else Color(0xFF5F6B80), modifier = Modifier.size(22.dp))
+                    tint = if (voiceOn) s.cream else s.dim, modifier = Modifier.size(22.dp))
             }
-            Box(Modifier.width(1.dp).height(24.dp).background(Color(0xFF1F2631)))
+            Box(Modifier.width(1.dp).height(24.dp).background(s.line))
             Box(
                 Modifier.weight(1f).height(46.dp).clip(RoundedCornerShape(14.dp)).clickable(onClick = onSave),
                 contentAlignment = Alignment.Center
-            ) { Icon(Icons.Rounded.FavoriteBorder, "Guardar lugar", tint = Color(0xFFCFD6E3), modifier = Modifier.size(22.dp)) }
-            Box(Modifier.width(1.dp).height(24.dp).background(Color(0xFF1F2631)))
+            ) { Icon(Icons.Rounded.FavoriteBorder, "Guardar lugar", tint = s.cream, modifier = Modifier.size(22.dp)) }
+            Box(Modifier.width(1.dp).height(24.dp).background(s.line))
             Row(
                 Modifier.weight(1.4f).height(46.dp).clip(RoundedCornerShape(14.dp)).clickable(onClick = onCancel),
                 horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Icons.Rounded.Close, null, tint = Color(0xFFFF6B81), modifier = Modifier.size(20.dp))
+                Icon(Icons.Rounded.Close, null, tint = s.red, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("Terminar", color = Color(0xFFFF6B81), fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                Text("Terminar", color = s.red, fontSize = 15.sp, fontWeight = FontWeight.Medium)
             }
         }
     }
@@ -3038,22 +2931,21 @@ private fun TripStat(label: String, value: String, unit: String, modifier: Modif
 }
 
 @Composable
-private fun ManeuverBanner(step: com.yeison.joylauncher.data.Step?, meters: Double) {
+internal fun ManeuverBanner(step: com.yeison.joylauncher.data.Step?, meters: Double) {
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
-            .background(Brush.linearGradient(listOf(Color(0xFF1A5FE0), Color(0xFF2F7BF5))))
+            .roadSign(rememberSkin(), 18.dp)
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(maneuverIcon(step?.maneuver), null, tint = Color.White, modifier = Modifier.size(48.dp))
+        Icon(maneuverIcon(step?.maneuver), null, tint = Skin.Amber, modifier = Modifier.size(48.dp))
         Spacer(Modifier.width(14.dp))
         Column {
             Text(RouteGeometry.formatDistance(meters), color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
             Text(
                 step?.instruction?.ifBlank { null } ?: "Sigue derecho hasta tu destino",
-                color = Color(0xFFE3ECFF), fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis
+                color = Color(0xFFF7EFDC), fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis
             )
         }
     }

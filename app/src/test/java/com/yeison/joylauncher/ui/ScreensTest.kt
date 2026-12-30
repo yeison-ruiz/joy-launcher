@@ -46,7 +46,7 @@ import org.junit.Assert.assertEquals
 class ScreensTest {
     @OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
     @org.junit.Before fun letra() {
-        loadArt = { id -> android.graphics.BitmapFactory.decodeFile("src/main/res/drawable-xhdpi/" + when (id) { com.yeison.joylauncher.R.drawable.joy_casa -> "joy_casa"; com.yeison.joylauncher.R.drawable.joy_gas -> "joy_gas"; else -> "joy_com" } + ".webp").asImageBitmap() }
+        loadArt = { id -> android.graphics.BitmapFactory.decodeFile("src/main/res/drawable-xhdpi/" + when (id) { com.yeison.joylauncher.R.drawable.joy_casa -> "joy_casa"; com.yeison.joylauncher.R.drawable.joy_gas -> "joy_gas"; com.yeison.joylauncher.R.drawable.joy_mapa -> "joy_mapa"; com.yeison.joylauncher.R.drawable.joy_musica -> "joy_musica"; else -> "joy_com" } + ".webp").asImageBitmap() }
         Neon.letter = androidx.compose.ui.text.font.FontFamily(listOf(300, 400, 500, 600, 700).map {
             androidx.compose.ui.text.font.Font(java.io.File("src/main/res/font/outfit_$it.ttf"), androidx.compose.ui.text.font.FontWeight(it)) })
     }
@@ -179,6 +179,30 @@ class ScreensTest {
             Row(Modifier.fillMaxWidth(), androidx.compose.foundation.layout.Arrangement.SpaceBetween) { Bar(400, s.SUNSET, msg = "Encontré 5 restaurantes cerca, dime cuál o toca uno en la lista"); Bar(338, s.DAY) }
         } }
     }
+
+    /** La pantalla principal vestida a varias horas: barra lateral, música, velocidad, clima y viaje. */
+    @Test fun todaLaPantalla() {
+        val j = com.yeison.joylauncher.data.JoyScene; val app = androidx.test.core.app.ApplicationProvider.getApplicationContext<Application>()
+        val art = Bitmap.createBitmap(120, 120, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFFB03A2E.toInt()) }
+        for ((name, light, code, day) in listOf(Look("noche", j.NIGHT, 3, false), Look("dia", j.DAY, 2, true), Look("tarde", j.SUNSET, 63, true), Look("alba", j.DAWN, 0, true))) {
+            forcedLight = light
+            val media = MediaHub(app).apply { preview(com.yeison.joylauncher.media.NowPlaying(title = "Limonar", artist = "Greeicy", isPlaying = true, durationMs = 200_000, art = art)) }
+            shot("pantalla$name") { Box(Modifier.fillMaxSize().drawBehind { drawRect(Color(0xFF333E72)) }.railScene(light, 0f)) {
+                val now = java.util.Date(1767114500000L)
+                AppRail(now, emptyList(), {}, false, {}, {}, {})
+                androidx.compose.foundation.layout.Column(Modifier.padding(start = 94.dp, top = 14.dp), androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
+                    Box(Modifier.width(340.dp)) { ManeuverBanner(com.yeison.joylauncher.data.Step("Gira a la derecha por la Carrera 14", "TURN_RIGHT", com.google.android.gms.maps.model.LatLng(0.0, 0.0)), 250.0) }
+                    MediaCard(media, false, 350.dp)
+                }
+                Box(Modifier.fillMaxSize().padding(start = 94.dp, end = 14.dp, bottom = 14.dp)) {
+                    SpeedWeather(com.yeison.joylauncher.data.Board.Parts(true, true), {}, if (day) 48 else 0, if (code == 63) 30 else null, com.yeison.joylauncher.data.Weather(tempC = 20, code = code, isDay = day), now, null, Modifier.align(androidx.compose.ui.Alignment.BottomStart))
+                    AssistantBar(false, "", null, false, false, null, {}, {}, {}, {}, Modifier.align(androidx.compose.ui.Alignment.BottomEnd).width(400.dp), light)
+                }
+            } }
+        }
+        forcedLight = null
+    }
+    private data class Look(val name: String, val light: com.yeison.joylauncher.data.JoyScene.Palette, val code: Int, val day: Boolean)
 
     @Test fun elEcualizador_marcaPorDondeVa_yEnPausaSeCalma() {
         assertEquals(0, Pulse.lit(0f)); assertEquals(40, Pulse.lit(0.5f)); assertEquals(80, Pulse.lit(1.4f))

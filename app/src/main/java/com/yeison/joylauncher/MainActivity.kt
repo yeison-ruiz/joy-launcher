@@ -35,7 +35,10 @@ class MainActivity : ComponentActivity() {
         // Abierta de cero (no restaurada por Android ni de vuelta de Spotify): la intro va de primera
         val fresh = savedInstanceState == null && intent?.data?.scheme != "joylauncher"
         setContent {
-            HomeScreen(media = media, location = location, fresh = fresh)
+            // La misma letra en toda la app
+            androidx.compose.material3.ProvideTextStyle(androidx.compose.ui.text.TextStyle(fontFamily = com.yeison.joylauncher.ui.Neon.letter)) {
+                HomeScreen(media = media, location = location, fresh = fresh)
+            }
         }
     }
 

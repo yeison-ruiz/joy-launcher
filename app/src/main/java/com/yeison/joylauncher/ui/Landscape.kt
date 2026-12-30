@@ -41,9 +41,13 @@ import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
+/** Las pruebas miran la pantalla a la hora que quieran. */
+internal var forcedLight: JoyScene.Palette? = null
+
 /** La luz de esta hora. Se revisa cada minuto y solo cambia cada cinco. */
 @Composable
 fun rememberSceneLight(): JoyScene.Palette {
+    forcedLight?.let { return it }
     fun now() = Calendar.getInstance().let { JoyScene.at(it.get(Calendar.HOUR_OF_DAY) * 60 + it.get(Calendar.MINUTE)) }
     var p by remember { mutableStateOf(now()) }
     LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(60_000); p = now() } }
@@ -88,13 +92,13 @@ val JoyMic: ImageVector by lazy { ImageVector.Builder("JoyMic", 24.dp, 24.dp, 25
 private fun svg(d: String) = PathParser().parsePathString(d).toPath()
 
 /** Pinta una sola vez en una imagen, para después moverla sin volver a dibujar. */
-private fun bake(w: Int, h: Int, sx: Float, sy: Float, draw: DrawScope.() -> Unit): ImageBitmap {
+internal fun bake(w: Int, h: Int, sx: Float, sy: Float, draw: DrawScope.() -> Unit): ImageBitmap {
     val b = ImageBitmap(w.coerceAtLeast(1), h.coerceAtLeast(1))
     CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, Canvas(b), Size(w.toFloat(), h.toFloat())) { withTransform({ scale(sx, sy, Offset.Zero) }) { draw() } }
     return b
 }
 
-private fun palm(x: Float, y: Float, h: Float, k: Float) = Path().apply {
+internal fun palm(x: Float, y: Float, h: Float, k: Float) = Path().apply {
     val top = x + 2 * k
     moveTo(x - 2 * k, y); quadraticTo(x, y - h / 2, top - k, y - h); lineTo(top + k, y - h); quadraticTo(x + 2.5f * k, y - h / 2, x + 2 * k, y); close()
     for (a in intArrayOf(-168, -140, -112, -84, -56, -28, -4, 18, 162)) {

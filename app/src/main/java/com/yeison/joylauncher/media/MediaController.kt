@@ -32,6 +32,9 @@ class MediaHub(private val context: Context) {
     private val _hasAccess = MutableStateFlow(false)
     val hasAccess: StateFlow<Boolean> = _hasAccess
 
+    /** Solo para las pruebas: como si estuviera sonando [np]. */
+    internal fun preview(np: NowPlaying) { _hasAccess.value = true; _state.value = np }
+
     private val manager = context.getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
     private val listenerComponent = ComponentName(context, MediaListenerService::class.java)
     private val handler = Handler(Looper.getMainLooper())
