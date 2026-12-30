@@ -12,7 +12,7 @@ import kotlin.math.hypot
  * El mapa las entrega en pedazos sueltos, a veces repetidos; aquí se vuelven una sola red.
  * Todo en metros alrededor de ([lat0], [lng0]).
  */
-class RoadGraph(lines: List<List<DoubleArray>>, val lat0: Double, val lng0: Double) {
+class RoadGraph(lines: List<List<DoubleArray>>, val lat0: Double, val lng0: Double, private val oneWay: Set<Int> = emptySet()) {
     private val kx = 111_320.0 * cos(Math.toRadians(lat0))
     private val nx = ArrayList<Double>()
     private val ny = ArrayList<Double>()
@@ -24,6 +24,8 @@ class RoadGraph(lines: List<List<DoubleArray>>, val lat0: Double, val lng0: Doub
         val len = hypot(bx - ax, by - ay)
         val heading = (Math.toDegrees(atan2(bx - ax, by - ay)) + 360) % 360
         lateinit var back: Edge
+        /** Por aquí se iría en contravía. */
+        var against = false
         fun x(s: Double) = ax + (bx - ax) * s / len
         fun y(s: Double) = ay + (by - ay) * s / len
         /** Metros desde el inicio del tramo hasta el punto más cercano a (px, py). */
@@ -45,10 +47,10 @@ class RoadGraph(lines: List<List<DoubleArray>>, val lat0: Double, val lng0: Doub
         return nx.size - 1
     }
 
-    private fun link(a: Int, b: Int) {
+    private fun link(a: Int, b: Int, single: Boolean = false) {
         if (a == b || out[a].any { it.b == b }) return
         val e = Edge(a, b, nx[a], ny[a], nx[b], ny[b]); val r = Edge(b, a, nx[b], ny[b], nx[a], ny[a])
-        e.back = r; r.back = e
+        e.back = r; r.back = e; r.against = single
         out[a] += e; out[b] += r
         // Para buscar tramos por zona
         val steps = (e.len / (GRID / 2)).toInt() + 1
@@ -94,7 +96,7 @@ class RoadGraph(lines: List<List<DoubleArray>>, val lat0: Double, val lng0: Doub
         for (s in segs) {
             s.cuts += 0.0; s.cuts += 1.0; s.cuts.sort()
             var prev = -1
-            for (t in s.cuts) { val n = node(s.ax + (s.bx - s.ax) * t, s.ay + (s.by - s.ay) * t); if (prev >= 0) link(prev, n); prev = n }
+            for (t in s.cuts) { val n = node(s.ax + (s.bx - s.ax) * t, s.ay + (s.by - s.ay) * t); if (prev >= 0) link(prev, n, s.line in oneWay); prev = n }
         }
         for (b in bridges) link(node(b[0], b[1]), node(b[2], b[3]))
     }

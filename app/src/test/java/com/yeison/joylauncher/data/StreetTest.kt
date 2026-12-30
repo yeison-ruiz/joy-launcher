@@ -139,6 +139,20 @@ class StreetTest {
         }
     }
 
+    @Test fun avenidaDeDosCalzadas_vaPorLaQueVaEnTuSentido() {
+        fun l(vararg q: Pair<Double, Double>) = q.map { (n, e) -> Sim.ll(n, e).let { doubleArrayOf(it.latitude, it.longitude) } }
+        // Subiendo se va por la derecha (oriente, e = 12); la otra calzada (e = 0) baja. Google viene corrido hacia la contraria
+        val g = RoadGraph(listOf(l(-50.0 to 12.0, 700.0 to 12.0), l(700.0 to 0.0, -50.0 to 0.0)), Sim.LAT0, Sim.LNG0, setOf(0, 1))
+        for (e in listOf(3.0, 6.0, 12.0)) {
+            val a = RouteAlign(RouteGeometry((0..60).map { Sim.ll(it * 10.0, e) }, emptyList())); a.update(0.0, g)
+            assertTrue("Google en $e: quedó en contravía", a.line(0.0).all { abs(Sim.east(it) - 12) < 1.0 })
+        }
+        // Una vía mal marcada no debe sacar la ruta de la única calle que hay
+        val only = RoadGraph(listOf(l(700.0 to 0.0, -50.0 to 0.0)), Sim.LAT0, Sim.LNG0, setOf(0))
+        val a = RouteAlign(RouteGeometry((0..60).map { Sim.ll(it * 10.0, 5.0) }, emptyList())); a.update(0.0, only)
+        assertTrue(a.line(0.0).all { abs(Sim.east(it)) < 1.0 })
+    }
+
     @Test fun elCarroVaSobreLaMismaLinea() {
         val (a, off) = winding(8.0, 2.0)
         val geo = RouteGeometry(a.line(0.0), emptyList())

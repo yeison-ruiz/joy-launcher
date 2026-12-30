@@ -82,19 +82,25 @@ internal fun routeColor(key: String): Pair<String, String> = when (key) {
     else -> "#3F8CFF" to "#2F7DF6"
 }
 
+/** Una calle del mapa. [oneWay]: solo se anda en el orden de sus puntos. */
+private class Road(val pts: List<DoubleArray>, val oneWay: Boolean) {
+    val key = pts.first().let { a -> pts.last().let { b -> "%.5f,%.5f|%.5f,%.5f|%d".format(java.util.Locale.US, a[0], a[1], b[0], b[1], pts.size) } }
+}
+
 /**
  * Calles que el mapa ya dibujó alrededor de un punto y a lo largo de [path] (sin internet). Sin ciclorrutas, senderos
  * ni carril de TransMilenio. Las vías internas de conjuntos sí cuentan: por ahí también pasan rutas.
  */
-private fun roadsAround(m: MapLibreMap, lat: Double, lng: Double, path: List<LatLng>, w: Int, h: Int): List<List<DoubleArray>> {
+private fun roadsAround(m: MapLibreMap, lat: Double, lng: Double, path: List<LatLng>, w: Int, h: Int): List<Road> {
     if (m.cameraPosition.zoom < 14.5) return emptyList()      // desde tan lejos no se dibujan todas
-    val lines = ArrayList<List<DoubleArray>>()
-    fun add(l: List<Point>) { lines += l.map { doubleArrayOf(it.latitude(), it.longitude()) } }
+    val lines = ArrayList<Road>()
+    fun add(l: List<Point>, way: Int) { lines += Road((if (way < 0) l.reversed() else l).map { doubleArrayOf(it.latitude(), it.longitude()) }, way != 0) }
     fun look(p: android.graphics.PointF, r: Float) {
         if (p.x < -r || p.y < -r || p.x > w + r || p.y > h + r) return
         for (f in m.queryRenderedFeatures(RectF(p.x - r, p.y - r, p.x + r, p.y + r), "c1", "c2", "c3", "c4")) {
             if (f.hasProperty("class") && f.getStringProperty("class") == "busway") continue
-            when (val g = f.geometry()) { is LineString -> add(g.coordinates()); is MultiLineString -> g.coordinates().forEach { add(it) }; else -> {} }
+            val way = if (f.hasProperty("oneway")) runCatching { f.getNumberProperty("oneway").toInt() }.getOrDefault(0) else 0
+            when (val g = f.geometry()) { is LineString -> add(g.coordinates(), way); is MultiLineString -> g.coordinates().forEach { add(it, way) }; else -> {} }
         }
     }
     look(m.projection.toScreenLocation(MapLatLng(lat, lng)), 220f)
@@ -289,6 +295,7 @@ fun FreeMapPanel(
         val m = map ?: return@LaunchedEffect
         if (style == null) return@LaunchedEffect
         var policy = RoadQueryPolicy()
+        val along = LinkedHashMap<String, Road>()      // calles por donde pasa la ruta
         var kept = false
         var fresh: RouteAlign? = null; var tries = 0; var triedAt = 0L
         while (true) {
@@ -296,18 +303,26 @@ fun FreeMapPanel(
             val now = SystemClock.elapsedRealtime()
             val onRoute = pr != null && pr.offRouteMeters <= 25
             // Ruta recién puesta: se calca ya mismo, aunque estés parqueado, y se repite mientras el mapa termina de cargar
-            if (curAlign.value !== fresh) { fresh = curAlign.value; tries = 0; triedAt = 0L }
+            if (curAlign.value !== fresh) { fresh = curAlign.value; tries = 0; triedAt = 0L; along.clear() }
             if (fresh != null && onRoute && tries < 5 && now - triedAt > 1200) { tries++; triedAt = now; policy = RoadQueryPolicy() }
             if (l != null && policy.shouldQuery(now, l.latitude, l.longitude, RoadMatcher.roadCount, onRoute)) {
                 policy.queried(now, l.latitude, l.longitude)
                 val lines = runCatching { roadsAround(m, l.latitude, l.longitude, if (onRoute) curAlign.value?.ahead(pr!!.along).orEmpty() else emptyList(), view.width, view.height) }.getOrDefault(emptyList())
                 if (lines.isNotEmpty()) {
-                    withContext(Dispatchers.Default) { RoadMatcher.addLines(lines, l.latitude, l.longitude) }
+                    withContext(Dispatchers.Default) { RoadMatcher.addLines(lines.map { it.pts }, l.latitude, l.longitude) }
                     roadsReady = true
                     if (!kept) { kept = true; prefs.saveSpot(l.latitude, l.longitude) }
                 }
-                val al = curAlign.value; val net = RoadMatcher.roads
-                if (al != null && net != null && withContext(Dispatchers.Default) { al.update(curProgress.value?.along ?: 0.0, net) }) alignTick++
+                val al = curAlign.value
+                if (al != null && onRoute) {
+                    lines.forEach { along.remove(it.key); along[it.key] = it }
+                    while (along.size > 500) along.remove(along.keys.first())
+                    val roads = along.values.toList()
+                    val moved = withContext(Dispatchers.Default) {
+                        al.update(curProgress.value?.along ?: 0.0, com.yeison.joylauncher.data.RoadGraph(roads.map { it.pts }, l.latitude, l.longitude, roads.indices.filterTo(HashSet()) { roads[it].oneWay }))
+                    }
+                    if (moved) alignTick++
+                }
             }
             delay(500)
         }

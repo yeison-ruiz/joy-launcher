@@ -89,7 +89,9 @@ class RouteAlign(private val geo: RouteGeometry) {
                 val s = e.project(x, y); val dx = e.x(s) - x; val dy = e.y(s) - y
                 // Lo ya calcado se respeta: que la línea no brinque de una calle a otra mientras andas
                 val moved = if (on[i]) 0.06 * hypot(dx - ox[i], dy - oy[i]) else 0.0
-                l += Spot(e, dx, dy, hypot(dx, dy) / 10 + diff / 40 + moved)
+                // En una avenida de doble calzada, la que va en tu sentido
+                val wrong = if ((if (t > 90) e.back else e).against) 1.3 else 0.0
+                l += Spot(e, dx, dy, hypot(dx, dy) / 10 + diff / 40 + moved + wrong)
             }
             l.sortBy { it.cost }
             (if (l.size > 7) l.subList(0, 7).toMutableList() else l).also { it += Spot(null, 0.0, 0.0, NONE) }
@@ -172,8 +174,8 @@ class RouteAlign(private val geo: RouteGeometry) {
         return p(along) to (if (RouteGeometry.dist(a, b) > 1) RouteGeometry.bearing(a, b).toDouble() else geo.at(along.coerceIn(0.0, geo.total), 0.0).bearing.toDouble())
     }
 
-    /** Puntos de la ruta cada [every] metros, para pedirle al mapa las calles por donde pasa. */
-    fun ahead(along: Double, every: Double = 60.0): List<LatLng> = (0..(AHEAD / every).toInt()).map { along + it * every }.filter { it <= geo.total }.map { geo.at(it, 0.0).snapped }
+    /** Puntos de la ruta que faltan por calcar, cada [every] metros, para pedirle al mapa las calles por donde pasa. */
+    @Synchronized     fun ahead(along: Double, every: Double = 60.0): List<LatLng> = (0..(AHEAD / every).toInt()).map { along + it * every }.filter { it <= geo.total && !on[(it / STEP).toInt().coerceIn(0, n - 1)] }.map { geo.at(it, 0.0).snapped }
 
     /** Lo que se pinta desde [from] metros: calcado de la calle donde ya se conoce; lejos, con menos puntos para no recargar la pantalla. */
     @Synchronized fun line(from: Double, to: Double = geo.total): List<LatLng> {
@@ -201,7 +203,7 @@ class RouteAlign(private val geo: RouteGeometry) {
 
     private companion object {
         const val STEP = 6.0
-        const val AHEAD = 420.0
+        const val AHEAD = 800.0
         const val REACH = 24.0
         const val NONE = 2.6           // seguir sin calle: solo si de verdad no hay ninguna que cuadre
         const val FADE = 10.0
