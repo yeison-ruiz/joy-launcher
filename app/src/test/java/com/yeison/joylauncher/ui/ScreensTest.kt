@@ -12,6 +12,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.TurnRight
 import androidx.compose.runtime.Composable
@@ -163,6 +166,20 @@ class ScreensTest {
         shot("buscar") { Split(2) }
         shot("microfonos", 700) { Row(Modifier.fillMaxSize().drawBehind { drawRect(Color(0xFF0B0F18)) }, androidx.compose.foundation.layout.Arrangement.SpaceEvenly, androidx.compose.ui.Alignment.CenterVertically) { MicButton(160.dp, false, {}); MicButton(160.dp, true, {}) } }
         Spotify.disconnect(c)
+    }
+
+    /** La barra de Joy en el carro (400) y en el celular (338, corta para no tapar el carro), a varias horas. */
+    @Test fun barraDeJoy() {
+        loadArt = { id -> android.graphics.BitmapFactory.decodeFile("src/main/res/drawable-xhdpi/" + when (id) { com.yeison.joylauncher.R.drawable.joy_casa -> "joy_casa"; com.yeison.joylauncher.R.drawable.joy_gas -> "joy_gas"; else -> "joy_com" } + ".webp").asImageBitmap() }
+        @Composable fun Bar(w: Int, light: com.yeison.joylauncher.data.JoyScene.Palette, listening: Boolean = false, heard: String = "", msg: String? = null) =
+            AssistantBar(listening, heard, msg, false, false, null, {}, {}, {}, {}, Modifier.width(w.dp), light)
+        val s = com.yeison.joylauncher.data.JoyScene
+        shot("barra", 700) { androidx.compose.foundation.layout.Column(Modifier.fillMaxSize().drawBehind { drawRect(Color(0xFF333E72)) }.padding(20.dp), androidx.compose.foundation.layout.Arrangement.SpaceBetween) {
+            Row(Modifier.fillMaxWidth(), androidx.compose.foundation.layout.Arrangement.SpaceBetween) { Bar(400, s.SUNSET); Bar(338, s.NIGHT) }
+            Row(Modifier.fillMaxWidth(), androidx.compose.foundation.layout.Arrangement.SpaceBetween) { Bar(400, s.DAY, true, "vamos para la casa"); Bar(338, s.DAWN, true) }
+            Row(Modifier.fillMaxWidth(), androidx.compose.foundation.layout.Arrangement.SpaceBetween) { Bar(400, s.SUNSET, msg = "Encontré 5 restaurantes cerca, dime cuál o toca uno en la lista"); Bar(338, s.DAY) }
+        } }
+        loadArt = null
     }
 
     @Test fun elEcualizador_marcaPorDondeVa_yEnPausaSeCalma() {

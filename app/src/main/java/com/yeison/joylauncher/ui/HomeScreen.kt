@@ -129,6 +129,7 @@ import com.yeison.joylauncher.data.WeatherApi
 import com.yeison.joylauncher.media.MediaHub
 import com.yeison.joylauncher.media.NowPlaying
 import kotlinx.coroutines.Dispatchers
+import com.yeison.joylauncher.R
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
@@ -1450,10 +1451,10 @@ fun HomeScreen(media: MediaHub, location: LocationHub, fresh: Boolean = false) {
                         onMic = { if (listening) { listener.stop(); listening = false } else startListening() },
                         onHome = { execute(Command.GoFavorite(Favorites.Kind.HOME)) },
                         onNearby = { what -> scope.launch { findNearby(what) } },
-                        // A la derecha del velocímetro y el clima, sin montarse encima
+                        // A la derecha del velocímetro y el clima, sin montarse encima ni tapar el carro
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
-                            .padding(start = (boardW + 28f).dp, end = 14.dp, bottom = 14.dp)
+                            .padding(start = com.yeison.joylauncher.data.JoyScene.start(boardW, mapW).dp, end = 14.dp, bottom = 14.dp)
                     )
                 }
                 if (nearbyPlaces == null) {
@@ -2428,7 +2429,7 @@ private fun weatherIcon(w: Weather): ImageVector = when (w.code) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun AssistantBar(
+internal fun AssistantBar(
     listening: Boolean,
     heard: String,
     message: String?,
@@ -2440,119 +2441,69 @@ private fun AssistantBar(
     onHome: () -> Unit,
     onNearby: (String) -> Unit,
     modifier: Modifier,
+    light: com.yeison.joylauncher.data.JoyScene.Palette = rememberSceneLight(),
 ) {
-    val blue = Color(0xFF3E7BFA)
-    val mint = Color(0xFF6EE7B7)
-    val dim = Color(0xFF56627A)
-    val label = when {
-        listening -> "TE ESCUCHO"
-        else -> "JOY"
-    }
-    val text = when {
-        listening -> heard.ifBlank { "Dime a dónde vamos…" }.let { if (heard.isNotBlank()) "“$it”" else it }
-        message != null -> message
-        wakeOn && wakeInfo != null -> wakeInfo
-        else -> "¿A dónde vamos, Yeison?"
-    }
-    // Las animaciones solo corren mientras te escucha: en reposo no gasta procesador
-    var pulse by remember { mutableStateOf(0f) }
-    var t by remember { mutableStateOf(0f) }
+    // El botón que acabas de pedir, tocando o hablando: se ilumina y el carrito arranca unos segundos
+    var chosen by remember { mutableStateOf(-1) }
+    var going by remember { mutableStateOf(0) }
+    val said = rememberUpdatedState(heard)
+    var wasListening by remember { mutableStateOf(false) }
     LaunchedEffect(listening) {
-        if (!listening) { pulse = 0f; return@LaunchedEffect }
-        val start = withFrameNanos { it }
-        while (true) {
-            withFrameNanos { n ->
-                val ms = (n - start) / 1_000_000f
-                t = ms / 1000f
-                val ph = (ms / 650f) % 2f
-                pulse = if (ph < 1f) ph else 2f - ph
-            }
-        }
+        if (listening) { wasListening = true; chosen = -1; going = 0 }
+        else if (wasListening) { wasListening = false; if (said.value.isNotBlank()) { chosen = com.yeison.joylauncher.data.JoyScene.chip(said.value); going++ } }
     }
+    LaunchedEffect(going) { if (going > 0) { delay(4000); going = 0; chosen = -1 } }
+    val motion = rememberSceneMotion(listening, going > 0)
+    fun pick(i: Int, act: () -> Unit) { chosen = i; going++; act() }
     val pill = RoundedCornerShape(40.dp)
-    Column(modifier.widthIn(max = 400.dp).fillMaxWidth()) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .height(80.dp)
-                .shadow(20.dp, pill, ambientColor = Color(0x66000000), spotColor = Color(0x66000000))
-                .clip(pill)
-                .background(Color(0xFA0F1319))
-                .border(1.dp, if (listening) Color(0xFF2A4A8F) else Color(0xFF1B212B), pill)
-                .combinedClickable(onClick = onMic, onLongClick = onToggleWake)
-                .padding(start = 14.dp, end = 7.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (listening) {
-                // Ondas de voz de colores
-                val cols = listOf(blue, Color(0xFF5B8CFF), Color(0xFF8FB4FF), mint, Color(0xFF8FB4FF), Color(0xFF5B8CFF), blue)
-                Canvas(Modifier.size(width = 46.dp, height = 40.dp)) {
-                    val n = cols.size
-                    val w = size.width / (n * 2 - 1)
-                    for (i in 0 until n) {
-                        val wave = kotlin.math.abs(kotlin.math.sin(t * 6f + i * 0.9f))
-                        val h = size.height * (0.2f + 0.8f * wave)
-                        drawRoundRect(
-                            cols[i],
-                            topLeft = Offset(i * 2 * w, (size.height - h) / 2),
-                            size = androidx.compose.ui.geometry.Size(w, h),
-                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(w / 2, w / 2)
-                        )
-                    }
-                }
-            } else {
-                // Orbe de Joy: anillo azul con centro encendido
-                Canvas(Modifier.size(44.dp)) {
-                    val sw = 4.dp.toPx()
-                    val inset = sw / 2 + 1.dp.toPx()
-                    val arc = androidx.compose.ui.geometry.Size(size.width - inset * 2, size.height - inset * 2)
-                    drawArc(Color(0xFF161C25), 0f, 360f, false, Offset(inset, inset), arc,
-                        style = androidx.compose.ui.graphics.drawscope.Stroke(sw))
-                    drawArc(Color(0xFF8FB4FF), -90f, 95f, false, Offset(inset, inset), arc,
-                        style = androidx.compose.ui.graphics.drawscope.Stroke(sw, cap = androidx.compose.ui.graphics.StrokeCap.Round))
-                    drawCircle(blue, 9.dp.toPx(), center)
-                }
-            }
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(label, color = if (listening) Color(0xFF8FB4FF) else dim, fontSize = 11.sp, letterSpacing = 1.5.sp, lineHeight = 13.sp)
-                    if (wakeOn && wakeReady && !listening) {
-                        Spacer(Modifier.width(6.dp))
-                        Box(Modifier.size(6.dp).clip(CircleShape).background(mint))
-                    }
-                }
-                Text(text, color = Color.White, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, lineHeight = 20.sp)
-            }
-            Spacer(Modifier.width(8.dp))
-            MicButton(66.dp, listening, null, if (listening) "Dejar de escuchar" else "Hablar", if (listening) Icons.Rounded.Stop else Icons.Rounded.Mic)
+    BoxWithConstraints(modifier.widthIn(max = 400.dp).fillMaxWidth()) {
+        val tight = maxWidth < 380.dp
+        val label = if (listening) "TE ESCUCHO" else "JOY"
+        val idle = !listening && message == null && !(wakeOn && wakeInfo != null)
+        val text = when {
+            listening -> if (heard.isNotBlank()) "“$heard”" else if (tight) "Dime…" else "Dime a dónde vamos…"
+            message != null -> message
+            wakeOn && wakeInfo != null -> wakeInfo
+            else -> if (tight) "¿A dónde vamos?" else "¿A dónde vamos, Yeison?"
         }
-        Spacer(Modifier.height(8.dp))
-        // Accesos rápidos
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            QuickChip("Casa", Icons.Rounded.Home, Modifier.weight(1f), onHome)
-            QuickChip("Gasolina", Icons.Rounded.LocalGasStation, Modifier.weight(1f)) { onNearby("gasolineras") }
-            QuickChip("Comer", Icons.Rounded.Restaurant, Modifier.weight(1f)) { onNearby("restaurantes") }
+        Column {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .height(80.dp)
+                    .shadow(14.dp, pill, ambientColor = Color(0x66000000), spotColor = Color(0x66000000))
+                    .clip(pill)
+                    .joyLandscape(light, motion)
+                    .combinedClickable(onClick = onMic, onLongClick = onToggleWake)
+                    .padding(start = 15.dp, end = 7.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(Modifier.size(44.dp).joyRing(light, motion))
+                Spacer(Modifier.width(13.dp))
+                Column(Modifier.weight(1f).padding(bottom = 10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(label, color = Color(light.accent), fontSize = 11.sp, letterSpacing = 2.sp, lineHeight = 13.sp, fontWeight = FontWeight.SemiBold, fontFamily = Neon.letter)
+                        if (wakeOn && wakeReady && !listening) {
+                            Spacer(Modifier.width(6.dp))
+                            Box(Modifier.size(6.dp).clip(CircleShape).background(Color(light.accent)))
+                        }
+                    }
+                    Text(text, color = Color.White, fontSize = if (idle) 18.sp else 15.sp, lineHeight = if (idle) 23.sp else 18.sp, fontWeight = FontWeight.Medium, fontFamily = Neon.letter,
+                        maxLines = if (idle) 1 else 2, overflow = TextOverflow.Ellipsis)
+                }
+                Spacer(Modifier.width(8.dp))
+                MicButton(66.dp, listening, null, if (listening) "Dejar de escuchar" else "Hablar", light, motion)
+            }
+            Spacer(Modifier.height(8.dp))
+            // Accesos rápidos
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                fun lit(i: Int) = if (chosen < 0) 0 else if (chosen == i) 1 else -1
+                val chip = Modifier.weight(1f).height(46.dp)
+                SceneChip("Casa", R.drawable.joy_casa, lit(0), chip) { pick(0, onHome) }
+                SceneChip("Gasolina", R.drawable.joy_gas, lit(1), chip) { pick(1) { onNearby("gasolineras") } }
+                SceneChip("Comer", R.drawable.joy_com, lit(2), chip) { pick(2) { onNearby("restaurantes") } }
+            }
         }
-    }
-}
-
-@Composable
-private fun QuickChip(label: String, icon: ImageVector, modifier: Modifier, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(16.dp)
-    Row(
-        modifier
-            .height(44.dp)
-            .clip(shape)
-            .background(Color(0xFA0F1319))
-            .border(1.dp, Color(0xFF1B212B), shape)
-            .clickable(onClick = onClick),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(icon, null, tint = Color(0xFF6EE7B7), modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(7.dp))
-        Text(label, color = Color(0xFFCFD6E3), fontSize = 14.sp)
     }
 }
 

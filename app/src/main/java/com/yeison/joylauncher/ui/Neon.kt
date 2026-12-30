@@ -7,16 +7,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,32 +54,28 @@ fun NeonButton(icon: ImageVector, label: String, size: Dp, color: Color, onClick
     }
 }
 
-/** Los colores de la voz: del azul de navegar al rojo de la música. */
-private val Voice = listOf(Neon.Blue, Color(0xFF7A3DF0), Neon.Red)
-
 /**
- * El micrófono de Joy, el mismo en toda la app: grande, con los dos colores y un aro que lo separa del fondo.
- * Mientras te escucha salen ondas de él; en reposo no se anima nada. [onClick] null: lo toca el que lo contiene.
+ * El micrófono de Joy, el mismo en toda la app: el sol del paisaje (de noche, la luna).
+ * Mientras te escucha le salen rayos; en reposo no se anima nada. [onClick] null: lo toca el que lo contiene.
+ * [motion]: si va en la barra, se mueve al mismo tiempo que el paisaje.
  */
 @Composable
-fun MicButton(size: Dp, listening: Boolean, onClick: (() -> Unit)?, label: String = "Hablar", icon: ImageVector = Icons.Rounded.Mic) {
-    var t by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(listening) {
-        t = 0f; if (!listening) return@LaunchedEffect
-        val start = withFrameNanos { it }
-        while (true) withFrameNanos { t = (it - start) / 1_600_000_000f }
-    }
+fun MicButton(size: Dp, listening: Boolean, onClick: (() -> Unit)?, label: String = "Hablar", light: com.yeison.joylauncher.data.JoyScene.Palette = rememberSceneLight(), motion: SceneMotion? = null) {
+    val m = motion ?: rememberSceneMotion(listening, false)
     Box((if (onClick != null) Modifier.press(onClick) else Modifier).size(size).drawBehind {
-        val r = this.size.minDimension / 2
-        if (listening) for (k in 0..1) {
-            val p = (t + k * 0.5f) % 1f
-            drawCircle(Brush.linearGradient(Voice), r * (1f + 0.42f * p), alpha = 0.45f * (1f - p))
-        } else drawCircle(Brush.radialGradient(0f to Voice[1].copy(alpha = 0.55f), 0.6f to Voice[1].copy(alpha = 0.3f), 1f to Color.Transparent, center = center, radius = r * 1.4f), r * 1.4f)
-        drawCircle(Brush.linearGradient(Voice), r)
-        // Brillo arriba y aro fino: se ve como un botón y no como un dibujo plano
-        drawCircle(Brush.verticalGradient(0f to Color(0x47FFFFFF), 0.55f to Color.Transparent), r)
-        drawCircle(Color(0x73FFFFFF), r - 1.dp.toPx(), style = Stroke(2.dp.toPx()))
-    }, contentAlignment = Alignment.Center) { Icon(icon, label, tint = Color.White, modifier = Modifier.size(size * 0.54f)) }
+        val r = this.size.minDimension / 2; val v = m.voice
+        if (v > .02f) for (a in 0 until 360 step 15) rotate(a.toFloat()) {
+            val out = r * (1.1f + .1f * Math.abs(Math.sin(m.t * 6.0 + a * .13)).toFloat())
+            drawLine(Color(light.ring), androidx.compose.ui.geometry.Offset(center.x, center.y - r * 1.05f), androidx.compose.ui.geometry.Offset(center.x, center.y - out), r * .054f, androidx.compose.ui.graphics.StrokeCap.Round, alpha = v)
+        }
+        drawCircle(Color(light.ring), r)
+        val d = r * .925f; drawCircle(Color(light.disc), d)
+        // Las franjas del atardecer
+        val clip = androidx.compose.ui.graphics.Path().apply { addOval(androidx.compose.ui.geometry.Rect(center, d)) }
+        clipPath(clip) {
+            for ((y, h) in listOf(.28f to .055f, .43f to .1f, .625f to .4f)) drawRect(Color(light.stripe), androidx.compose.ui.geometry.Offset(center.x - r, center.y + r * y), androidx.compose.ui.geometry.Size(2 * r, r * h))
+        }
+    }, contentAlignment = Alignment.Center) { Icon(JoyMic, label, tint = Color(light.mic), modifier = Modifier.size(size * 0.56f)) }
 }
 
 /** El ecualizador alrededor de la carátula. Las rayas rojas marcan por dónde va la canción. */
