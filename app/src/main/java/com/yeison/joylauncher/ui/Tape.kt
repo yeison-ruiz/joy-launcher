@@ -75,11 +75,9 @@ internal fun SendTripDialog(onClose: () -> Unit) {
     var ready by remember { mutableStateOf(false) }
     var address by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) { file = withContext(Dispatchers.IO) { runCatching { TripLog.export(c) }.getOrNull() }; ready = true }
-    DisposableEffect(file) {
-        val share = file?.let { TripShare(it) }
-        val t = Thread { address = share?.start() }.apply { start() }
-        onDispose { runCatching { t.join(500) }; share?.stop() }
-    }
+    val share = remember(file) { file?.let { TripShare(it) } }
+    LaunchedEffect(share) { if (share != null) address = withContext(Dispatchers.IO) { share.start() } }
+    DisposableEffect(share) { onDispose { share?.stop() } }
     Box(Modifier.fillMaxSize().background(Color(0xAA000000)).clickable(onClick = onClose), contentAlignment = Alignment.Center) {
         Column(
             Modifier.padding(16.dp).widthIn(max = 520.dp).clip(RoundedCornerShape(22.dp)).background(Color(0xFF17181C)).clickable(enabled = false) {}.verticalScroll(rememberScrollState()).padding(22.dp),

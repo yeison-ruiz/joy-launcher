@@ -140,11 +140,12 @@ class TripShare(private val file: File) {
 
     /** @return la dirección para escribir en el celular, o null si la pantalla no está en ninguna red. */
     fun start(): String? = runCatching {
-        val ip = java.net.NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp && !it.isLoopback }.sortedBy { if (it.name.startsWith("wlan")) 0 else 1 }
-            .flatMap { it.inetAddresses.toList() }.firstOrNull { it is java.net.Inet4Address && it.isSiteLocalAddress } ?: return null
-        val s = java.net.ServerSocket(8080, 4, ip); server = s
+        val ip = java.net.NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp && !it.isLoopback }.filter { !it.name.startsWith("rmnet") && !it.name.startsWith("dummy") }.sortedBy { if (it.name.startsWith("wlan")) 0 else 1 }
+            .flatMap { it.inetAddresses.toList() }.firstOrNull { it is java.net.Inet4Address && !it.isLinkLocalAddress } ?: return null
+        // Si otra app ya usa ese puerto, se prueba con otro
+        val s = listOf(8080, 8181, 0).firstNotNullOf { p -> runCatching { java.net.ServerSocket(p, 4, ip) }.getOrNull() }; server = s
         Thread({ while (!s.isClosed) runCatching { s.accept().use { serve(it) } } }, "mandar-viaje").apply { isDaemon = true }.start()
-        "${ip.hostAddress}:8080/$code"
+        "${ip.hostAddress}:${s.localPort}/$code"
     }.getOrNull()
 
     private fun serve(c: java.net.Socket) {
