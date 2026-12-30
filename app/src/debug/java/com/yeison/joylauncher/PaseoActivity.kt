@@ -76,9 +76,14 @@ class PaseoActivity : ComponentActivity() {
             val route = remember(pts) { pts?.takeIf { withRoute }?.let { RouteInfo(it, 600, 3000, traffic = RouteGeometry(it, emptyList()).let { g ->
                 fun near(m: Double) = it.indices.firstOrNull { i -> g.alongAt(i) >= m } ?: it.lastIndex
                 listOf(com.yeison.joylauncher.data.TrafficSpan(near(skip + 330), near(skip + 850), "TRAFFIC_JAM")) }) } }
-            FreeMapPanel(location = loc, is3D = !intent.getBooleanExtra("plano", false), follow = true, onUserMoved = {}, route = route,
-                picks = if (intent.getBooleanExtra("sitios", false)) listOf(LatLng(4.541, -75.669), LatLng(4.53, -75.69), LatLng(4.55, -75.66)) else emptyList(),
-                destination = route?.let { Place("Destino", "", it.points.last()) }, progress = prog, progressAt = at, speedKmh = kmh, onMap = { mv, m ->
+            // "Vamos al Estadio Centenario": 0 = nada, 1 = lista de sitios visto de lejos, 2 = ya con destino (y la lista todavía abierta), 3 = lista cerrada
+            var step by remember { mutableStateOf(0) }
+            val voice = intent.getBooleanExtra("voz", false)
+            val sites = remember { listOf(LatLng(4.5155, -75.7015), LatLng(4.541, -75.669)) }
+            LaunchedEffect(Unit) { if (voice) { delay(9000); step = 1; delay(9000); step = 2; delay(9000); step = 3 } }
+            FreeMapPanel(location = loc, is3D = !intent.getBooleanExtra("plano", false), follow = step != 1, onUserMoved = {}, route = if (voice && step < 2) null else route,
+                picks = if (intent.getBooleanExtra("sitios", false) || step == 1 || step == 2) sites else emptyList(),
+                destination = route?.takeIf { !voice || step >= 2 }?.let { Place("Destino", "", it.points.last()) }, progress = if (voice && step < 2) null else prog, progressAt = at, speedKmh = kmh, onMap = { mv, m ->
                     var n = 0; var cpu = 0.0; var gl = 0.0; var last: org.maplibre.android.maps.RenderingStats? = null; var t0 = SystemClock.elapsedRealtime()
                     val hide = intent.getStringExtra("sin")?.split(",").orEmpty()
                     mv.addOnDidFinishRenderingFrameListener(org.maplibre.android.maps.MapView.OnDidFinishRenderingFrameWithStatsListener { _, st ->

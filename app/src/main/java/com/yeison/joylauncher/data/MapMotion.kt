@@ -12,6 +12,12 @@ data class Cam(val lat: Double, val lng: Double, val zoom: Double, val tilt: Dou
     fun near(o: Cam) = abs(lat - o.lat) < 2e-7 && abs(lng - o.lng) < 2e-7 && abs(zoom - o.zoom) < 0.002 && abs(tilt - o.tilt) < 0.05 &&
         abs(Angle.diff(bearing, o.bearing)) < 0.05 && abs(left - o.left) < 0.5 && abs(top - o.top) < 0.5 && abs(bottom - o.bottom) < 0.5
 
+    /** ¿El mapa quedó mirando otra cosa? (alguien más movió la cámara: hay que volver a donde vas) */
+    fun lost(realLat: Double, realLng: Double, realZoom: Double): Boolean {
+        val dy = (realLat - lat) * 110_540.0; val dx = (realLng - lng) * 111_320.0 * cos(Math.toRadians(lat))
+        return abs(realZoom - zoom) > 0.3 || dx * dx + dy * dy > 60.0 * 60.0
+    }
+
     fun toward(o: Cam, k: Double): Cam {
         fun m(a: Double, b: Double) = a + (b - a) * k
         return Cam(m(lat, o.lat), m(lng, o.lng), m(zoom, o.zoom), m(tilt, o.tilt), Angle.mix(bearing, o.bearing, k), m(left, o.left), m(top, o.top), m(bottom, o.bottom))

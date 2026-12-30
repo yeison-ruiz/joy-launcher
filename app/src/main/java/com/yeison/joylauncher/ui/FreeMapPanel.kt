@@ -401,13 +401,16 @@ fun FreeMapPanel(
                 if (go) {
                     val goal = Cam(pose.lat, pose.lng, motion.zoom(now), if (d3) load.tilt(TILT) else 0.0, if (d3) motion.viewBearing(now) else 0.0,
                         left.toDouble(), if (d3) h * TOP else 0.0, if (d3) h * BOTTOM else 0.0)
-                    if (last != null && (!wasFollowing || was3D != d3 || wasTilt != goal.tilt || wasLeft != left || wasH != h)) {
+                    // Seguro: si te estamos siguiendo y el mapa aparece en otra parte o de lejos, se vuelve a ti
+                    val real = m.cameraPosition
+                    val lost = catching == null && last?.let { l -> real.target?.let { l.lost(it.latitude, it.longitude, real.zoom) } } == true
+                    if (last != null && (lost || !wasFollowing || was3D != d3 || wasTilt != goal.tilt || wasLeft != left || wasH != h)) {
                         val c = m.cameraPosition; val p = c.padding
                         catching = c.target?.let { CamCatch(Cam(it.latitude, it.longitude, c.zoom, c.tilt, c.bearing, p?.getOrNull(0) ?: 0.0, p?.getOrNull(1) ?: 0.0, p?.getOrNull(3) ?: 0.0), now) }
                     }
                     if (catching?.done(now) == true) catching = null
                     val cam = catching?.mix(goal, now) ?: goal
-                    if (last?.near(cam) != true || !wasFollowing) {
+                    if (last?.near(cam) != true || !wasFollowing || lost) {
                         m.moveCamera(org.maplibre.android.maps.JoyTilt.to(cam.lat, cam.lng, cam.zoom, cam.tilt, cam.bearing, doubleArrayOf(cam.left, cam.top, 0.0, cam.bottom)))
                         last = cam
                     }
@@ -417,9 +420,10 @@ fun FreeMapPanel(
                 } else bearing = m.cameraPosition.bearing
                 wasFollowing = go
                 if (!locked) m.projection.toScreenLocation(MapLatLng(pose.lat, pose.lng)).let { x = it.x; y = it.y }
-                val unit = h / 600f * CarSize.of(size.value, d3) / 18f
+                val flat = m.cameraPosition.tilt < 25       // visto desde arriba el carro va pequeño, para no tapar las calles
+                val unit = h / 600f * CarSize.of(size.value, !flat) / 18f
                 car.creditsLeft = 14f * ctx.resources.displayMetrics.density + left
-                car.place(x, y, pose.heading, bearing, m.cameraPosition.tilt < 25, unit)
+                car.place(x, y, pose.heading, bearing, flat, unit)
             }
         }
     }

@@ -144,6 +144,12 @@ class FreeMapTest {
         assertNull(RoadSigns.rain(geo, rain, stops[3].meters)); assertNull(RoadSigns.rain(geo, null, 0.0))
     }
 
+    @Test fun siElMapaQuedaArriba_seDaCuenta_yNoSeConfundeAndando() {
+        val c = Cam(4.535, -75.68, 18.0, 62.0, 90.0, 0.0, 276.0, 24.0)
+        assertTrue("De lejos", c.lost(4.535, -75.68, 12.6)); assertTrue("En otra parte", c.lost(4.545, -75.68, 18.0))
+        assertFalse(c.lost(4.535, -75.68, 18.0)); assertFalse("Un cuadro de atraso a 100 km/h", c.lost(4.535 + 3 / 110_540.0, -75.68, 17.98))
+    }
+
     @Test fun descargas_dentroDeLasReglas() {
         val zone = listOf(OfflineMaps.box(4.535, -75.675, 12.0))
         assertEquals("Tu zona va con todo el detalle", 14, OfflineMaps.detail(zone))
