@@ -62,13 +62,14 @@ object VoiceText {
     }
     private fun say(d: String) = if (d.length > 9 || (d.length > 1 && d[0] == '0')) d.map { ONES[it - '0'] }.joinToString(" ") else number(d.toLong())
 
+    private val ALONE = Regex("^En [\\p{L} ]{2,34} metros$")
     private val HEAD = Regex("^(En (?:un|[\\p{L} ]{2,34}?) (?:metros|kilómetros?)(?: coma [\\p{L} ]+ kilómetros)?), (.+)$")
     /**
      * Lo parte en frases: suena apenas esté lista la primera, y las que se repiten ("En doscientos metros") se guardan una sola vez.
      */
     fun pieces(raw: String): List<String> = clean(raw).split(Regex("(?<=[.!?;:])\\s+")).flatMap { s ->
         val h = HEAD.find(s)
-        if (h != null) listOf(h.groupValues[1] + ",", h.groupValues[2].replaceFirstChar { it.uppercase() }) else listOf(s)
+        if (h != null) listOf(h.groupValues[1] + ",", h.groupValues[2].replaceFirstChar { it.uppercase() }) else if (ALONE.matches(s)) listOf("$s,") else listOf(s)
     }.flatMap { s -> if (s.length <= 150) listOf(s) else wrap(s) }.map { it.trim() }.filter { p -> p.any { it.isLetter() } }
 
     /** Una frase larguísima se corta en las comas (o en un espacio). */

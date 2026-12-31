@@ -107,6 +107,15 @@ object VoicePack {
     }
 }
 
+/** La voz natural ocupa unos 350 MB mientras trabaja. En una pantalla de 2 GB, primero están el mapa y la música. */
+object VoiceRoom {
+    private const val MB = 1024 * 1024L
+    /** ¿Cabe sin que Android tenga que cerrar otra app? [floor]: donde Android empieza a cerrarlas. */
+    fun fits(free: Long, floor: Long) = free > floor + 380 * MB
+    /** Ya cargada y quieta: ¿la suelto? */
+    fun letGo(idleMs: Long, free: Long, floor: Long) = idleMs > 12 * 60_000L || (idleMs > 30_000L && free < floor + 150 * MB)
+}
+
 /** Lo que la voz natural ya dijo o preparó, guardado como sonido. Lo comparten la app y el servicio de voz. */
 class VoiceCache(dir: File, private val max: Long = 90_000_000L) {
     constructor(c: Context) : this(File(VoicePack.home(c), "dicho"))
@@ -128,10 +137,19 @@ class VoiceCache(dir: File, private val max: Long = 90_000_000L) {
         get() = runCatching { pace.readText().toFloat() }.getOrNull()?.takeIf { it > 0f }
         set(v) { runCatching { pace.writeText(v.toString()) } }
 
-    /** Cuánto se demoraría en empezar a hablar, en ms. 0 = ya lo tiene guardado. */
+    /** Por qué no está hablando la voz natural, para verlo en Ajustes. */
+    var note: String
+        get() = runCatching { File(home.parentFile, "nota").readText() }.getOrDefault("")
+        set(v) { if (v != note) runCatching { File(home.parentFile, "nota").writeText(v) } }
+
+    /** El silencio más largo que quedaría (al empezar o en la mitad), en ms. 0 = sale de corrido. */
     fun startsIn(pieces: List<String>): Long {
-        val p = pieces.firstOrNull() ?: return 0
-        if (has(p)) return 0
-        return ((rhythm ?: return 1_500) * (0.9f + p.length * 0.066f) * 1000).toLong()
+        val r = rhythm; var made = 0f; var played = 0f; var gap = 0f
+        for (p in pieces) {
+            val s = 0.9f + p.length * 0.066f
+            if (!has(p)) made += if (r == null) 1.5f else r * s
+            gap = maxOf(gap, made - played); played += s
+        }
+        return (gap * 1000).toLong()
     }
 }

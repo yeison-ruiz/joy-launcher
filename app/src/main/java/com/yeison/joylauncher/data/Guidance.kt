@@ -304,7 +304,7 @@ class Voice(context: Context, private val prefs: Prefs) {
 
     /** Descripción de la voz actual, p. ej. "Voz 2 de 5". */
     fun current(): String {
-        if (joyReady) return "Voz natural (sin internet)" + (cache.rhythm?.let { " · tarda %.1f s por segundo".format(Locale("es", "CO"), it) } ?: "")
+        if (joyReady) return "Voz natural (sin internet)" + (cache.rhythm?.let { " · tarda %.1f s por segundo".format(Locale("es", "CO"), it) } ?: "") + cache.note.let { if (it.isBlank()) "" else " · $it" }
         if (!ready) return "Cargando voces…"
         if (voices.isEmpty()) return "Voz del sistema (no hay voces en español instaladas)"
         val i = voices.indexOfFirst { it.name == tts.voice?.name }
@@ -352,11 +352,11 @@ class Voice(context: Context, private val prefs: Prefs) {
 
     private fun over(id: String, ok: Boolean, cut: Boolean = false) {
         if (id == joyId) {
-            val lost = joyText; val mute = !ok && !cut && !joyStarted
+            val lost = joyText; val mute = !ok && !cut
             joyId = ""
             if (mute) lost?.let(::speakOld)       // no pudo: lo dice la otra
         }
-        if (id == preparing) preparing = null
+        if (id == preparing) { preparing = null; if (!ok && !cut) { handler.postDelayed({ pump() }, 60_000); return } }      // no pudo: más tarde
         pump()
     }
     private var joyText: String? = null

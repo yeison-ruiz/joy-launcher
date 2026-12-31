@@ -70,9 +70,16 @@ class NaturalVoiceTest {
     @Test fun loGuardadoSaleAlInstante_yNoLlenaLaMemoria() {
         val c = VoiceCache(File(tmp.root, "voz/dicho"), max = 100_000)
         assertFalse(c.has("Listo")); c.put("Listo", ByteArray(1000) { 1 }); assertTrue(c.has("listo")); assertEquals(1000, c.get("LISTO")!!.size)
-        assertEquals(0L, c.startsIn(listOf("Listo", "Otra"))); c.rhythm = 2f; assertTrue(c.startsIn(listOf("Gira a la derecha por la Carrera catorce")) in 4000..9000)
+        assertEquals(0L, c.startsIn(listOf("Listo"))); c.rhythm = 2f; assertTrue("Se queda callada en la mitad", c.startsIn(listOf("Listo", "Gira a la derecha por la Carrera catorce")) > 2500); assertTrue(c.startsIn(listOf("Gira a la derecha por la Carrera catorce")) in 4000..9000)
         repeat(300) { c.put("frase $it", ByteArray(1000)) }
         assertTrue(File(tmp.root, "voz/dicho").listFiles()!!.sumOf { it.length() } <= 101_000)
+    }
+
+    @Test fun conPocaMemoria_noSeCarga_yLaMusicaSigue() {
+        val mb = 1024 * 1024L
+        assertTrue(VoiceRoom.fits(900 * mb, 180 * mb)); assertFalse(VoiceRoom.fits(450 * mb, 180 * mb))
+        assertFalse(VoiceRoom.letGo(60_000, 600 * mb, 180 * mb)); assertTrue(VoiceRoom.letGo(60_000, 250 * mb, 180 * mb)); assertTrue(VoiceRoom.letGo(800_000, 900 * mb, 180 * mb))
+        assertFalse("La suelta mientras habla", VoiceRoom.letGo(5_000, 100 * mb, 180 * mb))
     }
 
     @Test fun quitaLosSilencios_yDejaElMismoVolumen() {

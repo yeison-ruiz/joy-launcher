@@ -14,6 +14,7 @@ import com.k2fsa.sherpa.onnx.OfflineTtsModelConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsSupertonicModelConfig
 import com.yeison.joylauncher.data.VoiceCache
 import com.yeison.joylauncher.data.VoicePack
+import com.yeison.joylauncher.data.VoiceRoom
 import com.yeison.joylauncher.data.VoiceText
 import java.io.File
 
@@ -28,8 +29,9 @@ class VoiceService : TextToSpeechService() {
     @Volatile private var usedAt = 0L
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
     private val rest = object : Runnable {      // un rato sin usarla: devuelve la memoria
-        override fun run() { if (busy.tryLock()) try { if (SystemClock.elapsedRealtime() - usedAt > IDLE_MS) { engine?.release(); engine = null } } finally { busy.unlock() }; main.postDelayed(this, 60_000) }
+        override fun run() { if (busy.tryLock()) try { if (engine != null && room().let { VoiceRoom.letGo(SystemClock.elapsedRealtime() - usedAt, it.availMem, it.threshold) }) { engine?.release(); engine = null } } finally { busy.unlock() }; main.postDelayed(this, 30_000) }
     }
+    private fun room() = android.app.ActivityManager.MemoryInfo().also { (getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager).getMemoryInfo(it) }
 
     override fun onCreate() { super.onCreate(); main.postDelayed(rest, 60_000) }
     override fun onDestroy() { main.removeCallbacks(rest); super.onDestroy() }
@@ -81,19 +83,19 @@ class VoiceService : TextToSpeechService() {
     private fun load(): OfflineTts? {
         if (!VoicePack.ready(this)) return null
         val mark = File(VoicePack.home(this), "cargando"); val falls = runCatching { mark.readText().toInt() }.getOrDefault(0)
-        if (falls >= 2) return null
+        if (falls >= 2) { cache.note = "este aparato no la puede correr"; return null }
+        val r = room(); if (!VoiceRoom.fits(r.availMem, r.threshold)) { cache.note = "poca memoria libre (${r.availMem shr 20} MB)"; return null }
         mark.writeText("${falls + 1}")
         fun f(k: Int) = File(VoicePack.model(this), VoicePack.FILES[k]).path
         return runCatching {
             OfflineTts(null, OfflineTtsConfig(model = OfflineTtsModelConfig(supertonic = OfflineTtsSupertonicModelConfig(f(0), f(1), f(2), f(3), f(4), f(5), f(6)), numThreads = 2)))
-        }.getOrNull()?.also { engine = it; mark.delete() }
+        }.getOrNull()?.also { engine = it; mark.delete(); cache.note = "" }
     }
 
     companion object {
         const val RATE = 44_100
         const val VOICE = 4          // la que escogió Yeison: "Voz 7"
         const val STEPS = 5
-        private const val IDLE_MS = 12 * 60_000L
     }
 }
 
