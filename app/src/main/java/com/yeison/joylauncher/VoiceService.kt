@@ -72,7 +72,7 @@ class VoiceService : TextToSpeechService() {
     private fun make(piece: String): ByteArray? {
         val e = engine ?: load() ?: return null
         val t0 = SystemClock.elapsedRealtime()
-        val a = e.generateWithConfig(piece, GenerationConfig(sid = VOICE, numSteps = STEPS, speed = 1.0f, extra = mapOf("lang" to "es")))
+        val a = e.generateWithConfig(VoiceText.latin(piece), GenerationConfig(sid = VOICE, numSteps = STEPS, speed = 1.0f, extra = mapOf("lang" to "es")))
         if (a.samples.isEmpty()) return null
         val r = (SystemClock.elapsedRealtime() - t0) / 1000f / (a.samples.size / a.sampleRate.toFloat())
         cache.rhythm = cache.rhythm?.let { it * 0.7f + r * 0.3f } ?: r

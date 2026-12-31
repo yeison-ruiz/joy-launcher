@@ -134,7 +134,7 @@ class VoiceCache(dir: File, private val max: Long = 90_000_000L) {
     companion object { const val PAUSE = 44_100 * 140 / 1000 * 2 }      // un respiro entre frases
     private val pace = File(home.parentFile, "ritmo")
 
-    private fun file(piece: String) = File(home, MessageDigest.getInstance("SHA-1").digest(("v7-1|" + piece.lowercase()).toByteArray()).joinToString("") { "%02x".format(it) })
+    private fun file(piece: String) = File(home, MessageDigest.getInstance("SHA-1").digest(("v7-latina|" + piece.lowercase()).toByteArray()).joinToString("") { "%02x".format(it) })
     fun has(piece: String) = file(piece).length() > 0
     fun get(piece: String): ByteArray? = file(piece).let { f -> if (f.length() == 0L) null else runCatching { f.readBytes() }.getOrNull()?.also { f.setLastModified(System.currentTimeMillis()) } }
     /** Todo el texto seguido, si ya está guardado completo. null = falta algo. */

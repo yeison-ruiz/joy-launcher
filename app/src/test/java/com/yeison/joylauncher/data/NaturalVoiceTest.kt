@@ -27,6 +27,12 @@ class NaturalVoiceTest {
         assertEquals("un millón doscientos mil", VoiceText.number(1_200_000)); assertEquals("quinientos uno", VoiceText.number(501)); assertEquals("cien", VoiceText.number(100))
     }
 
+    @Test fun hablaComoAca_noComoEnEspana() {
+        for ((a, b) in listOf("En trescientos metros," to "En tresientos metros,", "Gira a la izquierda" to "Gira a la isquierda", "Cerca de la plaza" to "Serca de la plasa", "Zapatería, once y quince" to "Sapatería, onse y quinse",
+            "en dirección a la calle doce" to "en direcsión a la calle dose", "excelente manejo" to "exselente manejo", "piscina" to "pisina", "Carrera catorce con Chicó" to "Carrera catorse con Chicó", "a la derecha, casa cinco" to "a la derecha, casa sinco"))
+            assertEquals(b, VoiceText.latin(a))
+    }
+
     @Test fun nuncaQuedaUnaCifraNiUnSimboloRaro() {
         val r = java.util.Random(7); val bits = listOf("Calle ", "Cra. ", "#", " km", " m, ", "°", "%", ":", ".", ",", "😀", "\n", "/", "ª", "$", "En ", " metros, ", "a. m.", "N", "-", "(", "ñandú ")
         repeat(3000) { val s = (0..r.nextInt(9)).joinToString("") { if (r.nextBoolean()) r.nextInt(100_000).toString() else bits[r.nextInt(bits.size)] }

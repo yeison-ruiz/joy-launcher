@@ -62,6 +62,10 @@ object VoiceText {
     }
     private fun say(d: String) = if (d.length > 9 || (d.length > 1 && d[0] == '0')) d.map { ONES[it - '0'] }.joinToString(" ") else number(d.toLong())
 
+    private val SESEO = listOf(rx("(?<=c)c(?=[eiéí])|(?<=x)c(?=[eiéí])") to "s", rx("(?<=s)c(?=[eiéí])") to "", rx("c(?=[eiéí])") to "s", rx("z") to "s")
+    /** Como se habla acá: la "z" y la "c" suave suenan "s". La voz las pronuncia a la española. Solo cambia lo que ella lee. */
+    fun latin(s: String): String = SESEO.fold(s) { t, (a, b) -> a.replace(t) { m -> if (m.value[0].isUpperCase()) b.uppercase() else b } }
+
     private val ALONE = Regex("^En [\\p{L} ]{2,34} metros$")
     private val HEAD = Regex("^(En (?:un|[\\p{L} ]{2,34}?) (?:metros|kilómetros?)(?: coma [\\p{L} ]+ kilómetros)?), (.+)$")
     /**
