@@ -386,7 +386,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub, fresh: Boolean = false) {
         val r = route ?: return@LaunchedEffect
         val hd = if (l.hasSpeed() && l.speed > 2f && l.hasBearing()) l.bearing else null
         val at = l.elapsedRealtimeNanos / 1_000_000L
-        com.yeison.joylauncher.data.RoadMatcher.follow(g)
+        com.yeison.joylauncher.data.RoadMatcher.follow(g, progress?.along?.takeIf { it <= g.total } ?: 0.0)
         // Primero, en qué calle vas (el GPS de la pantalla se corre hasta 80 m); después, si esa calle es la de la ruta
         val road = com.yeison.joylauncher.data.RoadMatcher.read(l.latitude, l.longitude, if (l.hasAccuracy()) l.accuracy else 20f, if (l.hasSpeed()) l.speed else 0f,
             if (l.hasSpeed() && l.speed > 1.5f && l.hasBearing()) l.bearing else null, at)

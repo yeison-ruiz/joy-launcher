@@ -25,12 +25,14 @@ class DriftTest {
         }
         var geo = if (route) RouteGeometry(line(0), emptyList()) else null; var tr = geo?.let { RouteTracker(it) }; var al = geo?.let { RouteAlign(it) }
         RoadMatcher.follow(geo)
-        var outside = 0; var frames = 0; var near = 0; var secs = 0; var falseLeft = 0; var lastLeft = -99; val found = ArrayList<Int>(); var qn = 1e9; var qe = 0.0; var rawOut = 0
+        var outside = 0; var frames = 0; var near = 0; var secs = 0; var falseLeft = 0; var lastLeft = -99; var at0 = 0.0; val found = ArrayList<Int>(); var qn = 1e9; var qe = 0.0; var rawOut = 0
         for ((i, f) in fixes.withIndex()) {
             val at = i * 1000L; val now = at + 120; val p = Sim.ll(f.gn, f.ge); val v = f.v.toFloat(); val moving = v > 1.5f
             if (hypot(f.gn - qn, f.ge - qe) > 40) { RoadMatcher.addLines(c.around(f.gn, f.ge, 220.0), p.latitude, p.longitude); qn = f.gn; qe = f.ge; al?.update(0.0, RoadMatcher.roads!!) }
+            RoadMatcher.follow(geo, at0)
             val m = RoadMatcher.read(p.latitude, p.longitude, 5f, v, f.dir, at)
             val r = if (m != null) tr?.update(m.first, m.second.toFloat(), 5f, at, v, street = true) else tr?.update(p, f.dir, 5f, at, v)
+            at0 = r?.progress?.along ?: 0.0
             if (r?.leftRoute == true && i - lastLeft > 12) { lastLeft = i
                 if (leaveAt < 0 || i < leaveAt) falseLeft++ else if (found.isEmpty()) found += i - leaveAt
                 val from = i; val q = ArrayList<LatLng>(); for (k in from until fixes.size) Sim.ll(fixes[k].n, fixes[k].e).let { if (q.isEmpty() || Sim.dist(q.last(), it) > 1) q += it }

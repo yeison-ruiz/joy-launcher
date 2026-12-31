@@ -42,12 +42,14 @@ object RoadMatcher {
     // La ruta puesta. Es una pista (lo normal es que la sigas), no una orden: si vas por otra calle, gana la otra calle
     private var route: RouteGeometry? = null
     private val onRoute = HashMap<RoadGraph.Edge, Boolean>()
-    @Synchronized fun follow(r: RouteGeometry?) { if (r !== route) { route = r; onRoute.clear() } }
+    private var routeAt = 0.0
+    /** [along]: por qué metro de la ruta vas; solo se mira ese pedazo, para que un viaje largo no pese. */
+    @Synchronized fun follow(r: RouteGeometry?, along: Double = 0.0) { if (r !== route) { route = r; onRoute.clear() }; routeAt = along }
     private fun planned(g: RoadGraph, e: RoadGraph.Edge): Boolean {
         val r = route ?: return false
         return onRoute.getOrPut(e) {
             val n = 1 + (e.len / 25).toInt().coerceAtMost(12)
-            (0 until n).all { k -> val s = e.len * (k + .5) / n; r.near(g.at(e.x(s), e.y(s)), 0.0, r.total, 0.0, e.heading.toFloat())?.let { it.offRouteMeters < 15 && RoadGraph.turn(it.bearing.toDouble(), e.heading) < 40 } ?: false }
+            (0 until n).all { k -> val s = e.len * (k + .5) / n; r.near(g.at(e.x(s), e.y(s)), routeAt - 600, routeAt + 2500, routeAt, e.heading.toFloat())?.let { it.offRouteMeters < 15 && RoadGraph.turn(it.bearing.toDouble(), e.heading) < 40 } ?: false }
         }
     }
 
