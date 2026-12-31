@@ -54,7 +54,7 @@ class VoiceService : TextToSpeechService() {
                 val pcm = cache.get(p) ?: make(p) ?: run { cb.error(TextToSpeech.ERROR_SYNTHESIS); return }
                 if (stopped) return
                 if (!started) { started = true; cb.start(RATE, AudioFormat.ENCODING_PCM_16BIT, 1) }
-                if (i > 0) send(cb, ByteArray(RATE * 140 / 1000 * 2))
+                if (i > 0) send(cb, ByteArray(VoiceCache.PAUSE))
                 if (!send(cb, pcm)) return
             }
             if (!started) cb.start(RATE, AudioFormat.ENCODING_PCM_16BIT, 1)
@@ -76,6 +76,7 @@ class VoiceService : TextToSpeechService() {
         if (a.samples.isEmpty()) return null
         val r = (SystemClock.elapsedRealtime() - t0) / 1000f / (a.samples.size / a.sampleRate.toFloat())
         cache.rhythm = cache.rhythm?.let { it * 0.7f + r * 0.3f } ?: r
+        android.util.Log.i("JOYVOZ", "frase lista, ritmo %.2f".format(r))
         return VoiceSound.pcm(a.samples).also { cache.put(piece, it) }
     }
 
@@ -89,7 +90,7 @@ class VoiceService : TextToSpeechService() {
         fun f(k: Int) = File(VoicePack.model(this), VoicePack.FILES[k]).path
         return runCatching {
             OfflineTts(null, OfflineTtsConfig(model = OfflineTtsModelConfig(supertonic = OfflineTtsSupertonicModelConfig(f(0), f(1), f(2), f(3), f(4), f(5), f(6)), numThreads = 2)))
-        }.getOrNull()?.also { engine = it; mark.delete(); cache.note = "" }
+        }.onFailure { android.util.Log.e("JOYVOZ", "no cargó", it) }.getOrNull()?.also { engine = it; mark.delete(); cache.note = "" }
     }
 
     companion object {

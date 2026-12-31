@@ -384,18 +384,35 @@ class Voice(context: Context, private val prefs: Prefs) {
     }
     private fun lostJoy() { joyReady = false; joyId = ""; runCatching { joy?.shutdown() }; joy = null; again() }
 
+    private var track: android.media.AudioTrack? = null
+    private fun hush() { val t = track ?: return; track = null; runCatching { t.pause(); t.flush() }; runCatching { t.release() } }
+
+    /** Lo que ya está preparado suena de una, aunque el motor esté ocupado preparando otra cosa. */
+    private fun play(pcm: ByteArray, volume: Float): Boolean = runCatching {
+        hush(); runCatching { tts.stop() }
+        val t = android.media.AudioTrack.Builder().setAudioAttributes(attrs()).setTransferMode(android.media.AudioTrack.MODE_STATIC).setBufferSizeInBytes(pcm.size)
+            .setAudioFormat(android.media.AudioFormat.Builder().setSampleRate(44_100).setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT).setChannelMask(android.media.AudioFormat.CHANNEL_OUT_MONO).build()).build()
+        if (t.write(pcm, 0, pcm.size) != pcm.size) { t.release(); error("sin sonido") }
+        val id = "joy7-${seq++}"
+        track = t; joyId = id; joyText = null; joyStarted = true
+        t.setVolume(volume); t.play(); TripLog.add("V", 0)
+        handler.postDelayed({ if (joyId == id) { hush(); joyId = ""; pump() } }, pcm.size / 88L + 180)      // 88 bytes por milisegundo
+        true
+    }.getOrElse { hush(); joyId = ""; false }
+
     /** @return true si la dice la voz natural. [patience]: cuánto se le espera para empezar. */
     private fun speakNatural(text: String, patience: Long, volume: Float = 1f): Boolean {
         val j = joy ?: return false
         if (!joyReady) return false
         val pieces = VoiceText.pieces(text); if (pieces.isEmpty()) return false
+        cache.whole(pieces)?.let { if (play(it, volume)) return true }
         val need = cache.startsIn(pieces)
         if (need > patience || (need > 0 && joyLate >= 3)) { if (joyLate >= 3 && ++joyLate > 12) joyLate = 0; return false }
         val id = "joy7-${seq++}"
         joyId = id; joyText = text; joyStarted = false; joyAt = android.os.SystemClock.elapsedRealtime(); preparing = null
         val b = android.os.Bundle().apply { putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, volume) }
         if (runCatching { j.speak(text, TextToSpeech.QUEUE_FLUSH, b, id) }.getOrDefault(TextToSpeech.ERROR) != TextToSpeech.SUCCESS) { lostJoy(); return false }
-        runCatching { tts.stop() }
+        hush(); runCatching { tts.stop() }
         handler.postDelayed({ if (joyId == id && !joyStarted) { joyLate++; joyId = ""; runCatching { j.stop() }; speakOld(text, volume) } }, patience + 700)
         // Pase lo que pase, no queda "hablando" para siempre
         handler.postDelayed({ if (joyId == id) { joyId = ""; pump() } }, 60_000)
@@ -427,7 +444,7 @@ class Voice(context: Context, private val prefs: Prefs) {
         if (english) enLoad()
         val en = enTts
         if (english && enReady && en != null) {
-            runCatching { tts.stop() }; joyId = ""; runCatching { joy?.stop() }
+            runCatching { tts.stop() }; hush(); joyId = ""; runCatching { joy?.stop() }
             val r = runCatching { en.speak(text, TextToSpeech.QUEUE_FLUSH, null, "joy-en-" + System.currentTimeMillis()) }
                 .getOrDefault(TextToSpeech.ERROR)
             if (r == TextToSpeech.ERROR) speakNow(text) // si la voz en inglés murió, lo dice la de español
@@ -447,7 +464,7 @@ class Voice(context: Context, private val prefs: Prefs) {
 
     private fun speakNow(text: String, patience: Long = 3_500, english: Boolean = false) {
         if (!english && speakNatural(text, patience)) return
-        joyId = ""; runCatching { if (joyReady) joy?.stop() }
+        hush(); joyId = ""; runCatching { if (joyReady) joy?.stop() }
         speakOld(text)
     }
 
@@ -459,5 +476,5 @@ class Voice(context: Context, private val prefs: Prefs) {
         if (r == TextToSpeech.ERROR) restart(text)
     }
 
-    fun shutdown() = runCatching { tts.stop(); tts.shutdown(); enTts?.stop(); enTts?.shutdown(); joyReady = false; joy?.stop(); joy?.shutdown(); joy = null }
+    fun shutdown() = runCatching { tts.stop(); tts.shutdown(); enTts?.stop(); enTts?.shutdown(); hush(); joyReady = false; joy?.stop(); joy?.shutdown(); joy = null }
 }

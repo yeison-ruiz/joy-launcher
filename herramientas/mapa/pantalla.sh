@@ -39,3 +39,6 @@ for t in 1 2; do adb emu geo fix -75.6768 4.5313; done; adb shell pm clear $P >/
 sleep 12; foto intro; adb emu geo fix -75.6768 4.5314; sleep 12; foto completa
 adb shell input tap 150 430; sleep 3; adb emu geo fix -75.6768 4.5316; sleep 15; foto completados
 echo "LOG viva $(adb shell pidof $P)"; errores 40 completa
+# La voz natural en la app publicada: se baja y prepara frases sola
+for i in $(seq 48); do adb logcat -d -s JOYVOZ:V | grep -c "frase lista" | grep -qE "^[3-9]" && break; sleep 5; done
+adb logcat -d -s JOYVOZ:V AndroidRuntime:E DEBUG:V libc:F | tail -12 | sed 's/^/LOG publicada /'; echo "LOG publicada viva $(adb shell pidof $P) voz $(adb shell pidof $P:voz)"

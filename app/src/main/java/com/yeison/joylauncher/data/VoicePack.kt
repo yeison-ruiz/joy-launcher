@@ -120,11 +120,19 @@ object VoiceRoom {
 class VoiceCache(dir: File, private val max: Long = 90_000_000L) {
     constructor(c: Context) : this(File(VoicePack.home(c), "dicho"))
     private val home = dir.apply { mkdirs() }
+    companion object { const val PAUSE = 44_100 * 140 / 1000 * 2 }      // un respiro entre frases
     private val pace = File(home.parentFile, "ritmo")
 
     private fun file(piece: String) = File(home, MessageDigest.getInstance("SHA-1").digest(("v7-1|" + piece.lowercase()).toByteArray()).joinToString("") { "%02x".format(it) })
     fun has(piece: String) = file(piece).length() > 0
     fun get(piece: String): ByteArray? = file(piece).let { f -> if (f.length() == 0L) null else runCatching { f.readBytes() }.getOrNull()?.also { f.setLastModified(System.currentTimeMillis()) } }
+    /** Todo el texto seguido, si ya está guardado completo. null = falta algo. */
+    fun whole(pieces: List<String>): ByteArray? {
+        if (pieces.isEmpty() || !pieces.all(::has)) return null
+        val out = java.io.ByteArrayOutputStream()
+        for ((i, p) in pieces.withIndex()) { if (i > 0) out.write(ByteArray(PAUSE)); out.write(get(p) ?: return null) }
+        return out.toByteArray()
+    }
     fun put(piece: String, pcm: ByteArray) {
         val f = file(piece); val t = File(home, f.name + ".t")
         runCatching { t.writeBytes(pcm); t.renameTo(f) }

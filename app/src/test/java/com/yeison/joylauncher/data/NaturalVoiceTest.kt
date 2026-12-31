@@ -71,6 +71,7 @@ class NaturalVoiceTest {
         val c = VoiceCache(File(tmp.root, "voz/dicho"), max = 100_000)
         assertFalse(c.has("Listo")); c.put("Listo", ByteArray(1000) { 1 }); assertTrue(c.has("listo")); assertEquals(1000, c.get("LISTO")!!.size)
         assertEquals(0L, c.startsIn(listOf("Listo"))); c.rhythm = 2f; assertTrue("Se queda callada en la mitad", c.startsIn(listOf("Listo", "Gira a la derecha por la Carrera catorce")) > 2500); assertTrue(c.startsIn(listOf("Gira a la derecha por la Carrera catorce")) in 4000..9000)
+        assertNull("Dice media frase", c.whole(listOf("Listo", "Otra"))); c.put("Otra", ByteArray(500)); assertEquals(1500 + VoiceCache.PAUSE, c.whole(listOf("Listo", "Otra"))!!.size)
         repeat(300) { c.put("frase $it", ByteArray(1000)) }
         assertTrue(File(tmp.root, "voz/dicho").listFiles()!!.sumOf { it.length() } <= 101_000)
     }
