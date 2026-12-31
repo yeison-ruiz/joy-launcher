@@ -47,7 +47,7 @@ class LocationHub(context: Context, private val google: LocationSource = PlayLoc
     private var directAt = 0L
 
     /** @param hint lectura imprecisa: no manda, pero corrige de a poco. */
-    private fun estimate(now: Long, hint: Location?) {
+    private fun estimate(now: Long, hint: Location?, pace: Float? = null) {
         val base = _location.value ?: return
         val dt = ((now - maxOf(lastAcceptAt, estAt)) / 1000.0).coerceIn(0.0, 5.0)
         if (dt < 0.5) return
@@ -73,6 +73,10 @@ class LocationHub(context: Context, private val google: LocationSource = PlayLoc
                 else if (mag > 0.5) { velN *= said / mag; velE *= said / mag }
             }
             hold = Math.hypot(velN, velE) < 1.5 && Math.hypot(rn, re) < 20   // casi quieto: no baila
+        } else if (pace != null) {      // el GPS está volviendo: su velocidad sí sirve, su posición todavía no
+            hintAt = now
+            val mag = Math.hypot(velN, velE)
+            if (mag > 0.5) { velN *= pace / mag; velE *= pace / mag }
         } else if (now - lastGpsAt > 6_000) { val k = Math.pow(0.92, dt); velN *= k; velE *= k }   // mucho rato a ciegas: va soltando
         if (hold) { n = 0.0; e = 0.0 }
         val mag = Math.hypot(velN, velE)
@@ -222,9 +226,12 @@ class LocationHub(context: Context, private val google: LocationSource = PlayLoc
             if (googleOn) {
                 // Con el servicio de Google no se toca el chip, igual que Google Maps. Si no responde en 25 s
                 // entra además el GPS directo; y cada minuto se le vuelve a pedir a Google.
-                if (!directOn && noFix > 25_000) startDirect(!preciseDenied)
+                // Las lecturas de WiFi no cuentan: si los satélites llevan rato callados y vas andando, se busca de una vez.
+                val noSat = now - maxOf(back.liveAt, startedAt)
+                if (noSat > 10_000 && (_speedKmh.value > 5 || noFix > 10_000)) helpChip(now)
+                if (!directOn && (noFix > 25_000 || (noSat > 10_000 && _speedKmh.value > 5))) startDirect(!preciseDenied)
                 // Google ya responde parejo: se suelta el respaldo, que solo gasta procesador
-                if (directOn && noFix < 3_000 && googleFineAt > 0L) { if (++googleSteady >= 5) stopDirect() } else googleSteady = 0
+                if (directOn && noFix < 3_000 && noSat < 3_000 && googleFineAt > 0L) { if (++googleSteady >= 5) stopDirect() } else googleSteady = 0
                 if (noFix > 60_000 && now - actedAt > 60_000) { actedAt = now; askGoogle() }
             } else when (GpsHealth.action(health(now), noFix, now - actedAt)) {
                 GpsHealth.Action.RESTART -> {
@@ -238,6 +245,7 @@ class LocationHub(context: Context, private val google: LocationSource = PlayLoc
                 }
                 GpsHealth.Action.NONE -> {}
             }
+            if (TripLog.on) TripLog.add("Z", if (directOn) 1 else 0, satSeen, satStrong, (now - back.liveAt) / 1000)   // cómo va la señal
             publishStatus(now)
             ticker.postDelayed(this, 3000)
         }
@@ -268,6 +276,17 @@ class LocationHub(context: Context, private val google: LocationSource = PlayLoc
     }
 
     private var googleFineAt = 0L
+    private val back = GpsReturn()
+    private var helpedAt = 0L
+
+    /** Le pasa al chip la hora y dónde están los satélites (por internet), para que se ubique más rápido. No lo reinicia. */
+    private fun helpChip(now: Long) {
+        if (preciseDenied || (helpedAt != 0L && now - helpedAt < 120_000)) return
+        helpedAt = now
+        for (cmd in listOf("force_time_injection", "force_psds_injection", "force_xtra_injection"))
+            runCatching { lm.sendExtraCommand(LocationManager.GPS_PROVIDER, cmd, Bundle()) }
+        TripLog.add("A")
+    }
 
     /** ¿Está llegando GPS bueno ahora mismo? (aunque estés parqueado y la flecha no se mueva) */
     fun hasLiveFix(): Boolean = _location.value != null && lastGpsAt > 0L &&
@@ -291,6 +310,12 @@ class LocationHub(context: Context, private val google: LocationSource = PlayLoc
     }
 
     private fun received(loc: Location, now: Long) {
+            if (loc.provider == LocationManager.GPS_PROVIDER) {
+                val e = loc.elapsedRealtimeNanos / 1_000_000L
+                val sane = back.feed(if (now - e in 0L..5_000L) e else now, loc.latitude, loc.longitude, if (loc.hasSpeed()) loc.speed else null)
+                // Volviendo y todavía sin cuadrar: se sigue por donde ibas, a la velocidad que dice el GPS
+                if (!sane && real != null && now - maxOf(lastAcceptAt, estAt) < 15_000) { estimate(now, null, loc.speed); return }
+            }
             if (loc.provider == LocationManager.GPS_PROVIDER) {
                 if (cbAt == 0L || metersBetween(cbLat, cbLng, loc.latitude, loc.longitude) > 1f) {
                     cbMovedAt = now; usingChip = false
@@ -449,7 +474,7 @@ class LocationHub(context: Context, private val google: LocationSource = PlayLoc
             // Mientras llega el GPS se muestra dónde quedó el carro, no el planeta
             if (_location.value == null) loadLast()?.let { _location.value = it; seeded = true }
         }
-        googleFineAt = 0L
+        googleFineAt = 0L; back.reset(); helpChip(startedAt)
         googleOn = fine && askGoogle()
         if (!googleOn) startDirect(fine)
         if (running && !fine) _status.value = "⚠ La ubicación está en APROXIMADA: cámbiala a PRECISA"

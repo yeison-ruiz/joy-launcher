@@ -182,4 +182,30 @@ class GpsLossTest {
         println("OK? flecha: 40 viajes con fallas del GPS: promedio ${"%.1f".format(sum / cnt)} m, peor ${"%.0f".format(worst)} m")
         assertTrue("Promedio ${sum / cnt} m, peor $worst m", sum / cnt < 12 && worst < 130)
     }
+
+    /** Viaje del 31 dic: 6 minutos solo con WiFi, y al volver el GPS caía a 130 m "con 9 m de precisión": la ruta cambió sola. */
+    @Test fun alVolverElGps_lasPrimerasLecturasTorcidas_noMuevenElCarro() {
+        var n = 0.0
+        for (t in 1..30) { second(); n += 8; g(n, 0.0, 6f, 8f) }
+        for (t in 1..60) { second(); n += 8; if (t % 6 == 0) g(n, 6.0, 22f, 8f) }      // solo WiFi
+        val bad = listOf(130.0, 128.0, 121.0, 112.0, 98.0, 80.0, 60.0, 38.0, 18.0, 4.0)     // vuelve corrido y se va acercando
+        for (e in bad) { second(); n += 8; g(n, e, 9f, 8f); assertTrue("Se fue a ${off(n).toInt()} m detrás de una lectura mala", off(n) < 40) }
+        for (t in 1..8) { second(); n += 8; g(n, 0.0, 5f, 8f) }
+        assertTrue("Después no volvió al GPS bueno: ${off(n).toInt()} m", off(n) < 12)
+    }
+
+    @Test fun alVolverElGps_siVieneBien_seLeCreeEnseguida() {
+        val b = GpsReturn(); var t = 0L; var y = 4.5
+        fun step(ms: Long, m: Double, v: Float?) : Boolean { t += ms; y += m / 110_540; return b.feed(t, y, -75.7, v) }
+        repeat(10) { assertTrue(step(1000, 8.0, 8f)) }
+        repeat(6) { assertTrue("Las de WiFi no se tocan", step(6300, 60.0, 5f)) }
+        var waited = 0; while (!step(1000, 8.0, 8f)) waited++
+        assertTrue("Tardó $waited s en creerle a un GPS bueno", waited <= 3)
+        repeat(5) { assertTrue(step(6300, 60.0, 5f)) }
+        waited = 0; while (!step(1000, 30.0, 8f)) waited++
+        assertTrue("Si nunca cuadra tampoco puede quedarse esperando: $waited s", waited <= 16)
+        // Quieto en un semáforo o sin velocidad: igual que siempre
+        repeat(5) { step(6300, 0.0, 0f) }; waited = 0; while (!step(1000, 0.5, 0f)) waited++
+        assertTrue(waited <= 3)
+    }
 }
