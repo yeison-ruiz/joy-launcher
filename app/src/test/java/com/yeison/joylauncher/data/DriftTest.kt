@@ -76,11 +76,12 @@ class DriftTest {
             RoadMatcher.clearAll(); val r = java.util.Random(seed)
             // Dos calzadas a 11 m, con retornos cada 200 m; se va hacia el norte por la del oriente
             val lines = (0 until 10).flatMap { k -> listOf(l(k * 200.0 to 11.0, (k + 1) * 200.0 to 11.0), l((k + 1) * 200.0 to 0.0, k * 200.0 to 0.0), l(k * 200.0 to 0.0, k * 200.0 to 11.0)) }
-            RoadMatcher.addLines(lines, Sim.LAT0, Sim.LNG0, lines.indices.filterTo(HashSet()) { it % 3 != 2 })
+            val single = lines.indices.filterTo(HashSet()) { it % 3 != 2 }
             var wrong = 0; var all = 0
             for (t in 0..95) {
                 val n = 20 + t * 10.0; val off = -30 * Math.sin(t / 30.0)      // se corre hasta 30 m hacia la otra calzada
                 val p = Sim.ll(n + r.nextGaussian() * 2, 11 + off + r.nextGaussian() * 2)
+                if (t % 5 == 0) RoadMatcher.addLines(lines, p.latitude, p.longitude, single)
                 val m = RoadMatcher.read(p.latitude, p.longitude, 5f, 10f, (r.nextGaussian() * 6).toFloat().mod(360f), t * 1000L) ?: continue
                 if (t > 5) { all++; if (Sim.east(m.first) < 6 || RoadGraph.turn(m.second, 0.0) > 90) wrong++ }
             }
