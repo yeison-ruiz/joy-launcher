@@ -14,7 +14,7 @@ import kotlin.math.sqrt
  *  4. Quieto, la flecha no se mueve.
  */
 object RoadMatcher {
-    private class Line(val pts: List<DoubleArray>)
+    private class Line(val pts: List<DoubleArray>, val single: Boolean)
 
     /**
      * Un camino posible: vas en [e], a [s] metros de su inicio. [cost]: qué tan mal explica el recorrido.
@@ -39,18 +39,30 @@ object RoadMatcher {
     /** Cuántas calles hay en memoria. */
     val roadCount: Int @Synchronized get() = cache.size
 
+    // La ruta puesta. Es una pista (lo normal es que la sigas), no una orden: si vas por otra calle, gana la otra calle
+    private var route: RouteGeometry? = null
+    private val onRoute = HashMap<RoadGraph.Edge, Boolean>()
+    @Synchronized fun follow(r: RouteGeometry?) { if (r !== route) { route = r; onRoute.clear() } }
+    private fun planned(g: RoadGraph, e: RoadGraph.Edge): Boolean {
+        val r = route ?: return false
+        return onRoute.getOrPut(e) {
+            val n = 1 + (e.len / 25).toInt().coerceAtMost(12)
+            (0 until n).all { k -> val s = e.len * (k + .5) / n; r.near(g.at(e.x(s), e.y(s)), 0.0, r.total, 0.0, e.heading.toFloat())?.let { it.offRouteMeters < 15 && RoadGraph.turn(it.bearing.toDouble(), e.heading) < 40 } ?: false }
+        }
+    }
+
     @Volatile var status: String = "Flecha: esperando GPS"
 
     /** Agrega calles del mapa a la memoria (se olvidan las lejanas) y rearma la red. */
-    fun addLines(lines: List<List<DoubleArray>>, lat: Double, lng: Double) {
-        val near: List<List<DoubleArray>>
+    fun addLines(lines: List<List<DoubleArray>>, lat: Double, lng: Double, single: Set<Int> = emptySet()) {
+        val near: List<Line>
         synchronized(this) {
             var fresh = false
-            for (pts in lines) {
+            for ((i, pts) in lines.withIndex()) {
                 if (pts.size < 2) continue
                 val a = pts.first(); val b = pts.last()
                 val key = "${(a[0] * 1e5).toInt()},${(a[1] * 1e5).toInt()}|${(b[0] * 1e5).toInt()},${(b[1] * 1e5).toInt()}|${pts.size}"
-                if (!cache.containsKey(key)) { cache[key] = Line(pts); fresh = true }
+                if (!cache.containsKey(key)) { cache[key] = Line(pts, i in single); fresh = true }
             }
             if (cache.size > 600) {
                 val it = cache.entries.iterator()
@@ -61,16 +73,16 @@ object RoadMatcher {
             }
             val g = graph
             if (g != null && !fresh && meters(lat, lng, g.lat0, g.lng0) < 200) return
-            near = cache.values.filter { l -> l.pts.any { meters(lat, lng, it[0], it[1]) < 450 } }.map { it.pts }
+            near = cache.values.filter { l -> l.pts.any { meters(lat, lng, it[0], it[1]) < 450 } }
         }
-        val g = RoadGraph(near, lat, lng)      // fuera del candado: la flecha no espera
+        val g = RoadGraph(near.map { it.pts }, lat, lng, near.indices.filterTo(HashSet()) { near[it].single })      // fuera del candado: la flecha no espera
         synchronized(this) { move(g) }
     }
 
     /** Pasa los caminos que se venían siguiendo a la red nueva. */
     private fun move(g: RoadGraph) {
         val old = graph
-        graph = g
+        graph = g; onRoute.clear()
         if (old == null) return
         fun same(p: Path): Path? {
             val at = old.at(p.e.x(p.s), p.e.y(p.s)); val x = g.x(at.longitude); val y = g.y(at.latitude)
@@ -80,6 +92,17 @@ object RoadMatcher {
         paths = paths.mapNotNull(::same)
         best = best?.let(::same)
     }
+
+    private var readAt = 0L
+    private var readAs: Pair<LatLng, Double>? = null
+    /** Igual que [match], pero la misma lectura solo se cuenta una vez: la preguntan la ruta y el mapa. */
+    @Synchronized fun read(lat: Double, lng: Double, accuracy: Float, speed: Float, bearing: Float?, at: Long): Pair<LatLng, Double>? {
+        readAs?.let { if (at == readAt) return it }
+        return match(lat, lng, accuracy, speed, bearing, at).also { readAt = at; readAs = it }
+    }
+
+    /** En qué calle vas ahora mismo y para dónde. null: no se sabe. De aquí debe salir una ruta nueva, no del GPS crudo. */
+    @Synchronized fun now(): Pair<LatLng, Double>? { val g = graph ?: return null; return best?.let { here(g, it) } }
 
     /**
      * @param speed m/s (0 si estás quieto)  @param bearing rumbo del GPS si vas andando
@@ -101,8 +124,9 @@ object RoadMatcher {
         // Mucho rato sin saber de ti: lo de antes ya no dice nada
         if (cur != null && now - snapAt > 12_000) reset()
         val x = g.x(lng); val y = g.y(lat)
-        val sigma = (accuracy * 0.8).coerceIn(7.0, 28.0)
-        val reach = minOf(maxOf(30.0, sigma * 2.6), 70.0)
+        val sigma = (accuracy * 0.8).coerceIn(14.0, 28.0)      // menos de 14 no se le cree, diga lo que diga
+        // El GPS de la pantalla dice "5 m de error" y va a 40 o 80 (grabado el 30 de diciembre): si se cree en él, el carro se suelta de la calle
+        val reach = if (g.near(x, y, 35.0).isEmpty()) RoadGraph.GRID else maxOf(35.0, minOf(sigma * 2.6, 70.0))
         val travel = if (moving) speed * dt else minOf(raw, 60.0)
 
         // Lo corrido del GPS dura unos 25 s. Si estuviste quieto en un semáforo, al arrancar ya puede ser otro
@@ -147,10 +171,11 @@ object RoadMatcher {
                 add(e, s, extra + 0.5 * gap * gap)
                 val end = done + e.len
                 if (end >= far || depth >= 12) return
+                val leaves = route != null && planned(g, e) && g.from(e).any { it !== e.back && planned(g, it) }
                 for (n in g.from(e)) {
                     if (n === e.back) continue
                     val t = RoadGraph.turn(e.heading, n.heading)
-                    walk(n, end, extra + (if (t < 45) 0.0 else if (t < 135) 0.7 else 3.0), depth + 1)
+                    walk(n, end, extra + (if (t < 45) 0.0 else if (t < 135) 0.7 else 3.0) + (if (n.against && !e.against) WRONG else 0.0) + (if (leaves && !planned(g, n)) DETOUR else 0.0), depth + 1)
                 }
             }
             walk(p.e, -p.s, 0.0, 0)
@@ -160,18 +185,19 @@ object RoadMatcher {
         // Calles cercanas al GPS sin camino que llegue a ellas: por si se venía mal, o faltaba un pedazo del mapa
         val birth = if (paths.isEmpty()) 0.0 else paths.minOf { it.cost } + BIRTH
         val around = g.near(x, y, reach)
-        for (e in around) for (o in listOf(e, e.back)) { val s = o.project(x, y); offer(Path(o, s, birth + fits(o, s, null), false, x - o.x(s), y - o.y(s))) }
+        for (e in around) for (o in listOf(e, e.back)) { val s = o.project(x, y); offer(Path(o, s, birth + fits(o, s, null) + (if (o.against) WRONG else 0.0) + (if (route != null && !planned(g, o)) DETOUR else 0.0), false, x - o.x(s), y - o.y(s))) }
 
         if (around.isEmpty()) {
             if (lostSince == 0L) lostSince = now
             // Parqueadero, finca, calle que el mapa no tiene: unos segundos sigue por la calle y luego se suelta
-            if (now - lostSince >= 4000 || next.isEmpty()) {
+            if (now - lostSince >= 8000 || next.isEmpty()) {
                 reset(); lostSince = now
                 status = "Flecha: no hay calle a menos de ${reach.toInt()} m (GPS con ${accuracy.toInt()} m de error)"
                 return null
             }
         } else lostSince = 0L
 
+        if (next.isEmpty()) return null
         val low = next.values.minOf { it.cost }
         val kept = next.values.filter { it.cost < low + 14 }.sortedBy { it.cost }.take(28)
         val top = kept.first()
@@ -211,7 +237,7 @@ object RoadMatcher {
     }
 
     /** Solo para pruebas: olvida todas las calles. */
-    @Synchronized internal fun clearAll() { cache.clear(); graph = null; snapAt = 0L; rawLat = 0.0; rawLng = 0.0; reset() }
+    @Synchronized internal fun clearAll() { cache.clear(); graph = null; route = null; readAs = null; onRoute.clear(); snapAt = 0L; rawLat = 0.0; rawLng = 0.0; reset() }
 
     private fun meters(aLat: Double, aLng: Double, bLat: Double, bLng: Double): Double {
         val kx = 111_320.0 * cos(Math.toRadians(aLat))
@@ -221,5 +247,7 @@ object RoadMatcher {
 
     private const val BIRTH = 16.0    // qué tan difícil es creer que vas por una calle a la que no había cómo llegar
     private const val SWITCH = 1.0
+    private const val WRONG = 4.0     // meterse en contravía
+    private const val DETOUR = 6.0    // no coger por donde dice la ruta
     private const val SIZE = 0.1
 }

@@ -86,10 +86,37 @@ class RouteTracker(private val geo: RouteGeometry) {
 
     private var gone = false          // ya se confirmó que te saliste, y no has vuelto
 
-    fun update(p: LatLng, heading: Float?, accuracy: Float?, now: Long = lastAt + 1000, speed: Float? = null, blind: Boolean = false): Result? {
-        val r = read(p, heading, accuracy, now, speed, blind) ?: return null
+    fun update(p: LatLng, heading: Float?, accuracy: Float?, now: Long = lastAt + 1000, speed: Float? = null, blind: Boolean = false, street: Boolean = false): Result? {
+        val r = (if (street) onStreet(p, heading, now, speed) else read(p, heading, accuracy, now, speed, blind)) ?: return null
         if (r.leftRoute) gone = true
         return if (gone) r.copy(progress = r.progress.copy(left = true)) else r
+    }
+
+    private var other = 0
+    private var otherFrom: LatLng? = null
+
+    /**
+     * [p] ya viene del seguidor de calles ([RoadMatcher]), no del GPS crudo: si está sobre la ruta, vas en la ruta; si está en otra calle,
+     * vas en otra calle. No hay que adivinar: tres lecturas y 15 m por la otra calle bastan para saber que te saliste.
+     */
+    private fun onStreet(p: LatLng, heading: Float?, now: Long, speed: Float?): Result? {
+        val dt = ((now - lastAt) / 1000.0).coerceIn(0.0, 30.0); lastAt = now; goodAt = now
+        val v = speed?.toDouble() ?: pace
+        var m = if (!joined) begin(p, heading) ?: return null else geo.near(p, along - 60, along + 80 + v * dt * 1.6, along + v * dt, heading) ?: geo.at(along, RouteGeometry.dist(p, geo.at(along, 0.0).snapped))
+        // Más adelante o más atrás por la misma ruta (un hueco, una vuelta): se le cree
+        if (joined && m.offRouteMeters > STREET) geo.progress(p, 0, heading)?.let { if (it.offRouteMeters < STREET * .7) m = it }
+        if (m.offRouteMeters <= STREET) {
+            if (joined && dt > .2) pace = .7 * pace + .3 * ((m.along - along) / dt).coerceIn(0.0, 45.0)
+            joined = true; gone = false; other = 0; otherFrom = null; clearOff(); along = m.along
+            return Result(geo.at(along, m.offRouteMeters), false)
+        }
+        // En otra calle: el carro va por esa calle y la ruta lo espera donde la dejaste
+        if (!joined) along = m.along
+        val from = otherFrom ?: p.also { otherFrom = p }
+        if (speed == null || speed >= STILL) other++
+        // Ruta recién calculada que arranca unos metros más adelante: se espera a que llegues a ella
+        if (!joined && other < 10 && RouteGeometry.dist(p, geo.points.first()) < 90) return Result(geo.at(along, m.offRouteMeters).copy(apart = true, doubtful = true), false)
+        return Result(geo.at(along, m.offRouteMeters).copy(apart = true, doubtful = other < 3), other >= 3 && RouteGeometry.dist(from, p) >= 15)
     }
 
     private fun read(p: LatLng, heading: Float?, accuracy: Float?, now: Long, speed: Float?, blind: Boolean): Result? {
@@ -165,7 +192,7 @@ class RouteTracker(private val geo: RouteGeometry) {
     private fun east(h: Progress, p: LatLng) = (p.longitude - h.snapped.longitude) * 111_320.0 * Math.cos(Math.toRadians(p.latitude))
     private fun angle(a: Float, b: Float) = Math.abs(((a - b + 540f) % 360f) - 180f)
     private fun clearOff() { off = 0; vague = 0; away = 0; offFrom = null }
-    fun rerouted() { clearOff() }
+    fun rerouted() { clearOff(); other = 0; otherFrom = null }
 
-    private companion object { const val LEFT = 55.0; const val STILL = 1.5f }
+    private companion object { const val LEFT = 55.0; const val STILL = 1.5f; const val STREET = 22.0 }
 }

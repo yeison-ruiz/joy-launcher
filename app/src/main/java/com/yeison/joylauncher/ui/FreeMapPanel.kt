@@ -106,6 +106,8 @@ private fun roadsAround(m: MapLibreMap, lat: Double, lng: Double, path: List<Lat
         }
     }
     look(m.projection.toScreenLocation(MapLatLng(lat, lng)), 220f)
+    // El GPS puede estar corrido 80 m: también las calles de donde de verdad va el carro
+    RoadMatcher.now()?.first?.let { if (com.yeison.joylauncher.data.RouteGeometry.dist(it, LatLng(lat, lng)) > 25) look(m.projection.toScreenLocation(MapLatLng(it.latitude, it.longitude)), 220f) }
     for (q in path) {
         val c = m.projection.toScreenLocation(MapLatLng(q.latitude, q.longitude)); val side = m.projection.toScreenLocation(MapLatLng(q.latitude + 0.00028, q.longitude + 0.00028))
         look(c, maxOf(kotlin.math.abs(side.x - c.x), kotlin.math.abs(side.y - c.y)).coerceIn(16f, 160f))
@@ -316,7 +318,7 @@ fun FreeMapPanel(
                 val lines = runCatching { roadsAround(m, l.latitude, l.longitude, if (onRoute) curAlign.value?.let { it.ahead(it.metersOf(pr!!) ?: 0.0) }.orEmpty() else emptyList(), view.width, view.height) }.getOrDefault(emptyList())
                 if (TripLog.on) { TripLog.add("Q", lines.size, onRoute, RoadMatcher.roadCount, m.cameraPosition.zoom); lines.forEach { TripLog.street(it.key, it.pts, it.oneWay) } }
                 if (lines.isNotEmpty()) {
-                    withContext(Dispatchers.Default) { runCatching { RoadMatcher.addLines(lines.map { it.pts }, l.latitude, l.longitude) } }
+                    withContext(Dispatchers.Default) { runCatching { RoadMatcher.addLines(lines.map { it.pts }, l.latitude, l.longitude, lines.indices.filterTo(HashSet()) { lines[it].oneWay }) } }
                     roadsReady = true
                     if (!kept) { kept = true; prefs.saveSpot(l.latitude, l.longitude) }
                 }
@@ -356,7 +358,6 @@ fun FreeMapPanel(
         val zoom = if (!is3D) FLAT_ZOOM else (baseZoom - when { kmh > 90 -> 1.1f; kmh > 60 -> 0.6f; kmh > 40 -> 0.25f; else -> 0f }).toDouble()
         // Con ruta: siempre sobre la línea, avanzando por ella metro a metro
         if (onRoute && progress != null && align != null) {
-            RoadMatcher.reset()
             // Si el avance todavía es el de la ruta anterior, se espera el nuevo, que ya viene
             val here = align.metersOf(progress)
             here?.let { motion.follow(now, align, (it + plan.meters).coerceAtMost(align.total), zoom, plan.durationMs) }
@@ -368,8 +369,8 @@ fun FreeMapPanel(
         val spot: LatLng
         val onStreet: Boolean
         run {
-            val m = RoadMatcher.match(l.latitude, l.longitude, if (l.hasAccuracy()) l.accuracy else 20f,
-                if (l.hasSpeed()) l.speed else 0f, if (moving && l.hasBearing()) l.bearing else null, System.currentTimeMillis())
+            val m = RoadMatcher.read(l.latitude, l.longitude, if (l.hasAccuracy()) l.accuracy else 20f,
+                if (l.hasSpeed()) l.speed else 0f, if (moving && l.hasBearing()) l.bearing else null, l.elapsedRealtimeNanos / 1_000_000L)
             onStreet = m != null
             val next = if (m != null && moving) RoadMatcher.ahead(plan.meters) else null
             when {

@@ -316,7 +316,8 @@ fun HomeScreen(media: MediaHub, location: LocationHub, fresh: Boolean = false) {
                 routeError = "Esperando tu ubicación…"
             } else {
                 val list = runCatching { if (!firstCalc && on != null) Nav.routes(on.snapped, dest.latLng, heading = on.bearing)
-                    else Nav.routes(LatLng(l.latitude, l.longitude), dest.latLng,
+                    // Sale de la calle donde va el carro, no del GPS crudo: corrido 40 m, la ruta nueva arrancaba en otra calle
+                    else com.yeison.joylauncher.data.RoadMatcher.now()?.let { (p, h) -> Nav.routes(p, dest.latLng, heading = if (l.hasSpeed() && l.speed > 2f) h.toFloat() else null) } ?: Nav.routes(LatLng(l.latitude, l.longitude), dest.latLng,
                         heading = if (l.hasSpeed() && l.speed > 3f && l.hasBearing() && (!l.hasAccuracy() || l.accuracy <= 20f)) l.bearing else null) }.getOrDefault(emptyList())
                 val cur = route
                 // Mientras vas bien NO se cambia el camino: solo se actualiza el tráfico de TU misma ruta.
@@ -380,13 +381,18 @@ fun HomeScreen(media: MediaHub, location: LocationHub, fresh: Boolean = false) {
         roadPos = null
     }
     LaunchedEffect(loc, geo) {
-        val g = geo ?: run { progress = null; return@LaunchedEffect }
+        val g = geo ?: run { progress = null; com.yeison.joylauncher.data.RoadMatcher.follow(null); return@LaunchedEffect }
         val l = loc ?: return@LaunchedEffect
         val r = route ?: return@LaunchedEffect
         val hd = if (l.hasSpeed() && l.speed > 2f && l.hasBearing()) l.bearing else null
-        val tr = tracker?.update(LatLng(l.latitude, l.longitude), hd, if (l.hasAccuracy()) l.accuracy else null,
+        val at = l.elapsedRealtimeNanos / 1_000_000L
+        com.yeison.joylauncher.data.RoadMatcher.follow(g)
+        // Primero, en qué calle vas (el GPS de la pantalla se corre hasta 80 m); después, si esa calle es la de la ruta
+        val road = com.yeison.joylauncher.data.RoadMatcher.read(l.latitude, l.longitude, if (l.hasAccuracy()) l.accuracy else 20f, if (l.hasSpeed()) l.speed else 0f,
+            if (l.hasSpeed() && l.speed > 1.5f && l.hasBearing()) l.bearing else null, at)
+        val tr = (if (road != null) tracker?.update(road.first, road.second.toFloat(), 5f, at, if (l.hasSpeed()) l.speed else null, street = true) else tracker?.update(LatLng(l.latitude, l.longitude), hd, if (l.hasAccuracy()) l.accuracy else null,
             l.elapsedRealtimeNanos / 1_000_000L, if (l.hasSpeed()) l.speed else null,
-            blind = l.provider == com.yeison.joylauncher.data.LocationHub.BLIND) ?: return@LaunchedEffect
+            blind = l.provider == com.yeison.joylauncher.data.LocationHub.BLIND)) ?: return@LaunchedEffect
         val pr = tr.progress
         onRouteAt = if (!pr.doubtful && pr.offRouteMeters < 35) pr else null
         progressAt = l.elapsedRealtimeNanos

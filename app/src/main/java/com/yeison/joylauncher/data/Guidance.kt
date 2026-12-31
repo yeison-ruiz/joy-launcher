@@ -24,6 +24,7 @@ data class Progress(
     val along: Double = 0.0,    // metros recorridos desde el inicio de la ruta
     val left: Boolean = false,  // ya es seguro que te saliste de la ruta
     val doubtful: Boolean = false, // GPS dudoso: posición calculada con tu velocidad, no sirve para decir que te saliste
+    val apart: Boolean = false,    // el seguidor de calles te tiene ahora mismo en una calle que no es de la ruta
 )
 
 /** Cálculos sobre la polilínea (aproximación plana, precisa a escala de ciudad). */
