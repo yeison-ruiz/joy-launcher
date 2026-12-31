@@ -123,6 +123,20 @@ object Spotify {
         return res.getString("access_token")
     }
 
+    /** Al prender el carro la pantalla se demora en coger el internet del celular: eso no es un daño, se espera. */
+    const val OFFLINE = "Todavía no hay internet"
+    internal fun say(e: Throwable): String = if (e is java.io.IOException) OFFLINE else e.message ?: "No se pudo hablar con Spotify"
+
+    /** Las playlists de la última vez, para que salgan apenas prendes el carro aunque no haya internet. */
+    fun savedPlaylists(c: Context): List<SpPlaylist> = runCatching {
+        val a = org.json.JSONArray(sp(c).getString("playlists", "[]"))
+        (0 until a.length()).map { a.getJSONObject(it) }.map { SpPlaylist(it.getString("n"), it.getString("u"), it.optString("i").ifBlank { null }, it.optInt("c")) }
+    }.getOrDefault(emptyList())
+    fun keepPlaylists(c: Context, l: List<SpPlaylist>) {
+        library.playlists = l
+        sp(c).edit().putString("playlists", org.json.JSONArray(l.map { JSONObject().put("n", it.name).put("u", it.uri).put("i", it.image.orEmpty()).put("c", it.count) }).toString()).apply()
+    }
+
     /** ¿Spotify dijo que la llave ya no sirve? Un fallo de internet no cuenta. */
     internal fun expired(error: String?) = error != null && ("invalid_grant" in error || "invalid_client" in error)
 
@@ -147,14 +161,14 @@ object Spotify {
 
     private fun postForm(url: String, form: Map<String, String>): JSONObject? = runCatching {
         val conn = URL(url).openConnection() as HttpURLConnection
-        conn.requestMethod = "POST"
+        conn.requestMethod = "POST"; conn.connectTimeout = 8_000; conn.readTimeout = 12_000
         conn.doOutput = true
         conn.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
         conn.outputStream.use { it.write(form.entries.joinToString("&") { "${it.key}=${enc(it.value)}" }.toByteArray()) }
         val ok = conn.responseCode in 200..299
         val body = (if (ok) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
         if (!ok) { lastError = "Spotify ${conn.responseCode}: $body".take(160); null } else JSONObject(body)
-    }.getOrElse { lastError = it.message; null }
+    }.getOrElse { lastError = say(it); null }
 
     /** Para las pruebas: un Spotify de mentiras y un oído de mentiras. */
     internal var fake: ((String, String) -> Resp)? = null
@@ -165,11 +179,11 @@ object Spotify {
     internal class Resp(val code: Int, val body: String)
 
     internal fun api(c: Context, method: String, path: String, json: String? = null): Resp? {
-        fake?.let { return it(method, path) }
+        fake?.let { f -> return runCatching { f(method, path) }.getOrElse { lastError = say(it); null } }
         val t = token(c) ?: return null
         return runCatching {
             val conn = URL("https://api.spotify.com/v1$path").openConnection() as HttpURLConnection
-            conn.requestMethod = method
+            conn.requestMethod = method; conn.connectTimeout = 8_000; conn.readTimeout = 12_000
             conn.setRequestProperty("Authorization", "Bearer $t")
             if (json != null) {
                 conn.doOutput = true
@@ -182,7 +196,7 @@ object Spotify {
             val code = conn.responseCode
             val body = (if (code in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
             Resp(code, body)
-        }.getOrElse { lastError = it.message; null }
+        }.getOrElse { lastError = say(it); null }
     }
 
     private fun norm(s: String) = Actions.norm(s)

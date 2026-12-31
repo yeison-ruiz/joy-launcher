@@ -104,7 +104,17 @@ fun MusicSplit(media: MediaHub, driving: Boolean, startTab: Int = 0, listening: 
     val relog = { runCatching { Spotify.login(ctx) }.onFailure { note = "No encontré un navegador para entrar a Spotify" }; Unit }
     LaunchedEffect(connected, retry) {
         if (!connected) { open = null; searching = false; return@LaunchedEffect }
-        if (lists.isNullOrEmpty()) { lists = null; Spotify.playlists(ctx).let { l -> lists = l; if (l.isNotEmpty()) Spotify.library.playlists = l else why = Spotify.lastError } }
+        if (!Spotify.library.playlists.isNullOrEmpty()) { lists = Spotify.library.playlists; return@LaunchedEffect }
+        // Primero las de la última vez; las de ahora llegan apenas haya internet, sin tocar nada
+        if (lists.isNullOrEmpty()) lists = Spotify.savedPlaylists(ctx).ifEmpty { null }
+        var wait = 2_000L
+        while (true) {
+            val l = Spotify.playlists(ctx); val e = Spotify.lastError
+            if (l.isNotEmpty()) { lists = l; Spotify.keepPlaylists(ctx, l); why = null; break }
+            why = e; if (lists == null) lists = emptyList()
+            if (e != Spotify.OFFLINE) break
+            delay(wait); wait = (wait * 3 / 2).coerceAtMost(10_000)
+        }
     }
     androidx.compose.runtime.DisposableEffect(connected) { if (connected) Spotify.hold(ctx); onDispose { Spotify.release(ctx) } }
     LaunchedEffect(note) { if (note != null) { delay(8000); note = null } }
@@ -228,7 +238,7 @@ private fun SongsPage(src: Spotify.Source, deck: Deck, picked: String?, onBack: 
             val s = Spotify.songs(ctx, src, songs) ?: run { why = Spotify.lastError ?: "Sin conexión con Spotify"; return false }
             songs = s; Spotify.library.keep(src.uri, s); return true
         }
-        if (songs == null && !more()) return@LaunchedEffect
+        while (songs == null && !more()) { if (why != Spotify.OFFLINE) return@LaunchedEffect; delay(3_000) }
         // Lo demás se va trayendo a medida que bajas
         snapshotFlow { ls.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }.collect { last ->
             while (songs?.next != null && last >= (songs?.list?.size ?: 0) - 12) if (!more()) break
@@ -450,6 +460,13 @@ private fun Hint(t: String) = Box(Modifier.fillMaxSize(), contentAlignment = Ali
 
 @Composable
 private fun Retry(t: String, onLogin: () -> Unit, onClick: () -> Unit) = Column(Modifier.fillMaxSize().padding(horizontal = 40.dp), Arrangement.Center, Alignment.CenterHorizontally) {
+    if (t == Spotify.OFFLINE) {
+        // Tu cuenta sigue conectada: aquí no hay nada que volver a conectar
+        Text("Esperando el internet del celular…", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Medium, fontFamily = Neon.letter, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        Text("Apenas llegue, tu música sale sola", color = Neon.Rose, fontSize = 18.sp, fontWeight = FontWeight.Light, fontFamily = Neon.letter, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        Spacer(Modifier.height(14.dp)); Big("Intentar ya", Color(0x26FFFFFF), onClick)
+        return@Column
+    }
     Text(t, color = Color.White, fontSize = 20.sp, fontFamily = Neon.letter, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     Spacer(Modifier.height(16.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { Big("Intentar otra vez", Neon.Red, onClick); Big("Volver a conectar", Color(0x26FFFFFF), onLogin) }

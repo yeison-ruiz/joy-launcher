@@ -105,4 +105,21 @@ class SpotifyPlayTest {
         val l = listOf(d("tv", "Sala", "TV", true), d("a", "Otro", "Smartphone", true), d("b", "joy", "Tablet"), d("e", "Eco", "Speaker"), d("s", "x", "Tablet"))
         assertEquals(listOf("s", "b", "a"), Spotify.order(l, setOf("joy"), "s").map { it.id })
     }
+
+    /** Al prender el carro salía "Unable to resolve host" y tocaba darle a "Intentar otra vez". */
+    @Test fun sinInternet_seDiceClaroYNoSeDesconecta() {
+        for (e in listOf(java.net.UnknownHostException("Unable to resolve host"), java.net.SocketTimeoutException("timeout"), java.net.ConnectException("refused"), javax.net.ssl.SSLException("reset"))) {
+            assertEquals(Spotify.OFFLINE, Spotify.say(e)); assertFalse(Spotify.expired(Spotify.say(e)))
+        }
+        assertNotEquals(Spotify.OFFLINE, Spotify.say(org.json.JSONException("raro")))
+    }
+
+    @Test fun lasPlaylistsSeGuardanParaLaProximaPrendida() {
+        assertTrue(Spotify.savedPlaylists(c).isEmpty())
+        val l = listOf(Spotify.SpPlaylist("Salsa de la buena ñ", "spotify:playlist:1", "https://i/1", 40), Spotify.SpPlaylist("Sin carátula", "spotify:playlist:2", null, 0))
+        Spotify.keepPlaylists(c, l); Spotify.library.clear()
+        assertEquals(l, Spotify.savedPlaylists(c))
+        Spotify.disconnect(c); assertTrue(Spotify.savedPlaylists(c).isEmpty())
+        c.getSharedPreferences("spotify", 0).edit().putString("playlists", "dañado").commit(); assertTrue(Spotify.savedPlaylists(c).isEmpty())
+    }
 }

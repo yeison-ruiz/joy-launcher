@@ -156,6 +156,26 @@ loadArt = { id -> android.graphics.BitmapFactory.decodeFile("src/main/res/drawab
         Box(Modifier.weight(1f).fillMaxHeight()) { SplitMap(Icons.Rounded.TurnRight, "300 m", "Gira a la derecha hacia la Calle 50", 42, 60, "18 min", "9,4 km · 10:42", "Curva cerrada a la derecha", {}) }
     }
     @Test fun musicaSinConectar() { Spotify.disconnect(androidx.test.core.app.ApplicationProvider.getApplicationContext()); shot("conectar") { Split() } }
+    /** Recién prendido el carro: sin internet espera, y cuando llega salen las playlists sin tocar nada. */
+    @Test fun musicaSinInternetTodavia() {
+        val c = androidx.test.core.app.ApplicationProvider.getApplicationContext<Application>(); val pace = Spotify.fake
+        Spotify.disconnect(c); c.getSharedPreferences("spotify", 0).edit().putString("refresh", "x").commit(); Spotify.init(c)
+        val asked = java.util.concurrent.atomic.AtomicInteger(); var net = Long.MAX_VALUE
+        try {
+            Spotify.fake = { _, path ->
+                if (path.startsWith("/me/playlists")) asked.incrementAndGet()
+                if (System.currentTimeMillis() < net) throw java.net.UnknownHostException("Unable to resolve host \"accounts.spotify.com\"")
+                if (path.startsWith("/me/playlists")) Spotify.Resp(200, """{"items":[{"name":"Para manejar","uri":"u1"},{"name":"Salsa","uri":"u2"}]}""") else Spotify.Resp(204, "")
+            }
+            shot("esperando", 900) { Split() }
+            assertTrue("No se dio cuenta de que no había internet", asked.get() > 0 && Spotify.library.playlists == null); assertTrue(Spotify.connected.value)
+            net = System.currentTimeMillis() + 1500      // llega el internet mientras la pantalla está abierta
+            shot("llego", 5000) { Split() }
+            assertTrue("No volvió a intentar sola", Spotify.library.playlists?.size == 2)
+            assertTrue(Spotify.savedPlaylists(c).size == 2)
+        } finally { Spotify.fake = pace; Spotify.disconnect(c) }
+    }
+
     @Test fun musicaConPlaylists() {
         val c = androidx.test.core.app.ApplicationProvider.getApplicationContext<Application>()
         c.getSharedPreferences("spotify", 0).edit().putString("refresh", "x").putString("access", "x").putLong("expires", Long.MAX_VALUE).commit(); Spotify.init(c)
