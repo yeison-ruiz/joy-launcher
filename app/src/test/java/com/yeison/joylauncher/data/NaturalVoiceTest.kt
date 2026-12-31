@@ -33,6 +33,18 @@ class NaturalVoiceTest {
             assertEquals(b, VoiceText.latin(a))
     }
 
+    @Test fun siTocaLaDeAndroid_esLatina_noLaDeEspana() {
+        val all = listOf(false to "ES", true to "US", false to "US", false to "AR", false to "CO", true to "ES")
+        assertEquals(listOf(false to "CO", false to "US", false to "AR", false to "ES", true to "US", true to "ES"), all.sortedBy { VoicePick.rank(it.first, it.second) })
+    }
+
+    @Test fun lasRespuestasDelMapa_empiezanCorto_yLoRepetidoYaEstaListo() {
+        val p = VoiceText.pieces("Encontré 5. El más cerca es Restaurante La Fogata, a 350 m. ¿A cuál vamos?"); val ready = VoiceText.COMMON.flatMap(VoiceText::pieces).map { it.lowercase() }.toSet()
+        assertEquals("Encontré cinco.", p.first()); assertTrue(p.first().lowercase() in ready); assertTrue(p.last().lowercase() in ready); assertTrue(VoiceText.pieces(VoiceText.FILL).single().lowercase() in ready)
+        val largo = VoiceText.pieces("Solo encontré Panadería La Espiga de Oro, y queda bastante lejos de donde estás ahora mismo, así que si es ese tócalo en la lista")
+        assertTrue("$largo", largo.size > 1 && largo.all { it.length <= 90 })
+    }
+
     @Test fun nuncaQuedaUnaCifraNiUnSimboloRaro() {
         val r = java.util.Random(7); val bits = listOf("Calle ", "Cra. ", "#", " km", " m, ", "°", "%", ":", ".", ",", "😀", "\n", "/", "ª", "$", "En ", " metros, ", "a. m.", "N", "-", "(", "ñandú ")
         repeat(3000) { val s = (0..r.nextInt(9)).joinToString("") { if (r.nextBoolean()) r.nextInt(100_000).toString() else bits[r.nextInt(bits.size)] }

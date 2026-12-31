@@ -74,13 +74,13 @@ object VoiceText {
     fun pieces(raw: String): List<String> = clean(raw).split(Regex("(?<=[.!?;:])\\s+")).flatMap { s ->
         val h = HEAD.find(s)
         if (h != null) listOf(h.groupValues[1] + ",", h.groupValues[2].replaceFirstChar { it.uppercase() }) else if (ALONE.matches(s)) listOf("$s,") else listOf(s)
-    }.flatMap { s -> if (s.length <= 150) listOf(s) else wrap(s) }.map { it.trim() }.filter { p -> p.any { it.isLetter() } }
+    }.flatMap { s -> wrap(s) }.map { it.trim() }.filter { p -> p.any { it.isLetter() } }
 
     /** Una frase larguísima se corta en las comas (o en un espacio). */
     private fun wrap(s: String): List<String> {
         val out = ArrayList<String>(); var rest = s
-        while (rest.length > 150) {
-            val cut = rest.lastIndexOf(", ", 140).takeIf { it > 40 }?.plus(1) ?: rest.lastIndexOf(' ', 140).takeIf { it > 0 } ?: 140
+        while (rest.length > 85) {      // en pedazos cortos: empieza a hablar antes
+            val cut = rest.lastIndexOf(", ", 80).takeIf { it > 18 }?.plus(1) ?: if (rest.length <= 150) break else rest.lastIndexOf(' ', 140).takeIf { it > 0 } ?: 140
             out += rest.substring(0, cut).trim(); rest = rest.substring(cut).trim()
         }
         return out + rest
@@ -88,8 +88,19 @@ object VoiceText {
 
     /** Lo que casi siempre dice: queda guardado desde el principio y sale al instante. */
     const val TEST = "Hola Yeison, así sueno. En 300 metros, gira a la derecha."
-    val COMMON: List<String> = listOf(TEST, "Recalculando ruta", "Listo", "Ruta lista.", "Destino alcanzado. Excelente manejo.", "Llegamos. Viaje completado.", "Buen viaje.", "Listo, ruta más rápida",
+    /** Lo que dice mientras prepara una respuesta nueva. */
+    const val FILL = "A ver."
+    val COMMON: List<String> = listOf(FILL, TEST, "Recalculando ruta", "Listo", "Ruta lista.", "Destino alcanzado. Excelente manejo.", "Llegamos. Viaje completado.", "Buen viaje.", "Listo, ruta más rápida",
         "Vamos para la casa", "Listo, cancelé la ruta", "No te entendí", "Ojo, trancón adelante en un kilómetro", "Curva cerrada a la derecha. Bájale.", "Curva cerrada a la izquierda.",
         "Curva muy cerrada a la derecha.", "Curva muy cerrada a la izquierda.", "¿Qué hacemos hoy?", "¿Vamos a la casa?", "Buenos días, Yeison.", "Buenas tardes, Yeison.", "Buenas noches, Yeison.", "Hola, Yeison.") +
-        (listOf(200, 190, 180, 170, 160, 150, 140, 130, 120, 110, 100) + listOf(600, 500, 400, 700, 300) + listOf(90, 80, 70, 60, 50, 40)).map { "En $it metros," }
+        (listOf(200, 190, 180, 170, 160, 150, 140, 130, 120, 110, 100) + listOf(600, 500, 400, 700, 300) + listOf(90, 80, 70, 60, 50, 40)).map { "En $it metros," } +
+        (2..8).map { "Encontré $it." } + listOf("¿A cuál vamos?", "Primero conecta Spotify, es una sola vez", "No hay ninguna ruta activa", "Ahora no hay una ruta más rápida", "Listo, te llevo por la ruta más rápida",
+            "Vamos para el trabajo", "Todavía no tengo tu ubicación, espera que el GPS la encuentre", "No pude buscar lugares: revisa la conexión", "No tienes mensajes nuevos", "Listo, no respondo",
+            "No pude pensar en eso ahora", "Si quieres otra, escógela en la lista") + listOf(30, 40, 50, 60, 80, 100).map { "Ojo, el límite es $it" }
+}
+
+/** Qué voz de Android se usa cuando la natural no alcanza. */
+object VoicePick {
+    /** Menos es mejor: primero las que no usan internet, después las latinas, y la de España de última. */
+    fun rank(net: Boolean, country: String): Int = (if (net) 100 else 0) + when (country.uppercase()) { "CO" -> 0; "US" -> 1; "MX" -> 2; "419" -> 3; "ES" -> 50; "" -> 40; else -> 4 }
 }

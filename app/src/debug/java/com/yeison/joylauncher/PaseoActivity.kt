@@ -109,7 +109,7 @@ class PaseoActivity : ComponentActivity() {
                 while (com.yeison.joylauncher.data.VoiceText.pieces(turn).any { !cache.has(it) } && SystemClock.elapsedRealtime() - t0 < 90_000) delay(200)
                 Log.i("PASEO", "voz: giro preparado en ${SystemClock.elapsedRealtime() - t0} ms, ${v.current()}")
                 suspend fun say(s: String) { val a = SystemClock.elapsedRealtime(); v.say(s, always = true); while (v.isSpeaking) delay(50); Log.i("PASEO", "voz: dijo en ${SystemClock.elapsedRealtime() - a} ms: $s") }
-                say(turn); say("Te faltan 18 minutos y 9,4 kilómetros"); delay(25_000)
+                say(turn); say("Te faltan 18 minutos y 9,4 kilómetros"); v.hold(); delay(3000); say("Encontré 5. El más cerca es Restaurante La Fogata, a 350 m. ¿A cuál vamos?"); Log.i("PASEO", "voz: ultima ${v.lastWho}"); delay(25_000)
                 val ready = com.yeison.joylauncher.data.VoiceText.COMMON.flatMap(com.yeison.joylauncher.data.VoiceText::pieces).let { l -> "${l.count(cache::has)} de ${l.size}" }
                 Log.i("PASEO", "voz: guardadas $ready, ${v.current()}")
                 java.io.File(filesDir, "oir.pcm").writeBytes(cache.get(com.yeison.joylauncher.data.VoiceText.pieces(turn).first()) ?: ByteArray(0))

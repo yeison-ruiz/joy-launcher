@@ -468,6 +468,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub, fresh: Boolean = false) {
     var msgCard by remember { mutableStateOf<Messages.Msg?>(null) }
     var pendingReply by remember { mutableStateOf<Messages.Msg?>(null) }
     var askReplyTick by remember { mutableStateOf(0) }
+    LaunchedEffect(listening) { if (listening) voice.hold() }
     // Límite de velocidad de la calle actual
     var speedLimit by remember { mutableStateOf<Int?>(null) }
 
@@ -1089,7 +1090,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub, fresh: Boolean = false) {
             if (!prefs.readMessages) return@collect
             msgCard = m
             if (!listening) {
-                MusicDuck.duck(context, 7000)
+                MusicDuck.duck(context, 12_000)
                 voice.say("Mensaje de ${m.sender}. ${m.text}", always = true)
             }
         }
