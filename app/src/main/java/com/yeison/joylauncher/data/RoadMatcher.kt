@@ -140,6 +140,8 @@ object RoadMatcher {
             val d = hypot(ox, oy) / sigma
             var c = minOf(0.5 * d * d, 8.0) * (if (p == null) 1.0 else SIZE)
             if (p != null) { val i = hypot(ox - keep * p.ox, oy - keep * p.oy) / shake; c += minOf(0.5 * i * i, 9.0) }
+            // Seguir en contravía no cuadra, y cada vez menos: en doble calzada, la tuya
+            if (e.against && moving) c += AGAINST
             if (bearing != null && moving) {
                 val a = RoadGraph.turn(e.heading, bearing.toDouble()) / (if (accuracy <= 15f) 28.0 else 40.0)
                 c += minOf(0.5 * a * a, 5.0) * 0.6
@@ -250,6 +252,7 @@ object RoadMatcher {
     private const val BIRTH = 16.0    // qué tan difícil es creer que vas por una calle a la que no había cómo llegar
     private const val SWITCH = 1.0
     private const val WRONG = 4.0     // meterse en contravía
+    private const val AGAINST = 0.8
     private const val DETOUR = 6.0    // no coger por donde dice la ruta
     private const val SIZE = 0.1
 }
