@@ -1,6 +1,5 @@
 package com.yeison.joylauncher.data
 
-import com.sun.net.httpserver.HttpServer
 import com.yeison.joylauncher.VoiceSound
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry
 import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream
@@ -11,7 +10,6 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.net.InetSocketAddress
 
 /** La voz natural (la 7): lo que lee, lo que baja y lo que guarda. */
 class NaturalVoiceTest {
@@ -44,19 +42,21 @@ class NaturalVoiceTest {
 
     @Test fun siSeCorta_sigueDondeIba() {
         val data = ByteArray(300_000) { (it * 31).toByte() }; val asked = ArrayList<String?>(); var cut = true
-        val s = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-        s.createContext("/") { x ->
-            val h = x.requestHeaders.getFirst("Range"); asked += h; val from = h?.removePrefix("bytes=")?.removeSuffix("-")?.toInt() ?: 0
-            x.sendResponseHeaders(if (from > 0) 206 else 200, (data.size - from).toLong())
-            runCatching { if (cut) { cut = false; x.responseBody.write(data, from, 120_000); x.responseBody.flush(); x.close() } else x.responseBody.use { it.write(data, from, data.size - from) } }
-        }
-        s.start()
+        val s = java.net.ServerSocket(0, 5, java.net.InetAddress.getByName("127.0.0.1"))
+        Thread { while (!s.isClosed) runCatching { s.accept().use { x ->
+            var range: String? = null; val r = x.getInputStream().bufferedReader()
+            while (true) { val l = r.readLine() ?: break; if (l.isEmpty()) break; if (l.startsWith("Range:", true)) range = l.substringAfter(':').trim() }
+            asked += range; val from = range?.removePrefix("bytes=")?.removeSuffix("-")?.toInt() ?: 0; val o = x.getOutputStream()
+            o.write("HTTP/1.1 ${if (from > 0) 206 else 200} OK\r\nContent-Length: ${data.size - from}\r\nConnection: close\r\n\r\n".toByteArray())
+            if (cut) { cut = false; o.write(data, from, 120_000) } else o.write(data, from, data.size - from)
+            o.flush(); x.shutdownOutput()
+        } } }.apply { isDaemon = true; start() }
         try {
-            val f = File(tmp.root, "voz.parte"); val url = "http://127.0.0.1:${s.address.port}/v"
+            val f = File(tmp.root, "voz.parte"); val url = "http://127.0.0.1:${s.localPort}/v"
             assertTrue(runCatching { VoicePack.fetch(url, f, 300_000) {} }.isFailure); val got = f.length(); assertTrue(got in 1..299_999)
             VoicePack.fetch(url, f, 300_000) {}
             assertArrayEquals(data, f.readBytes()); assertEquals("bytes=$got-", asked.last())
-        } finally { s.stop(0) }
+        } finally { s.close() }
     }
 
     @Test fun abreElPaquete_soloLoQueSirve_ySinSalirseDeLaCarpeta() {
