@@ -278,6 +278,7 @@ class Voice(context: Context, private val prefs: Prefs) {
     private fun applyAttrs() {
         runCatching { if (ready) tts.setAudioAttributes(attrs()) }
         runCatching { if (enReady) enTts?.setAudioAttributes(attrs()) }
+        runCatching { if (joyReady) joy?.setAudioAttributes(attrs()) }
     }
 
     private fun setup() = runCatching {
@@ -303,11 +304,102 @@ class Voice(context: Context, private val prefs: Prefs) {
 
     /** Descripción de la voz actual, p. ej. "Voz 2 de 5". */
     fun current(): String {
+        if (joyReady) return "Voz natural (sin internet)" + (cache.rhythm?.let { " · tarda %.1f s por segundo".format(Locale("es", "CO"), it) } ?: "")
         if (!ready) return "Cargando voces…"
         if (voices.isEmpty()) return "Voz del sistema (no hay voces en español instaladas)"
         val i = voices.indexOfFirst { it.name == tts.voice?.name }
         val net = voices.getOrNull(i)?.isNetworkConnectionRequired == true
         return "Voz ${if (i < 0) 1 else i + 1} de ${voices.size}" + if (net) " (usa internet, puede demorarse)" else " (sin internet, rápida)"
+    }
+
+    // ---- Voz natural ----
+    // Es otro motor de voz, en su propio proceso. Si no alcanza a empezar a tiempo, o se cae, habla la de antes: nunca queda muda.
+    private val cache by lazy { VoiceCache(app) }
+    private var joy: TextToSpeech? = null
+    private var joyReady = false
+    private var joyTries = 0
+    private var joyId = ""             // lo que está diciendo; "" = nada
+    private var joyStarted = false
+    private var joyAt = 0L
+    private var joyLate = 0
+    private var preparing: String? = null
+    private val wanted = LinkedHashMap<String, Int>()      // frases por preparar, y cuántas veces se ha intentado
+    private var seq = 0
+
+    /** Prende la voz natural si ya se bajó y está escogida. */
+    fun natural(on: Boolean = prefs.naturalVoice) {
+        if (!on || !VoicePack.ready(app)) { joyReady = false; joyId = ""; preparing = null; runCatching { joy?.stop(); joy?.shutdown() }; joy = null; return }
+        if (joy != null) return
+        var t: TextToSpeech? = null
+        t = TextToSpeech(app, { st -> handler.post {
+            // Si Android no encuentra nuestro motor, entrega otro: ese no sirve
+            val mine = st == TextToSpeech.SUCCESS && t != null && runCatching { t!!.setLanguage(Locale("es", "CO")); t!!.isLanguageAvailable(Locale.US) < 0 }.getOrDefault(false)
+            if (mine && joy === t) {
+                joyReady = true
+                runCatching { t!!.setAudioAttributes(attrs()) }
+                t!!.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+                    override fun onStart(id: String) { handler.post { if (id == joyId) { joyStarted = true; joyLate = 0; TripLog.add("V", android.os.SystemClock.elapsedRealtime() - joyAt) } } }
+                    override fun onDone(id: String) { handler.post { over(id, true) } }
+                    @Deprecated("Deprecated in Java") override fun onError(id: String) { handler.post { over(id, false) } }
+                    override fun onStop(id: String, interrupted: Boolean) { handler.post { over(id, false, true) } }
+                })
+                prepare(VoiceText.COMMON)
+            } else if (joy === t) { runCatching { t?.shutdown() }; joy = null; again() }
+        } }, app.packageName)
+        joy = t
+    }
+    private fun again() { joyReady = false; if (joyTries++ < 4) handler.postDelayed({ natural() }, 20_000L * joyTries) }
+
+    private fun over(id: String, ok: Boolean, cut: Boolean = false) {
+        if (id == joyId) {
+            val lost = joyText; val mute = !ok && !cut && !joyStarted
+            joyId = ""
+            if (mute) lost?.let(::speakOld)       // no pudo: lo dice la otra
+        }
+        if (id == preparing) preparing = null
+        pump()
+    }
+    private var joyText: String? = null
+
+    /** Deja listas estas frases (en segundo plano, de a una) para que salgan al instante. Las más urgentes, de primeras. */
+    fun prepare(texts: List<String>, first: Boolean = false) {
+        if (!joyReady) return
+        val new = texts.flatMap(VoiceText::pieces).filter { !cache.has(it) }
+        if (first && new.isNotEmpty()) { val old = LinkedHashMap(wanted); wanted.clear(); new.forEach { wanted[it] = 0 }; old.forEach { (k, v) -> wanted.putIfAbsent(k, v) } }
+        else new.forEach { wanted.putIfAbsent(it, 0) }
+        pump()
+    }
+    private fun pump() {
+        val j = joy ?: return
+        if (!joyReady || preparing != null || joyId.isNotEmpty()) return
+        while (true) {
+            val (p, n) = wanted.entries.firstOrNull()?.toPair() ?: return
+            wanted.remove(p)
+            if (n >= 6 || cache.has(p)) continue
+            val id = "pre-${seq++}"; preparing = id
+            val ok = runCatching { j.synthesizeToFile(p, android.os.Bundle(), java.io.File(app.cacheDir, "voz.wav"), id) }.getOrDefault(TextToSpeech.ERROR) == TextToSpeech.SUCCESS
+            if (ok) { wanted[p] = n + 1 } else { preparing = null; lostJoy() }     // queda anotada por si la interrumpen
+            return
+        }
+    }
+    private fun lostJoy() { joyReady = false; joyId = ""; runCatching { joy?.shutdown() }; joy = null; again() }
+
+    /** @return true si la dice la voz natural. [patience]: cuánto se le espera para empezar. */
+    private fun speakNatural(text: String, patience: Long, volume: Float = 1f): Boolean {
+        val j = joy ?: return false
+        if (!joyReady) return false
+        val pieces = VoiceText.pieces(text); if (pieces.isEmpty()) return false
+        val need = cache.startsIn(pieces)
+        if (need > patience || (need > 0 && joyLate >= 3)) { if (joyLate >= 3 && ++joyLate > 12) joyLate = 0; return false }
+        val id = "joy7-${seq++}"
+        joyId = id; joyText = text; joyStarted = false; joyAt = android.os.SystemClock.elapsedRealtime(); preparing = null
+        val b = android.os.Bundle().apply { putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, volume) }
+        if (runCatching { j.speak(text, TextToSpeech.QUEUE_FLUSH, b, id) }.getOrDefault(TextToSpeech.ERROR) != TextToSpeech.SUCCESS) { lostJoy(); return false }
+        runCatching { tts.stop() }
+        handler.postDelayed({ if (joyId == id && !joyStarted) { joyLate++; joyId = ""; runCatching { j.stop() }; speakOld(text, volume) } }, patience + 700)
+        // Pase lo que pase, no queda "hablando" para siempre
+        handler.postDelayed({ if (joyId == id) { joyId = ""; pump() } }, 60_000)
+        return true
     }
 
     fun test() = speakNow("Hola Yeison, así sueno. En 300 metros, gira a la derecha.")
@@ -316,12 +408,16 @@ class Voice(context: Context, private val prefs: Prefs) {
     fun nextVoice(): String {
         if (!ready) return "La voz todavía está cargando, intenta en unos segundos"
         if (voices.isEmpty()) return "No hay voces en español instaladas: descárgalas en Ajustes de Android → Salida de texto a voz"
+        // Da la vuelta: natural → las del sistema → natural
+        if (joyReady) { prefs.naturalVoice = false; natural(false); tts.voice = voices.first(); prefs.voiceName = voices.first().name
+            speakOld("Hola, esta es la voz 1. ¿Te gusta cómo sueno?"); return "Voz 1 de ${voices.size}" }
         val i = voices.indexOfFirst { it.name == tts.voice?.name }
+        if (i == voices.lastIndex && VoicePack.ready(app)) { prefs.naturalVoice = true; joyTries = 0; natural(true); handler.postDelayed({ test() }, 2500); return "Voz natural" }
         val v = voices[(i + 1) % voices.size]
         tts.voice = v
         prefs.voiceName = v.name
         val n = voices.indexOf(v) + 1
-        speakNow("Hola, esta es la voz $n. ¿Te gusta cómo sueno?")
+        speakOld("Hola, esta es la voz $n. ¿Te gusta cómo sueno?")
         return "Voz $n de ${voices.size}" + if (v.isNetworkConnectionRequired) " · usa internet, puede demorarse" else " · sin internet, rápida"
     }
 
@@ -331,29 +427,37 @@ class Voice(context: Context, private val prefs: Prefs) {
         if (english) enLoad()
         val en = enTts
         if (english && enReady && en != null) {
-            runCatching { tts.stop() }
+            runCatching { tts.stop() }; joyId = ""; runCatching { joy?.stop() }
             val r = runCatching { en.speak(text, TextToSpeech.QUEUE_FLUSH, null, "joy-en-" + System.currentTimeMillis()) }
                 .getOrDefault(TextToSpeech.ERROR)
             if (r == TextToSpeech.ERROR) speakNow(text) // si la voz en inglés murió, lo dice la de español
-        } else speakNow(text)
+        } else speakNow(text, if (always) 3_500 else 2_500, english)
     }
 
     val isReady get() = ready
-    val isSpeaking: Boolean get() = ready && runCatching { tts.isSpeaking }.getOrDefault(false)
+    val isSpeaking: Boolean get() = joyId.isNotEmpty() || ready && runCatching { tts.isSpeaking }.getOrDefault(false)
 
     /** Saludo al prender: solo si la voz ya cargó. Nunca queda pendiente para hablar tarde. */
     fun greet(text: String, volume: Float): Boolean {
+        if (speakNatural(text, 7_000, volume)) return true
         if (!ready) return false
         val b = android.os.Bundle().apply { putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, volume) }
         return runCatching { tts.speak(text, TextToSpeech.QUEUE_ADD, b, "joy-hola-" + System.currentTimeMillis()) }.getOrDefault(TextToSpeech.ERROR) == TextToSpeech.SUCCESS
     }
 
-    private fun speakNow(text: String) {
+    private fun speakNow(text: String, patience: Long = 3_500, english: Boolean = false) {
+        if (!english && speakNatural(text, patience)) return
+        joyId = ""; runCatching { if (joyReady) joy?.stop() }
+        speakOld(text)
+    }
+
+    private fun speakOld(text: String, volume: Float = 1f) {
         if (!ready) { pending = text; return }
-        val r = runCatching { tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "joy-" + System.currentTimeMillis()) }
+        val b = if (volume == 1f) null else android.os.Bundle().apply { putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, volume) }
+        val r = runCatching { tts.speak(text, TextToSpeech.QUEUE_FLUSH, b, "joy-" + System.currentTimeMillis()) }
             .getOrDefault(TextToSpeech.ERROR)
         if (r == TextToSpeech.ERROR) restart(text)
     }
 
-    fun shutdown() = runCatching { tts.stop(); tts.shutdown(); enTts?.stop(); enTts?.shutdown() }
+    fun shutdown() = runCatching { tts.stop(); tts.shutdown(); enTts?.stop(); enTts?.shutdown(); joyReady = false; joy?.stop(); joy?.shutdown(); joy = null }
 }

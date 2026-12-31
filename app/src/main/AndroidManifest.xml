@@ -74,6 +74,19 @@
             </intent-filter>
         </service>
 
+        <!-- La voz natural, en su propio proceso: si se cae, el mapa sigue -->
+        <service
+            android:name=".VoiceService"
+            android:exported="true"
+            android:label="Voz de Joy"
+            android:process=":voz">
+            <intent-filter>
+                <action android:name="android.intent.action.TTS_SERVICE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <meta-data android:name="android.speech.tts" android:resource="@xml/tts_engine" />
+        </service>
+
         <!-- Abre la app al prender la pantalla del carro -->
         <receiver android:name=".BootReceiver" android:exported="true">
             <intent-filter>

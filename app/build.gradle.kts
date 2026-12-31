@@ -100,6 +100,9 @@ dependencies {
     // "Oye Joy": reconocimiento de voz sin internet
     implementation("net.java.dev.jna:jna:5.13.0@aar")
     implementation("com.alphacephei:vosk-android:0.3.47@aar")
+    // La voz natural (Supertonic) sin internet, y con qué abrir su archivo
+    implementation("k2fsa:sherpa-onnx-static-link-onnxruntime:1.13.8@aar")
+    implementation("org.apache.commons:commons-compress:1.27.1")
     // Ubicación de Google: la misma que usan Google Maps y Waze
     implementation("com.google.android.gms:play-services-location:21.3.0")
 

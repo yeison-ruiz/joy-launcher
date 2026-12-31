@@ -361,9 +361,18 @@ fun HomeScreen(media: MediaHub, location: LocationHub, fresh: Boolean = false) {
     DisposableEffect(Unit) { onDispose { voice.shutdown() } }
     var voiceOn by remember { mutableStateOf(true) }
     voice.enabled = voiceOn
+    // La voz natural: se baja sola una vez (sin estorbarle al arranque) y se prende apenas esté
+    val voicePack by com.yeison.joylauncher.data.VoicePack.state.collectAsState()
+    LaunchedEffect(Unit) { if (!com.yeison.joylauncher.data.VoicePack.ready(context)) delay(40_000); com.yeison.joylauncher.data.VoicePack.ensure(context) }
+    LaunchedEffect(voicePack.ready) { if (voicePack.ready) voice.natural() }
     val geo = remember(route) { route?.let { RouteGeometry(it.points, it.steps) } }
     var progress by remember { mutableStateOf<Progress?>(null) }
     var progressAt by remember { mutableLongStateOf(0L) }
+    // Los próximos giros se le van preparando a la voz natural, para que los diga sin demora
+    LaunchedEffect(route, progress?.nextStep, voicePack.ready) {
+        val s = route?.steps ?: return@LaunchedEffect; val n = (progress?.nextStep ?: 0).takeIf { it >= 0 } ?: return@LaunchedEffect
+        voice.prepare(s.drop(n).take(3).map { it.instruction }, first = true)
+    }
     val tracker = remember(geo) { geo?.let { com.yeison.joylauncher.data.RouteTracker(it) } }
     // Lo ya dicho dura todo el viaje: antes, al refrescar el tráfico cada 2 min, volvía a decir "Ruta lista" y los giros
     val spoken = remember(destination) { mutableSetOf<String>() }
@@ -2998,7 +3007,7 @@ private fun SettingsPanel(
                     SettingsButton("Probar", Icons.Rounded.VolumeUp, primary = false, onClick = onTestVoice)
                 }
                 Text(
-                    "Si todas suenan robóticas, instala o actualiza “Servicios de voz de Google” en Play Store.",
+                    com.yeison.joylauncher.data.VoicePack.state.collectAsState().value.let { if (it.ready || it.text.isBlank()) "Con “Cambiar voz” pasas por la voz natural y las de Android." else it.text },
                     color = JoyColors.TextDim, fontSize = 12.sp
                 )
             }

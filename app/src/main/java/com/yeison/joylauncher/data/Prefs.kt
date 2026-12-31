@@ -136,6 +136,10 @@ class Prefs(context: Context) {
         get() = sp.getString("route_color3", "ice") ?: "ice"
         set(v) { sp.edit().putString("route_color3", v).commit() }
 
+    /** La voz natural (la 7), que se baja una vez. false = la de antes. */
+    var naturalVoice: Boolean
+        get() = sp.getBoolean("natural_voice", true)
+        set(v) = sp.edit().putBoolean("natural_voice", v).apply()
     var voiceName: String?
         get() = sp.getString("voice_name", null)
         set(v) { sp.edit().putString("voice_name", v).commit() }

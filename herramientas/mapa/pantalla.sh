@@ -25,6 +25,11 @@ paseo grabando 45 --es tema night --ei kmh 90 --ez caja true; sleep 45; foto caj
 adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; D=$(adb shell cat /sdcard/u.xml | grep -oE '[0-9]+(\.[0-9]+){3}:[0-9]+/[0-9]+' | head -1); echo "LOG caja direccion $D"
 if [ -n "$D" ]; then A=${D%%:*}; R=${D#*:}; adb shell "printf 'GET /${R#*/} HTTP/1.1\r\n\r\n' | nc -w 8 $A ${R%%/*}" > viaje.txt; head -5 viaje.txt | sed 's/^/LOG caja /'; cut -d, -f1 viaje.txt | sort | uniq -c | sort -rn | head -14 | sed 's/^/LOG caja tipos /'; base64 -w 3000 viaje.txt | sed 's/^/VIAJE:/'; fi
 errores 12 caja
+# La voz natural: se baja de verdad, habla en su propio proceso y se saca una frase para oírla
+adb shell am force-stop $P; adb logcat -c; adb shell am start -W -n $P/.PaseoActivity --es tema night --ez habla true >/dev/null
+for i in $(seq 60); do sleep 5; adb logcat -d -s PASEO:I | grep -q "voz: FIN" && break; done
+adb logcat -d -s PASEO:I AndroidRuntime:E DEBUG:V libc:F | grep -E "voz:|MIDE|AndroidRuntime|DEBUG|Fatal" | tail -40 | sed 's/^/LOG voz7 /'
+adb shell dumpsys meminfo $P:voz | grep -E "TOTAL PSS|TOTAL:" | sed 's/^/LOG voz7 mem /'; adb shell run-as $P cat files/oir.pcm > oir.pcm; ls -la oir.pcm | sed 's/^/LOG voz7 /'; base64 -w 3000 oir.pcm | sed 's/^/OIR:/'; adb logcat -c
 paseo perla 28 --es tema night --es color pearl --ei cerca 187 --es viaje bogota --ei salto 100
 paseo azul 28 --es tema night --ei cerca 187 --es viaje bogota --ei salto 100
 # La app completa, tal como se publica

@@ -99,6 +99,22 @@ class PaseoActivity : ComponentActivity() {
                         }
                     }) },
                 rain = if (intent.getBooleanExtra("lluvia", false)) com.yeison.joylauncher.data.RainAhead.Rain(12, false, skip + 1500) else null)
+            // La voz natural: se baja, se prepara y habla; se mide cuánto tarda y se manda un pedazo para oírlo
+            if (intent.getBooleanExtra("habla", false)) LaunchedEffect(Unit) {
+                val pack = com.yeison.joylauncher.data.VoicePack; val v = com.yeison.joylauncher.data.Voice(this@PaseoActivity, Prefs(this@PaseoActivity))
+                pack.ensure(this@PaseoActivity); var shown = ""
+                while (!pack.state.value.ready) { delay(500); pack.state.value.text.let { if (it != shown && (pack.state.value.percent % 25 == 0)) { shown = it; Log.i("PASEO", "voz: $it") } } }
+                val t0 = SystemClock.elapsedRealtime(); v.natural(); delay(2500); Log.i("PASEO", "voz: lista, ${v.current()}")
+                val cache = com.yeison.joylauncher.data.VoiceCache(this@PaseoActivity); val turn = "Gira a la derecha por la Carrera 14"; v.prepare(listOf(turn), true)
+                while (com.yeison.joylauncher.data.VoiceText.pieces(turn).any { !cache.has(it) } && SystemClock.elapsedRealtime() - t0 < 90_000) delay(200)
+                Log.i("PASEO", "voz: giro preparado en ${SystemClock.elapsedRealtime() - t0} ms, ${v.current()}")
+                suspend fun say(s: String) { val a = SystemClock.elapsedRealtime(); v.say(s, always = true); while (v.isSpeaking) delay(50); Log.i("PASEO", "voz: dijo en ${SystemClock.elapsedRealtime() - a} ms: $s") }
+                say(turn); say("Te faltan 18 minutos y 9,4 kilómetros"); delay(25_000)
+                val ready = com.yeison.joylauncher.data.VoiceText.COMMON.flatMap(com.yeison.joylauncher.data.VoiceText::pieces).let { l -> "${l.count(cache::has)} de ${l.size}" }
+                Log.i("PASEO", "voz: guardadas $ready, ${v.current()}")
+                java.io.File(filesDir, "oir.pcm").writeBytes(cache.get(com.yeison.joylauncher.data.VoiceText.pieces(turn).first()) ?: ByteArray(0))
+                Log.i("PASEO", "voz: FIN")
+            }
             // La caja negra: graba un minuto de paseo y abre la ventana para mandarlo
             if (intent.getBooleanExtra("caja", false)) {
                 val log = com.yeison.joylauncher.data.TripLog; var send by remember { mutableStateOf(false) }

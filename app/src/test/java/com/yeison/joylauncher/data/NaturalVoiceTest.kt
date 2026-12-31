@@ -1,0 +1,85 @@
+package com.yeison.joylauncher.data
+
+import com.sun.net.httpserver.HttpServer
+import com.yeison.joylauncher.VoiceSound
+import org.apache.commons.compress.archivers.tar.TarArchiveEntry
+import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream
+import org.apache.commons.compress.compressors.bzip2.BZip2CompressorOutputStream
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.net.InetSocketAddress
+
+/** La voz natural (la 7): lo que lee, lo que baja y lo que guarda. */
+class NaturalVoiceTest {
+    @get:Rule val tmp = TemporaryFolder()
+    private fun says(raw: String, vararg pieces: String) = assertEquals(pieces.toList(), VoiceText.pieces(raw))
+
+    @Test fun lasCallesYLosNumeros_vanEnPalabras() {
+        says("En 300 metros, Gira a la derecha por la Carrera 14", "En trescientos metros,", "Gira a la derecha por la Carrera catorce")
+        says("Gira a la derecha hacia C. 50\nHay peajes", "Gira a la derecha hacia Calle cincuenta.", "Hay peajes")
+        says("toma la 2.ª salida en dirección a Av. Bolívar/Cl. 21N", "toma la segunda salida en dirección a Avenida Bolívar Calle veintiuno norte")
+        says("Te faltan 21 minutos y 9,4 kilómetros. Llegas a las 10:42\u202Fp.\u00A0m.", "Te faltan veintiún minutos y nueve coma cuatro kilómetros.", "Llegas a las diez y cuarenta y dos de la noche")
+        says("Llegas a las 1:30 p. m.", "Llegas a las una y media de la tarde")
+        says("31 grados y 100 %", "treinta y un grados y cien por ciento")
+        says("Son $25.000 y 1 minutos", "Son veinticinco mil pesos y un minuto")
+        assertEquals("un millón doscientos mil", VoiceText.number(1_200_000)); assertEquals("quinientos uno", VoiceText.number(501)); assertEquals("cien", VoiceText.number(100))
+    }
+
+    @Test fun nuncaQuedaUnaCifraNiUnSimboloRaro() {
+        val r = java.util.Random(7); val bits = listOf("Calle ", "Cra. ", "#", " km", " m, ", "°", "%", ":", ".", ",", "😀", "\n", "/", "ª", "$", "En ", " metros, ", "a. m.", "N", "-", "(", "ñandú ")
+        repeat(3000) { val s = (0..r.nextInt(9)).joinToString("") { if (r.nextBoolean()) r.nextInt(100_000).toString() else bits[r.nextInt(bits.size)] }
+            for (p in VoiceText.pieces(s)) assertTrue("«$s» → «$p»", p.none { it.isDigit() } && p.length <= 160 && p.any { it.isLetter() }) }
+        assertTrue(VoiceText.pieces("😀 123".take(2)).isEmpty())
+    }
+
+    @Test fun lasFrasesComunes_seReconocenCuandoSeDicen() {
+        val ready = VoiceText.COMMON.flatMap(VoiceText::pieces).map { it.lowercase() }.toSet()
+        for (s in listOf("En 180 metros, Gira", "En 500 metros, Gira")) assertTrue(s, VoiceText.pieces(s).first().lowercase() in ready)
+        for (s in listOf("Recalculando ruta", "Llegamos. Viaje completado.", "Curva cerrada a la izquierda. Bájale.", "Buenas noches, Yeison. ¿Qué hacemos hoy?")) assertTrue(s, VoiceText.pieces(s).all { it.lowercase() in ready })
+    }
+
+    @Test fun siSeCorta_sigueDondeIba() {
+        val data = ByteArray(300_000) { (it * 31).toByte() }; val asked = ArrayList<String?>(); var cut = true
+        val s = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        s.createContext("/") { x ->
+            val h = x.requestHeaders.getFirst("Range"); asked += h; val from = h?.removePrefix("bytes=")?.removeSuffix("-")?.toInt() ?: 0
+            x.sendResponseHeaders(if (from > 0) 206 else 200, (data.size - from).toLong())
+            runCatching { if (cut) { cut = false; x.responseBody.write(data, from, 120_000); x.responseBody.flush(); x.close() } else x.responseBody.use { it.write(data, from, data.size - from) } }
+        }
+        s.start()
+        try {
+            val f = File(tmp.root, "voz.parte"); val url = "http://127.0.0.1:${s.address.port}/v"
+            assertTrue(runCatching { VoicePack.fetch(url, f, 300_000) {} }.isFailure); val got = f.length(); assertTrue(got in 1..299_999)
+            VoicePack.fetch(url, f, 300_000) {}
+            assertArrayEquals(data, f.readBytes()); assertEquals("bytes=$got-", asked.last())
+        } finally { s.stop(0) }
+    }
+
+    @Test fun abreElPaquete_soloLoQueSirve_ySinSalirseDeLaCarpeta() {
+        val b = ByteArrayOutputStream()
+        TarArchiveOutputStream(BZip2CompressorOutputStream(b)).use { t -> for ((n, v) in listOf("m/tts.json" to "{}", "m/README.md" to "no", "../../voice.bin" to "abc")) { t.putArchiveEntry(TarArchiveEntry(n).apply { size = v.length.toLong() }); t.write(v.toByteArray()); t.closeArchiveEntry() } }
+        val to = tmp.newFolder("a", "b"); VoicePack.unpack(b.toByteArray().inputStream(), to)
+        assertEquals(setOf("tts.json", "voice.bin"), to.list()!!.toSet()); assertEquals("abc", File(to, "voice.bin").readText())
+        assertFalse(File(tmp.root, "voice.bin").exists())
+    }
+
+    @Test fun loGuardadoSaleAlInstante_yNoLlenaLaMemoria() {
+        val c = VoiceCache(File(tmp.root, "voz/dicho"), max = 100_000)
+        assertFalse(c.has("Listo")); c.put("Listo", ByteArray(1000) { 1 }); assertTrue(c.has("listo")); assertEquals(1000, c.get("LISTO")!!.size)
+        assertEquals(0L, c.startsIn(listOf("Listo", "Otra"))); c.rhythm = 2f; assertTrue(c.startsIn(listOf("Gira a la derecha por la Carrera catorce")) in 4000..9000)
+        repeat(300) { c.put("frase $it", ByteArray(1000)) }
+        assertTrue(File(tmp.root, "voz/dicho").listFiles()!!.sumOf { it.length() } <= 101_000)
+    }
+
+    @Test fun quitaLosSilencios_yDejaElMismoVolumen() {
+        val x = FloatArray(44_100 * 2); for (i in 30_000 until 60_000) x[i] = 0.2f * Math.sin(i / 20.0).toFloat()
+        val p = VoiceSound.pcm(x); assertEquals(30_000 + 44_100 * 135 / 1000, p.size / 2, 200)
+        var top = 0; for (i in 0 until p.size / 2) top = maxOf(top, Math.abs((p[2 * i].toInt() and 255) or (p[2 * i + 1].toInt() shl 8)))
+        assertTrue("$top", top in 29_500..30_300); assertEquals(0, VoiceSound.pcm(FloatArray(100)).size)
+    }
+    private fun assertEquals(a: Int, b: Int, d: Int) = assertTrue("$a vs $b", Math.abs(a - b) <= d)
+}
