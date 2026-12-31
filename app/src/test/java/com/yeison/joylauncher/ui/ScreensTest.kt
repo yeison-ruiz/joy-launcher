@@ -156,6 +156,13 @@ loadArt = { id -> android.graphics.BitmapFactory.decodeFile("src/main/res/drawab
         Box(Modifier.weight(1f).fillMaxHeight()) { SplitMap(Icons.Rounded.TurnRight, "300 m", "Gira a la derecha hacia la Calle 50", 42, 60, "18 min", "9,4 km · 10:42", "Curva cerrada a la derecha", {}) }
     }
     @Test fun musicaSinConectar() { Spotify.disconnect(androidx.test.core.app.ApplicationProvider.getApplicationContext()); shot("conectar") { Split() } }
+    @Test fun laVozNaturalEnAjustes() = shot("voznatural", 300) {
+        androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.width(620.dp).background(androidx.compose.ui.graphics.Color(0xFF12162A)).padding(24.dp), androidx.compose.foundation.layout.Arrangement.spacedBy(14.dp)) {
+            for ((s, x) in listOf(com.yeison.joylauncher.data.NaturalVoice.GET to "", com.yeison.joylauncher.data.NaturalVoice.COMING to "Bajando: 40 %", com.yeison.joylauncher.data.NaturalVoice.OFF to "", com.yeison.joylauncher.data.NaturalVoice.ON to ""))
+                NaturalVoiceRow(s, s.say(x, 1.3f, ""), 40) {}
+        }
+    }
+
     /** Recién prendido el carro: sin internet espera, y cuando llega salen las playlists sin tocar nada. */
     @Test fun musicaSinInternetTodavia() {
         val c = androidx.test.core.app.ApplicationProvider.getApplicationContext<Application>(); val pace = Spotify.fake

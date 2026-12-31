@@ -38,34 +38,45 @@ object VoicePack {
     fun ensure(c: Context) {
         val app = c.applicationContext
         if (ready(app)) { _state.value = State(true); return }
+        hurry = true
         if (running) return
-        running = true
+        running = true; hurry = false
+        _state.value = State(false, "Empezando a bajar…", (File(home(app), "voz.parte").length() * 100 / BYTES).toInt())
         scope.launch {
             var wait = 15_000L
             try {
                 while (!ready(app)) {
                     val why = runCatching { step(app) }.fold({ null }, { it })
                     if (why == null) break
-                    _state.value = State(false, if (why is NoRoom) "Falta espacio para la voz natural: libera 400 MB" else "Voz natural: esperando internet (${_state.value.percent} %)", _state.value.percent)
-                    delay(wait); wait = (wait * 2).coerceAtMost(120_000)
+                    _state.value = State(false, when (why) {
+                        is NoRoom -> "Falta espacio: libera unos 400 MB"
+                        is Broken -> "Llegó dañada, se baja otra vez"
+                        else -> "Esperando internet para seguir bajando"
+                    }, if (why is Broken) 0 else _state.value.percent)
+                    hurry = false; val until = System.currentTimeMillis() + wait      // si tocas «Bajar ahora», no espera
+                    while (System.currentTimeMillis() < until && !hurry) delay(500)
+                    wait = (wait * 2).coerceAtMost(120_000)
                 }
                 if (ready(app)) _state.value = State(true)
             } finally { running = false }
         }
     }
     private class NoRoom : Exception()
+    private class Broken : Exception()
+    @Volatile private var hurry = false
+    val busy get() = running
 
     private fun step(app: Context) {
         val dir = home(app).apply { mkdirs() }; val f = File(dir, "voz.parte")
         if (f.length() < BYTES) {
             if (dir.usableSpace < 420_000_000L - f.length()) throw NoRoom()
-            fetch(SITE, f, BYTES) { p -> _state.value = State(false, "Bajando la voz natural: $p %", p) }
+            fetch(SITE, f, BYTES) { p -> _state.value = State(false, "Bajando: $p %", p) }
         }
-        _state.value = State(false, "Preparando la voz natural…", 100)
-        if (f.length() != BYTES || sha(f) != SHA) { f.delete(); error("archivo dañado") }
+        _state.value = State(false, "Ya bajó. Preparándola, un minutico…", 100)
+        if (f.length() != BYTES || sha(f) != SHA) { f.delete(); throw Broken() }
         val tmp = File(dir, "nuevo").apply { deleteRecursively(); mkdirs() }
         f.inputStream().buffered(1 shl 16).use { unpack(it, tmp) }
-        if (FILES.any { File(tmp, it).length() == 0L }) error("faltan archivos")
+        if (FILES.any { File(tmp, it).length() == 0L }) { f.delete(); throw Broken() }
         model(app).deleteRecursively()
         if (!tmp.renameTo(model(app))) error("no se pudo guardar")
         f.delete()
@@ -159,5 +170,27 @@ class VoiceCache(dir: File, private val max: Long = 90_000_000L) {
             gap = maxOf(gap, made - played); played += s
         }
         return (gap * 1000).toLong()
+    }
+}
+
+/** Qué se le muestra a Yeison sobre la voz natural en Ajustes. */
+enum class NaturalVoice(val button: String?) { GET("Bajar ahora"), COMING(null), WAITING("Intentar ya"), OFF("Usar esta voz"), OPENING(null), ON("Probar"), FAILED("Intentar otra vez");
+    companion object {
+        fun of(ready: Boolean, busy: Boolean, text: String, chosen: Boolean, connected: Boolean, tried: Boolean) = when {
+            !ready && !busy -> GET
+            !ready -> if (text.startsWith("Esperando") || text.startsWith("Falta")) WAITING else COMING
+            !chosen -> OFF
+            connected -> ON
+            tried -> FAILED
+            else -> OPENING
+        }
+    }
+    fun say(text: String, rhythm: Float?, note: String): String = when (this) {
+        GET -> "Suena como una persona. Son 129 MB, una sola vez"
+        COMING, WAITING -> text
+        OFF -> "Ya está bajada, pero estás usando otra"
+        OPENING -> "Ya bajó. Abriéndola…"
+        ON -> "Puesta. Funciona sin internet" + (rhythm?.let { " · ritmo %.1f".format(java.util.Locale("es", "CO"), it) } ?: "") + (if (note.isBlank()) "" else " · $note")
+        FAILED -> "Está bajada, pero este aparato no la pudo abrir" + (if (note.isBlank()) "" else ": $note")
     }
 }

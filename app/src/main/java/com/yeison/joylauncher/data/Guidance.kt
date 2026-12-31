@@ -326,6 +326,21 @@ class Voice(context: Context, private val prefs: Prefs) {
     private val wanted = LinkedHashMap<String, Int>()      // frases por preparar, y cuántas veces se ha intentado
     private var seq = 0
 
+    /** Para Ajustes: cómo va la voz natural y su explicación. */
+    fun naturalNow(pack: VoicePack.State): Pair<NaturalVoice, String> {
+        val s = NaturalVoice.of(VoicePack.ready(app), VoicePack.busy, pack.text, prefs.naturalVoice, joyReady, joyTries > 0 && joy == null)
+        return s to s.say(pack.text, cache.rhythm, cache.note)
+    }
+    /** El botón de ese renglón: baja, prende o prueba, según lo que falte. */
+    fun naturalTap(s: NaturalVoice) {
+        when (s) {
+            NaturalVoice.GET, NaturalVoice.WAITING -> { prefs.naturalVoice = true; VoicePack.ensure(app) }
+            NaturalVoice.OFF, NaturalVoice.FAILED -> { prefs.naturalVoice = true; joyTries = 0; natural(true); handler.postDelayed({ if (joyReady) test() }, 3_000) }
+            NaturalVoice.ON -> test()
+            else -> {}
+        }
+    }
+
     /** Prende la voz natural si ya se bajó y está escogida. */
     fun natural(on: Boolean = prefs.naturalVoice) {
         if (!on || !VoicePack.ready(app)) { joyReady = false; joyId = ""; preparing = null; runCatching { joy?.stop(); joy?.shutdown() }; joy = null; return }
@@ -419,7 +434,8 @@ class Voice(context: Context, private val prefs: Prefs) {
         return true
     }
 
-    fun test() = speakNow("Hola Yeison, así sueno. En 300 metros, gira a la derecha.")
+    // Al probarla se le espera lo que haga falta: si no, sonaría la de antes y parecería que no cambió
+    fun test() { joyLate = 0; speakNow(VoiceText.TEST, 20_000) }
 
     /** Pasa a la siguiente voz en español y dice una frase de prueba. Devuelve el número de voz. */
     fun nextVoice(): String {

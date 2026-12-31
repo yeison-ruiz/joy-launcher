@@ -1607,6 +1607,9 @@ fun HomeScreen(media: MediaHub, location: LocationHub, fresh: Boolean = false) {
         }
         if (showSettings) {
             var voiceLabel by remember { mutableStateOf(voice.current()) }
+            // Se ve en vivo cómo va la voz natural; al abrir Ajustes no se espera el minuto del arranque
+            var natural by remember { mutableStateOf(voice.naturalNow(voicePack)) }
+            LaunchedEffect(Unit) { com.yeison.joylauncher.data.VoicePack.ensure(context); while (true) { delay(700); natural = voice.naturalNow(com.yeison.joylauncher.data.VoicePack.state.value); voiceLabel = voice.current() } }
             var micResult by remember { mutableStateOf<String?>(null) }
             val spotifyOn by Spotify.connected.collectAsState()
             val gpsStatus by location.status.collectAsState()
@@ -1688,6 +1691,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub, fresh: Boolean = false) {
                 voiceLabel = voiceLabel,
                 onNextVoice = { voiceLabel = voice.nextVoice() },
                 onTestVoice = { voice.test() },
+                naturalVoice = { NaturalVoiceRow(natural.first, natural.second, voicePack.percent) { voice.naturalTap(natural.first); natural = voice.naturalNow(voicePack) } },
                 wakeOn = wakeOn,
                 onToggleWake = { wakeOn = !wakeOn; prefs.wakeOn = wakeOn },
                 onClose = { showSettings = false },
@@ -2965,6 +2969,7 @@ private fun SettingsPanel(
     voiceLabel: String,
     onNextVoice: () -> Unit,
     onTestVoice: () -> Unit,
+    naturalVoice: @Composable () -> Unit,
     wakeOn: Boolean,
     onToggleWake: () -> Unit,
     onClose: () -> Unit,
@@ -2997,6 +3002,7 @@ private fun SettingsPanel(
             // Voz
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Voz de la guía", color = JoyColors.TextDim, fontSize = 13.sp)
+                naturalVoice()
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.RecordVoiceOver, null, tint = JoyColors.Accent, modifier = Modifier.size(24.dp))
                     Spacer(Modifier.width(12.dp))
@@ -3006,10 +3012,6 @@ private fun SettingsPanel(
                     SettingsButton("Cambiar voz", Icons.Rounded.SkipNext, primary = true, onClick = onNextVoice)
                     SettingsButton("Probar", Icons.Rounded.VolumeUp, primary = false, onClick = onTestVoice)
                 }
-                Text(
-                    com.yeison.joylauncher.data.VoicePack.state.collectAsState().value.let { if (it.ready || it.text.isBlank()) "Con “Cambiar voz” pasas por la voz natural y las de Android." else it.text },
-                    color = JoyColors.TextDim, fontSize = 12.sp
-                )
             }
             val freeMap = com.yeison.joylauncher.data.FreeMap.available(LocalContext.current)
             if (!freeMap) SettingsButton(trafficLabel, Icons.Rounded.Traffic, primary = false, onClick = onTraffic)

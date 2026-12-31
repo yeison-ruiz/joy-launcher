@@ -83,6 +83,16 @@ class NaturalVoiceTest {
         assertFalse("La suelta mientras habla", VoiceRoom.letGo(5_000, 100 * mb, 180 * mb))
     }
 
+    @Test fun enAjustes_siempreDiceQuePasa_yQueTocar() {
+        fun s(ready: Boolean, busy: Boolean, text: String = "", chosen: Boolean = true, on: Boolean = false, tried: Boolean = false) = NaturalVoice.of(ready, busy, text, chosen, on, tried)
+        assertEquals(NaturalVoice.GET, s(false, false)); assertEquals(NaturalVoice.COMING, s(false, true, "Bajando: 40 %"))
+        assertEquals(NaturalVoice.WAITING, s(false, true, "Esperando internet para seguir bajando")); assertEquals(NaturalVoice.WAITING, s(false, true, "Falta espacio: libera unos 400 MB"))
+        assertEquals(NaturalVoice.OFF, s(true, false, chosen = false)); assertEquals(NaturalVoice.OPENING, s(true, false))
+        assertEquals(NaturalVoice.ON, s(true, false, on = true)); assertEquals(NaturalVoice.FAILED, s(true, false, tried = true))
+        for (v in NaturalVoice.values()) assertTrue("$v queda sin explicación", v.say("Bajando: 40 %", 1.2f, "").isNotBlank())
+        assertTrue(NaturalVoice.ON.say("", 1.25f, "poca memoria libre (300 MB)").let { "ritmo 1," in it && "poca memoria" in it })
+    }
+
     @Test fun quitaLosSilencios_yDejaElMismoVolumen() {
         val x = FloatArray(44_100 * 2); for (i in 30_000 until 60_000) x[i] = 0.2f * Math.sin(i / 20.0).toFloat()
         val p = VoiceSound.pcm(x); assertEquals(30_000 + 44_100 * 135 / 1000, p.size / 2, 200)

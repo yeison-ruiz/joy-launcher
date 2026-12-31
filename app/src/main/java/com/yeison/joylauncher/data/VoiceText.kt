@@ -83,7 +83,8 @@ object VoiceText {
     }
 
     /** Lo que casi siempre dice: queda guardado desde el principio y sale al instante. */
-    val COMMON: List<String> = listOf("Recalculando ruta", "Listo", "Ruta lista.", "Destino alcanzado. Excelente manejo.", "Llegamos. Viaje completado.", "Buen viaje.", "Listo, ruta más rápida",
+    const val TEST = "Hola Yeison, así sueno. En 300 metros, gira a la derecha."
+    val COMMON: List<String> = listOf(TEST, "Recalculando ruta", "Listo", "Ruta lista.", "Destino alcanzado. Excelente manejo.", "Llegamos. Viaje completado.", "Buen viaje.", "Listo, ruta más rápida",
         "Vamos para la casa", "Listo, cancelé la ruta", "No te entendí", "Ojo, trancón adelante en un kilómetro", "Curva cerrada a la derecha. Bájale.", "Curva cerrada a la izquierda.",
         "Curva muy cerrada a la derecha.", "Curva muy cerrada a la izquierda.", "¿Qué hacemos hoy?", "¿Vamos a la casa?", "Buenos días, Yeison.", "Buenas tardes, Yeison.", "Buenas noches, Yeison.", "Hola, Yeison.") +
         (listOf(200, 190, 180, 170, 160, 150, 140, 130, 120, 110, 100) + listOf(600, 500, 400, 700, 300) + listOf(90, 80, 70, 60, 50, 40)).map { "En $it metros," }
