@@ -422,7 +422,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub, fresh: Boolean = false) {
         // Fuera de la ruta: recalcular
         // Solo con buena señal y varias lecturas seguidas lejos de la ruta (un salto del GPS no cuenta)
         if (tr.leftRoute && System.currentTimeMillis() - lastReroute > 12_000) {
-            tracker.rerouted(); com.yeison.joylauncher.data.TripLog.add("E", "recalcula")
+            tracker?.rerouted(); com.yeison.joylauncher.data.TripLog.add("E", "recalcula")
             lastReroute = System.currentTimeMillis()
             voice.say("Recalculando ruta")
             rerouteTick++
