@@ -79,8 +79,8 @@ object VoiceText {
     /** Una frase larguísima se corta en las comas (o en un espacio). */
     private fun wrap(s: String): List<String> {
         val out = ArrayList<String>(); var rest = s
-        while (rest.length > 85) {      // en pedazos cortos: empieza a hablar antes
-            val cut = rest.lastIndexOf(", ", 80).takeIf { it > 18 }?.plus(1) ?: if (rest.length <= 150) break else rest.lastIndexOf(' ', 140).takeIf { it > 0 } ?: 140
+        while (rest.length > 55) {      // en pedazos cortos: empieza a hablar antes
+            val cut = rest.lastIndexOf(", ", 54).takeIf { it > 18 }?.plus(1) ?: if (rest.length <= 150) break else rest.lastIndexOf(' ', 140).takeIf { it > 0 } ?: 140
             out += rest.substring(0, cut).trim(); rest = rest.substring(cut).trim()
         }
         return out + rest

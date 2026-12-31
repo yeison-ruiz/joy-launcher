@@ -48,10 +48,11 @@ class VoiceService : TextToSpeechService() {
         stopped = false; usedAt = SystemClock.elapsedRealtime()
         Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT + 2)       // el mapa va primero
         var started = false
+        val hurry = request.params?.getString("joy.afan") == "1"       // te está respondiendo: un paso menos, casi no se nota
         try {
             for ((i, p) in VoiceText.pieces(request.charSequenceText?.toString().orEmpty()).withIndex()) {
                 if (stopped) return
-                val pcm = cache.get(p) ?: make(p) ?: run { cb.error(TextToSpeech.ERROR_SYNTHESIS); return }
+                val pcm = cache.get(p) ?: make(p, if (hurry) STEPS - 1 else STEPS) ?: run { cb.error(TextToSpeech.ERROR_SYNTHESIS); return }
                 if (stopped) return
                 if (!started) { started = true; cb.start(RATE, AudioFormat.ENCODING_PCM_16BIT, 1) }
                 if (i > 0) send(cb, ByteArray(VoiceCache.PAUSE))
@@ -69,10 +70,10 @@ class VoiceService : TextToSpeechService() {
         return true
     }
 
-    private fun make(piece: String): ByteArray? {
+    private fun make(piece: String, steps: Int): ByteArray? {
         val e = engine ?: load() ?: return null
         val t0 = SystemClock.elapsedRealtime()
-        val a = e.generateWithConfig(VoiceText.latin(piece), GenerationConfig(sid = VOICE, numSteps = STEPS, speed = 1.0f, extra = mapOf("lang" to "es")))
+        val a = e.generateWithConfig(VoiceText.latin(piece), GenerationConfig(sid = VOICE, numSteps = steps, speed = 1.0f, extra = mapOf("lang" to "es")))
         if (a.samples.isEmpty()) return null
         val r = (SystemClock.elapsedRealtime() - t0) / 1000f / (a.samples.size / a.sampleRate.toFloat())
         cache.rhythm = cache.rhythm?.let { it * 0.7f + r * 0.3f } ?: r

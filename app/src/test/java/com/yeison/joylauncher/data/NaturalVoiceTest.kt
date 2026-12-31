@@ -45,6 +45,12 @@ class NaturalVoiceTest {
         assertTrue("$largo", largo.size > 1 && largo.all { it.length <= 90 })
     }
 
+    @Test fun laRespuestaDeUnaBusqueda_laDiceLaNatural_aunEnUnaPantallaLenta() {
+        val c = VoiceCache(File(tmp.root, "voz/dicho")); c.rhythm = 1.8f       // como el emulador, donde se rendía
+        val p = VoiceText.pieces("Encontré 5. El más cerca es Restaurante La Fogata, a 350 m. ¿A cuál vamos?")
+        assertTrue(c.worthWaiting(p, 9_000)); c.rhythm = 6f; assertFalse("No puede esperar para siempre", c.worthWaiting(p, 9_000))
+    }
+
     @Test fun nuncaQuedaUnaCifraNiUnSimboloRaro() {
         val r = java.util.Random(7); val bits = listOf("Calle ", "Cra. ", "#", " km", " m, ", "°", "%", ":", ".", ",", "😀", "\n", "/", "ª", "$", "En ", " metros, ", "a. m.", "N", "-", "(", "ñandú ")
         repeat(3000) { val s = (0..r.nextInt(9)).joinToString("") { if (r.nextBoolean()) r.nextInt(100_000).toString() else bits[r.nextInt(bits.size)] }

@@ -161,6 +161,9 @@ class VoiceCache(dir: File, private val max: Long = 90_000_000L) {
         get() = runCatching { File(home.parentFile, "nota").readText() }.getOrDefault("")
         set(v) { if (v != note) runCatching { File(home.parentFile, "nota").writeText(v) } }
 
+    /** Una respuesta tuya la espera casi siempre: solo se rinde si para arrancar tarda más de [patience] o quedaría un hueco enorme. */
+    fun worthWaiting(pieces: List<String>, patience: Long) = startsIn(pieces.take(1)) <= patience && startsIn(pieces) <= patience + 6_000
+
     /** El silencio más largo que quedaría (al empezar o en la mitad), en ms. 0 = sale de corrido. */
     fun startsIn(pieces: List<String>): Long {
         val r = rhythm; var made = 0f; var played = 0f; var gap = 0f

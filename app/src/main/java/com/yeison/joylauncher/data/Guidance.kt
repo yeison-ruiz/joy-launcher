@@ -436,10 +436,10 @@ class Voice(context: Context, private val prefs: Prefs) {
         val pieces = VoiceText.pieces(text); if (pieces.isEmpty()) return false
         cache.whole(pieces)?.let { if (play(it, volume)) return true }
         val need = cache.startsIn(pieces)
-        if (need > patience || (!filler && need > 0 && joyLate >= 3)) { if (joyLate >= 3 && ++joyLate > 12) joyLate = 0; return false }
+        if (if (filler) !cache.worthWaiting(pieces, patience) else need > patience || (need > 0 && joyLate >= 3)) { if (joyLate >= 3 && ++joyLate > 12) joyLate = 0; return false }
         val id = "joy7-${seq++}"
         lastWho = "natural"; joyId = id; joyText = text; joyStarted = false; joyAt = android.os.SystemClock.elapsedRealtime(); preparing = null
-        val b = android.os.Bundle().apply { putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, volume) }
+        val b = android.os.Bundle().apply { putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, volume); putString("joy.afan", "1") }
         if (runCatching { j.speak(text, TextToSpeech.QUEUE_FLUSH, b, id) }.getOrDefault(TextToSpeech.ERROR) != TextToSpeech.SUCCESS) { lostJoy(); return false }
         hush(); runCatching { tts.stop() }
         // Mientras la prepara dice "a ver", con su misma voz: así no se siente muda
