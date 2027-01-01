@@ -102,22 +102,23 @@ class PaseoActivity : ComponentActivity() {
             // La voz natural: se baja, se prepara y habla; se mide cuánto tarda y se manda un pedazo para oírlo
             if (intent.getBooleanExtra("habla", false)) LaunchedEffect(Unit) {
                 val pack = com.yeison.joylauncher.data.VoicePack; val v = com.yeison.joylauncher.data.Voice(this@PaseoActivity, Prefs(this@PaseoActivity))
+                suspend fun say(s: String) { val a = SystemClock.elapsedRealtime(); v.say(s, always = true); while (v.isSpeaking) delay(50); Log.i("PASEO", "voz: dijo en ${SystemClock.elapsedRealtime() - a} ms: $s") }
+                // Como en la pantalla del carro: muy lenta, todo con las grabadas
+                val slow = com.yeison.joylauncher.data.VoiceCache(this@PaseoActivity); slow.rhythm = 9.4f; v.natural(); delay(1500); Log.i("PASEO", "voz: lenta, ${v.current()}")
+                for (s in listOf("En 300 metros, Gira a la derecha hacia Cra. 14", "Ruta lista. 18 minutos. En 1,2 kilómetros, En la rotonda, toma la segunda salida hacia Av. Bolívar", "Encontré 5. El más cerca es La Fogata, a 350 m. ¿A cuál vamos?", "Te faltan 18 minutos y 9,4 kilómetros. Llegas a las 10:42 p. m.")) { say(s); Log.i("PASEO", "voz: con ${v.lastWho}") }
+                val w = com.yeison.joylauncher.data.RecordedVoice(this@PaseoActivity); val t1 = SystemClock.elapsedRealtime()
+                val g = w.sound(w.script.plan("En 300 metros, Gira a la derecha hacia Cra. 14. Te faltan 18 minutos y 9,4 kilómetros. Llegas a las 10:42 p. m.")!!.clips)
+                Log.i("PASEO", "voz: armada en ${SystemClock.elapsedRealtime() - t1} ms, ${g?.size} bytes"); java.io.File(filesDir, "grabada.pcm").writeBytes(g ?: ByteArray(0))
+                slow.rhythm = null
                 pack.ensure(this@PaseoActivity); var shown = ""
                 while (!pack.state.value.ready) { delay(500); pack.state.value.text.let { if (it != shown && (pack.state.value.percent % 25 == 0)) { shown = it; Log.i("PASEO", "voz: $it") } } }
                 val t0 = SystemClock.elapsedRealtime(); v.natural(); delay(2500); Log.i("PASEO", "voz: lista, ${v.current()}")
                 val cache = com.yeison.joylauncher.data.VoiceCache(this@PaseoActivity); val turn = "Gira a la derecha por la Carrera 14"; v.prepare(listOf(turn), true)
                 while (com.yeison.joylauncher.data.VoiceText.pieces(turn).any { !cache.has(it) } && SystemClock.elapsedRealtime() - t0 < 90_000) delay(200)
                 Log.i("PASEO", "voz: giro preparado en ${SystemClock.elapsedRealtime() - t0} ms, ${v.current()}")
-                suspend fun say(s: String) { val a = SystemClock.elapsedRealtime(); v.say(s, always = true); while (v.isSpeaking) delay(50); Log.i("PASEO", "voz: dijo en ${SystemClock.elapsedRealtime() - a} ms: $s") }
-                say(turn); say("Te faltan 18 minutos y 9,4 kilómetros"); v.hold(); delay(3000); say("Encontré 5. El más cerca es Restaurante La Fogata, a 350 m. ¿A cuál vamos?"); Log.i("PASEO", "voz: ultima ${v.lastWho}"); delay(25_000)
+                say(turn); say("Te faltan 18 minutos y 9,4 kilómetros"); v.hold(); delay(3000); say("Encontré 5. El más cerca es Restaurante La Fogata, a 350 m. ¿A cuál vamos?"); Log.i("PASEO", "voz: ultima ${v.lastWho}"); delay(8_000)
                 val ready = com.yeison.joylauncher.data.VoiceText.COMMON.flatMap(com.yeison.joylauncher.data.VoiceText::pieces).let { l -> "${l.count(cache::has)} de ${l.size}" }
                 Log.i("PASEO", "voz: guardadas $ready, ${v.current()}")
-                // Como en la pantalla del carro: muy lenta, todo con las grabadas
-                cache.rhythm = 9.4f; v.natural(false); v.natural()
-                for (s in listOf("En 300 metros, Gira a la derecha hacia Cra. 14", "Ruta lista. 18 minutos. En 1,2 kilómetros, En la rotonda, toma la segunda salida hacia Av. Bolívar", "Encontré 5. El más cerca es La Fogata, a 350 m. ¿A cuál vamos?", "Te faltan 18 minutos y 9,4 kilómetros. Llegas a las 10:42 p. m.")) { say(s); Log.i("PASEO", "voz: con ${v.lastWho}") }
-                val w = com.yeison.joylauncher.data.RecordedVoice(this@PaseoActivity); val t1 = SystemClock.elapsedRealtime()
-                val g = w.sound(w.script.plan("En 300 metros, Gira a la derecha hacia Cra. 14. Te faltan 18 minutos y 9,4 kilómetros. Llegas a las 10:42 p. m.")!!.clips)
-                Log.i("PASEO", "voz: armada en ${SystemClock.elapsedRealtime() - t1} ms, ${g?.size} bytes"); java.io.File(filesDir, "grabada.pcm").writeBytes(g ?: ByteArray(0))
                 java.io.File(filesDir, "oir.pcm").writeBytes(cache.get(com.yeison.joylauncher.data.VoiceText.pieces(turn).first()) ?: ByteArray(0))
                 Log.i("PASEO", "voz: FIN")
             }

@@ -543,7 +543,7 @@ class Voice(context: Context, private val prefs: Prefs) {
         if (r == TextToSpeech.ERROR) restart(text)
     }
 
-    companion object { const val SLOW = 3f }
+    companion object { const val SLOW = 5f }
 
     fun shutdown() = runCatching { tts.stop(); tts.shutdown(); enTts?.stop(); enTts?.shutdown(); hush(); joyReady = false; joy?.stop(); joy?.shutdown(); joy = null }
 }

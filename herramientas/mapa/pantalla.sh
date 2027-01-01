@@ -27,7 +27,7 @@ if [ -n "$D" ]; then A=${D%%:*}; R=${D#*:}; adb shell "printf 'GET /${R#*/} HTTP
 errores 12 caja
 # La voz natural: se baja de verdad, habla en su propio proceso y se saca una frase para oírla
 adb shell am force-stop $P; adb logcat -c; adb shell am start -W -n $P/.PaseoActivity --es tema night --ez habla true >/dev/null
-for i in $(seq 60); do sleep 5; adb logcat -d -s PASEO:I | grep -q "voz: FIN" && break; done
+for i in $(seq 75); do sleep 5; adb logcat -d -s PASEO:I | grep -q "voz: FIN" && break; done
 adb logcat -d -s PASEO:I AndroidRuntime:E DEBUG:V libc:F | grep -E "voz:|MIDE|AndroidRuntime|DEBUG|Fatal" | tail -40 | sed 's/^/LOG voz7 /'
 adb shell dumpsys meminfo $P:voz | grep -E "TOTAL PSS|TOTAL:" | sed 's/^/LOG voz7 mem /'; adb shell run-as $P cat files/oir.pcm > oir.pcm; ls -la oir.pcm | sed 's/^/LOG voz7 /'; base64 -w 3000 oir.pcm | sed 's/^/OIR:/'; adb shell run-as $P cat files/grabada.pcm | base64 -w 3000 | sed 's/^/GRA:/'; adb logcat -c
 paseo perla 28 --es tema night --es color pearl --ei cerca 187 --es viaje bogota --ei salto 100
