@@ -6,18 +6,5 @@ jobs:
     timeout-minutes: 12
     steps:
       - run: |
-          B=https://fotodeteccion.ansv.gov.co
-          for u in $B/map/ubicaciones-aprobadas.html $B/map/ubicaciones-aprobadas.geojson $B/map/ubicaciones-aprobadas.json; do curl -skL -m 60 -A "Mozilla/5.0" "$u" -o p.txt -w "ANSV %{http_code} %{size_download} %{url_effective}\n" || echo "ANSV falla $u"; grep -oiE '(href|src|url)[=:( ]*["'"'"'][^"'"'"']+' p.txt | sort -u | head -60 | sed 's/^/ANSV /'; head -c 1500 p.txt | tr '\n' ' ' | sed 's/^/ANSV ini /'; echo; gzip -9 -c p.txt | base64 -w 3000 | sed 's/^/PGZ:/'; done
-          for h in overpass-api.de overpass.kumi.systems overpass.private.coffee; do
-          curl -sf -m 170 -A "joy-launcher camaras" "https://$h/api/interpreter" --data-urlencode 'data=[out:json][timeout:160];area["ISO3166-1"="CO"][admin_level=2]->.a;(node[highway=speed_camera](area.a);relation[type=enforcement](area.a););out tags center;' -o n.json && [ -s n.json ] && break; done
-          python3 - <<'P'
-          import json
-          for e in json.load(open('n.json'))['elements']:
-              c=e.get('center',e); print('CAM',c.get('lat'),c.get('lon'),json.dumps(e.get('tags',{}),ensure_ascii=False)[:300])
-          P
-          for h in overpass-api.de overpass.kumi.systems overpass.private.coffee; do
-          curl -sf -m 170 -A "joy-launcher limites" "https://$h/api/interpreter" --data-urlencode 'data=[out:json][timeout:160];rel["boundary"="administrative"]["admin_level"="4"]["name"~"^(Quindío|Risaralda)$"];out geom;' -o d.json && [ -s d.json ] && break; done
-          python3 -c "
-          import json
-          for r in json.load(open('d.json'))['elements']: print('DEP',r['tags']['name'],r['bounds'])"
-          gzip -9 -c d.json | base64 -w 3000 | sed 's/^/DGZ:/'
+          B=https://fotodeteccion.ansv.gov.co/map
+          for j in app-fd.min.js root.min.js; do curl -skL -m 60 -A "Mozilla/5.0" "$B/js/$j" -o p.txt; echo "ANSV $j $(wc -c < p.txt)"; grep -oE '["'"'"'`][^"'"'"'` ]*(https?://|/api|\.json|\.geojson|\.csv|\.php|ubicac|json/|data/)[^"'"'"'` ]*["'"'"'`]' p.txt | sort -u | head -60 | sed 's/^/ANSV /'; gzip -9 -c p.txt | base64 -w 3000 | sed "s/^/J${j%%.*}:/"; done
