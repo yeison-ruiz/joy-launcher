@@ -37,7 +37,7 @@ internal fun NaturalVoiceRow(state: NaturalVoice, text: String, percent: Int, on
             Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(Color.White.copy(alpha = 0.14f))) {
                 Box(Modifier.fillMaxWidth((percent / 100f).coerceIn(0.01f, 1f)).height(6.dp).background(Color.White.copy(alpha = 0.85f)))
             }
-            Text("Deja la app abierta mientras baja. Si la cierras, después sigue donde iba.", color = JoyColors.TextDim, fontSize = 12.sp)
+            Text("Deja la app abierta mientras tanto. Si se apaga, después sigue donde iba.", color = JoyColors.TextDim, fontSize = 12.sp)
         }
     }
 }

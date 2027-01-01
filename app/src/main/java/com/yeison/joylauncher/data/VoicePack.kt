@@ -9,7 +9,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import java.io.File
-import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
@@ -72,11 +71,18 @@ object VoicePack {
             if (dir.usableSpace < 420_000_000L - f.length()) throw NoRoom()
             fetch(SITE, f, BYTES) { p -> _state.value = State(false, "Bajando: $p %", p) }
         }
-        _state.value = State(false, "Ya bajó. Preparándola, un minutico…", 100)
-        if (f.length() != BYTES || sha(f) != SHA) { f.delete(); throw Broken() }
-        val tmp = File(dir, "nuevo").apply { deleteRecursively(); mkdirs() }
-        f.inputStream().buffered(1 shl 16).use { unpack(it, tmp) }
-        if (FILES.any { File(tmp, it).length() == 0L }) { f.delete(); throw Broken() }
+        fun opening(p: Int) { _state.value = State(false, "Ya bajó. Abriéndola: $p %", p) }
+        val tmp = File(dir, "nuevo"); opening(0)
+        // Si ya iba por la mitad, el paquete ya se había revisado
+        if (!File(tmp, VoiceUnpack.MARKS).exists() && (f.length() != BYTES || sha(f) != SHA)) { f.delete(); throw Broken() }
+        try {
+            val index = app.assets.open("voz7.indice").bufferedReader().readLines()
+            VoiceUnpack(index).run(f, tmp, (Runtime.getRuntime().availableProcessors() - 1).coerceIn(1, 3), ::opening)
+        } catch (e: java.io.IOException) {
+            if (dir.usableSpace < 20_000_000L) throw NoRoom()
+            tmp.deleteRecursively(); f.delete(); throw Broken()
+        }
+        if (FILES.any { File(tmp, it).length() == 0L }) { tmp.deleteRecursively(); f.delete(); throw Broken() }
         model(app).deleteRecursively()
         if (!tmp.renameTo(model(app))) error("no se pudo guardar")
         f.delete()
@@ -99,16 +105,6 @@ object VoicePack {
             } }
             if (n < total) error("se cortó")
         } finally { c.disconnect() }
-    }
-
-    internal fun unpack(src: InputStream, to: File) {
-        org.apache.commons.compress.archivers.tar.TarArchiveInputStream(org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream(src)).use { t ->
-            while (true) {
-                val e = t.nextEntry ?: break
-                val name = e.name.substringAfterLast('/')       // solo los que se usan, y nunca por fuera de la carpeta
-                if (!e.isDirectory && name in FILES) File(to, name).outputStream().use { t.copyTo(it, 1 shl 16) }
-            }
-        }
     }
 
     internal fun sha(f: File): String {

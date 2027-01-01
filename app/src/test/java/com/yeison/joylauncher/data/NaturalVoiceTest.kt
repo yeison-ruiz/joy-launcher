@@ -1,8 +1,6 @@
 package com.yeison.joylauncher.data
 
 import com.yeison.joylauncher.VoiceSound
-import org.apache.commons.compress.archivers.tar.TarArchiveEntry
-import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream
 import org.apache.commons.compress.compressors.bzip2.BZip2CompressorOutputStream
 import org.junit.Assert.*
 import org.junit.Rule
@@ -83,12 +81,44 @@ class NaturalVoiceTest {
         } finally { s.close() }
     }
 
-    @Test fun abreElPaquete_soloLoQueSirve_ySinSalirseDeLaCarpeta() {
-        val b = ByteArrayOutputStream()
-        TarArchiveOutputStream(BZip2CompressorOutputStream(b)).use { t -> for ((n, v) in listOf("m/tts.json" to "{}", "m/README.md" to "no", "../../voice.bin" to "abc")) { t.putArchiveEntry(TarArchiveEntry(n).apply { size = v.length.toLong() }); t.write(v.toByteArray()); t.closeArchiveEntry() } }
-        val to = tmp.newFolder("a", "b"); VoicePack.unpack(b.toByteArray().inputStream(), to)
-        assertEquals(setOf("tts.json", "voice.bin"), to.list()!!.toSet()); assertEquals("abc", File(to, "voice.bin").readText())
-        assertFalse(File(tmp.root, "voice.bin").exists())
+    /** Un paquete de mentiras con varios bloques, y su índice buscado bit por bit. */
+    private fun pack(data: ByteArray): Pair<File, List<String>> {
+        val b = ByteArrayOutputStream(); BZip2CompressorOutputStream(b, 9).use { it.write(data) }; val z = b.toByteArray()
+        val f = File(tmp.root, "voz.parte").apply { writeBytes(z) }
+        val starts = ArrayList<Long>(); var end = 0L; var w = 0L
+        for (k in 0 until z.size * 8) { w = ((w shl 1) or ((z[k / 8].toInt() shr (7 - k % 8)) and 1).toLong()) and 0xFFFFFFFFFFFFL; if (w == 0x314159265359L) starts += k - 47L; if (w == 0x177245385090L) end = k - 47L }
+        val u = VoiceUnpack(emptyList()); var at = 0L
+        val lines = starts.mapIndexed { i, s -> val t = starts.getOrElse(i + 1) { end }; val n = java.io.RandomAccessFile(f, "r").use { u.open(it, VoiceUnpack.Block(s, t, 0)).size }; "B $s $t $at".also { at += n } }
+        assertTrue("Son ${starts.size} bloques", starts.size >= 3); assertEquals(data.size.toLong(), at)
+        return f to listOf("F a.onnx 512 1300000", "F voice.bin 1300512 ${data.size - 1300512}") + lines
+    }
+    private val data = ByteArray(2_900_000).also { java.util.Random(5).nextBytes(it); for (i in it.indices) if (i % 3 == 0) it[i] = 7 }
+
+    @Test fun abreElPaquetePorPedazos_yQuedaIgualito() {
+        val (f, index) = pack(data); val to = File(tmp.root, "nuevo"); val seen = java.util.Collections.synchronizedList(ArrayList<Int>())
+        VoiceUnpack(index).run(f, to, 3) { seen += it }
+        assertArrayEquals(data.copyOfRange(512, 1_300_512), File(to, "a.onnx").readBytes()); assertArrayEquals(data.copyOfRange(1_300_512, data.size), File(to, "voice.bin").readBytes())
+        assertEquals(100, seen.max()); assertEquals(setOf("a.onnx", "voice.bin"), to.list()!!.toSet())
+    }
+
+    @Test fun siApaganElCarroAbriendola_sigueDondeIba() {
+        val (f, index) = pack(data); val to = File(tmp.root, "nuevo"); var n = 0
+        assertTrue(runCatching { VoiceUnpack(index).run(f, to, 1) { if (++n == 3) error("se apagó") } }.isFailure)
+        File(to, VoiceUnpack.MARKS).appendText("1")       // línea a medias
+        val seen = ArrayList<Int>(); VoiceUnpack(index).run(f, to, 1) { seen += it }
+        assertTrue("Empezó de cero: $seen", seen.first() > 0)
+        assertArrayEquals(data.copyOfRange(512, 1_300_512), File(to, "a.onnx").readBytes()); assertArrayEquals(data.copyOfRange(1_300_512, data.size), File(to, "voice.bin").readBytes())
+    }
+
+    @Test fun siLlegoDanada_seDaCuenta() {
+        val (f, index) = pack(data); java.io.RandomAccessFile(f, "rw").use { it.seek(f.length() / 2); it.write(ByteArray(50)) }
+        assertTrue(runCatching { VoiceUnpack(index).run(f, File(tmp.root, "nuevo"), 2) {} }.isFailure)
+    }
+
+    @Test fun elIndiceDeVerdad_cubreTodo() {
+        val u = VoiceUnpack(File("src/main/assets/voz7.indice").readLines())
+        assertEquals(162, u.blocks.size); assertEquals(VoicePack.FILES.toSet(), u.parts.map { it.name }.toSet()); assertEquals(0L, u.blocks.first().at)
+        assertTrue(u.blocks.zipWithNext().all { (a, b) -> a.to == b.from && a.at < b.at }); assertTrue(u.blocks.last().to <= VoicePack.BYTES * 8)
     }
 
     @Test fun loGuardadoSaleAlInstante_yNoLlenaLaMemoria() {
