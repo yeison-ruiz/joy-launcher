@@ -6,5 +6,4 @@ jobs:
     timeout-minutes: 12
     steps:
       - run: |
-          B=https://fotodeteccion.ansv.gov.co/map
-          for j in app-fd.min.js root.min.js; do curl -skL -m 60 -A "Mozilla/5.0" "$B/js/$j" -o p.txt; echo "ANSV $j $(wc -c < p.txt)"; grep -oE '["'"'"'`][^"'"'"'` ]*(https?://|/api|\.json|\.geojson|\.csv|\.php|ubicac|json/|data/)[^"'"'"'` ]*["'"'"'`]' p.txt | sort -u | head -60 | sed 's/^/ANSV /'; gzip -9 -c p.txt | base64 -w 3000 | sed "s/^/J${j%%.*}:/"; done
+          curl -skL -m 90 -A "Mozilla/5.0" "https://fotodeteccion.ansv.gov.co/data/sast.json" -o p.txt -w "ANSV %{http_code} %{size_download}\n"; head -c 1500 p.txt | sed 's/^/ANSV /'; echo; gzip -9 -c p.txt | base64 -w 3000 | sed 's/^/SGZ:/'
