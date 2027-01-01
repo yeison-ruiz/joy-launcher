@@ -79,7 +79,7 @@ class CameraWatch(private val cams: List<Camera>, private val zones: List<Camera
     /** Metros hasta la cámara si de verdad vas hacia ella; null si es de otra calle, del otro sentido o ya quedó atrás. */
     private fun distanceTo(c: Camera, lat: Double, lng: Double, bearing: Float, route: List<LatLng>?): Double? {
         val d = meters(lat, lng, c.lat, c.lng)
-        if (c.sides.isNotEmpty() && d > 60 && c.sides.none { gap(it.toDouble(), toward(c.lat, c.lng, lat, lng)) <= 75 }) return null
+        if (c.sides.isNotEmpty() && d > 12 && c.sides.none { gap(it.toDouble(), toward(c.lat, c.lng, lat, lng)) <= 75 }) return null
         if (route != null && route.size >= 2) {
             var along = 0.0; var hit: Double? = null; var close = 40.0
             for (i in route.indices) {
@@ -145,7 +145,7 @@ class OverSpeed {
     /** Se llama una vez por segundo. */
     fun tick(kmh: Int, limit: Int?): State {
         if (limit == null) { over = 0; under = 0; far = 0; showing = false; spoke = false; return State(false, false) }
-        if (kmh >= limit + 3) { over++; under = 0 } else if (kmh <= limit) { under++; over = 0 } else if (!showing) over = 0
+        if (kmh >= limit + 3) { over++; under = 0 } else if (kmh <= limit) { under++; over = 0 } else { under = 0; if (!showing) over = 0 }
         if (kmh > limit + 5) far++ else far = 0
         if (over >= 2) showing = true
         if (under >= 2) { showing = false; spoke = false }

@@ -44,7 +44,7 @@ class CamerasTest {
 
     @Test fun conRuta_cuentaPorLaVia_yNoPorLasOtras() {
         // La ruta llega en L: en línea recta no "apunta" a la cámara, pero por la vía sí
-        val corner = off(line.lat, line.lng, 120.0, line.sides[0].toDouble()); val start = off(corner.latitude, corner.longitude, 100.0, line.sides[0] + 60.0)
+        val corner = off(line.lat, line.lng, 100.0, line.sides[0].toDouble()); val start = off(corner.latitude, corner.longitude, 80.0, line.sides[0] + 60.0)
         fun steps(a: LatLng, b: LatLng) = (0..5).map { LatLng(a.latitude + (b.latitude - a.latitude) * it / 5, a.longitude + (b.longitude - a.longitude) * it / 5) }
         val toCam = steps(start, corner) + steps(corner, LatLng(line.lat, line.lng)).drop(1)
         val head = RouteGeometry.bearing(start, corner)
