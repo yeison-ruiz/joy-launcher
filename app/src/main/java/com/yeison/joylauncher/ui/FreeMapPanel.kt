@@ -212,7 +212,7 @@ fun FreeMapPanel(
     LaunchedEffect(themeTick) { while (true) { day = isDay(prefs); delay(300_000) } }
     LaunchedEffect(day) { SkinState.dayMap = day }      // el tablero va con el mapa
     var sourceTick by remember { mutableIntStateOf(0) }
-    LaunchedEffect(map) { if (map != null && FreeMap.refresh(ctx, curLoc.value?.let { OfflineMaps.inPlaces(it.latitude, it.longitude) } ?: true)) sourceTick++ }
+    LaunchedEffect(map) { if (map != null && FreeMap.refresh(ctx, location?.let { OfflineMaps.inPlaces(it.latitude, it.longitude) } ?: true)) sourceTick++ }
     LaunchedEffect(Unit) { OfflineMaps.renewed.collect { if (it > 0) sourceTick++ } }
     LaunchedEffect(map, day, sourceTick) {
         val m = map ?: return@LaunchedEffect
