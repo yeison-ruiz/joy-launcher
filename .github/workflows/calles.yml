@@ -7,5 +7,27 @@ jobs:
     steps:
       - run: |
           for h in overpass-api.de overpass.kumi.systems overpass.private.coffee; do
-          curl -sf -m 170 -A "joy-launcher camaras" "https://$h/api/interpreter" --data-urlencode 'data=[out:json][timeout:160];(way[highway~"^(trunk|primary|secondary)$"](4.52,-75.76,4.575,-75.69);node[~"^(name|ref|distance|operator)$"~"asoducto|TGI|Efigas|Gases|^6$",i](4.52,-75.76,4.58,-75.69);way[~"^(name|operator)$"~"asoducto|TGI|Efigas|Gases",i](4.52,-75.76,4.58,-75.69);node[highway=milestone](4.52,-75.76,4.58,-75.69);way[man_made=pipeline](4.50,-75.78,4.60,-75.66);rel[boundary=administrative][admin_level=6][name~"Montenegro|Armenia"](4.52,-75.76,4.58,-75.69););out tags geom;' -o n.json && [ -s n.json ] && break; done
-          gzip -9 -c n.json | base64 -w 3000 | sed 's/^/NGZ:/'
+          curl -sf -m 200 -A "joy-launcher limites" "https://$h/api/interpreter" --data-urlencode 'data=[out:json][timeout:190];way[highway][maxspeed](4.07,-76.22,5.57,-75.37);out tags geom;' -o n.json && [ -s n.json ] && break; done
+          python3 - <<'P'
+          import json
+          o=[]
+          for e in json.load(open('n.json'))['elements']:
+              t=e['tags']; o.append([t['maxspeed'],t.get('highway'),t.get('oneway'),[(round(p['lat'],5),round(p['lon'],5)) for p in e['geometry']]])
+          json.dump(o,open('m.json','w'))
+          P
+          gzip -9 -c m.json | base64 -w 3000 | sed 's/^/MGZ:/'
+          T=$(curl -s https://tiles.openfreemap.org/planet | python3 -c "import json,sys;print(json.load(sys.stdin)['tiles'][0])"); echo "TILE $T"
+          python3 - "$T" <<'P'
+          import sys,math,random,subprocess
+          random.seed(3)
+          def xy(a,o,z):
+              n=2**z; r=math.radians(a); return int((o+180)/360*n),int((1-math.log(math.tan(r)+1/math.cos(r))/math.pi)/2*n)
+          for nm,(s,w,n,e) in {'Q':(4.07,-75.90,4.73,-75.38),'R':(4.66,-76.22,5.57,-75.37)}.items():
+              tot=0;cnt=0
+              for z in range(0,15):
+                  x0,y0=xy(n,w,z);x1,y1=xy(s,e,z); L=[(x,y) for x in range(x0,x1+1) for y in range(y0,y1+1)]; cnt+=len(L); S=random.sample(L,min(25 if z>12 else 6,len(L))); b=0
+                  for x,y in S:
+                      b+=int(subprocess.run(['curl','-s','-o','/dev/null','-w','%{size_download}',sys.argv[1].replace('{z}',str(z)).replace('{x}',str(x)).replace('{y}',str(y))],capture_output=True,text=True).stdout)
+                  tot+=b/len(S)*len(L)
+              print('TILE',nm,cnt,'cuadros',round(tot/1e6,1),'MB')
+          P
