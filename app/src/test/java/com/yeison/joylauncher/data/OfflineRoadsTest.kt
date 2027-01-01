@@ -70,6 +70,8 @@ class OfflineRoadsTest {
         assertTrue(first("parque del cafe").name.contains("Café", true)); assertTrue(places.search("xyzw qqq", armenia).isEmpty())
         val g = places.nearby("gasolinera", armenia); assertTrue(g.size >= 5); assertTrue(g.zipWithNext().all { (a, b) -> RouteGeometry.dist(a.latLng, armenia) <= RouteGeometry.dist(b.latLng, armenia) + 30 }); assertTrue(g.all { it.address.startsWith("Bomba") })
         assertTrue(places.nearby("farmacias", armenia).isNotEmpty())
+        assertTrue(first("terminal de armenia").name, first("terminal de armenia").name.startsWith("Terminal de Transportes")); assertEquals("Terminal de Transportes de Pereira", first("terminal de pereira").name); assertEquals("Parque Nacional del Café", first("parque del café").name); assertEquals("Valle de Cocora", first("valle de cocora").name)
+        assertEquals("cafe nono 50 b", OfflineRoads.plain("  Café  Ñoño, #50-B. ")); val t0 = System.nanoTime(); repeat(20) { places.search("terminal de armenia", armenia) }; assertTrue((System.nanoTime() - t0) / 1e6 / 20 < 120)
     }
 }
 

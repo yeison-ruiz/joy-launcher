@@ -13002,6 +13002,7 @@ Parque Nacional Natural Los Nevados|sitio turístico|4.74809|-75.42908|
 Parque Nacional Natural Nevados||4.83142|-75.41682|
 Parque Nacional de la Cultura Agropecuaria - PANACA|parque|4.60720|-75.81877|Quimbaya
 Parque Nacional de la Uva|parque|4.52449|-76.09198|La Unión
+Parque Nacional del Café|parque|4.53972|-75.77394|Montenegro
 Parque Natural Bosque de Palmas||4.64236|-75.48207|Salento
 Parque Nuestra Señora del Carmen|parque|4.39728|-76.06813|Zarzal
 Parque Observatorio de Chipre|parque|5.07252|-75.52530|Manizales
@@ -15656,6 +15657,7 @@ Terminal de Transportes de Alcalá|terminal|4.67456|-75.77914|Quimbaya
 Terminal de Transportes de Anserma|terminal|5.24162|-75.78259|Anserma
 Terminal de Transportes de Armenia|terminal|4.52775|-75.68400|Armenia
 Terminal de Transportes de Manizales|terminal|5.04937|-75.50648|Villamaría
+Terminal de Transportes de Pereira|terminal|4.80200|-75.69360|Pereira
 Terminal de Transportes de Zarzal S.A|terminal|4.40074|-76.06641|Zarzal
 Terminal de busetas Villapilar||5.08795|-75.52722|Manizales
 Terminal de jeeps|terminal|4.70324|-75.73786|Quimbaya
@@ -16452,6 +16454,7 @@ Vallarta|barrio|4.82572|-75.70139|Pereira
 Valle De Condor|vereda|4.78094|-75.44163|
 Valle Hebrón|restaurante|4.63606|-75.48928|Salento
 Valle Quemado|sector|4.87073|-75.38214|
+Valle de Cocora|sitio turístico|4.63757|-75.48746|Salento
 Valle de Maravélez|sector|4.39803|-75.79488|La Tebaida
 Valle de Romerales|sector|5.24049|-75.37575|Aranzazu
 Valle de los perdidos|sector|4.64471|-75.41939|

@@ -57,21 +57,29 @@ object OfflineTrip {
 /** 17.000 sitios con nombre de Quindío, Risaralda y alrededores (OpenStreetMap). */
 class OfflinePlaces(lines: Sequence<String>) {
     private class Spot(val name: String, val plain: String, val kind: String, val lat: Double, val lng: Double, val town: String)
-    private val all = lines.mapNotNull { l -> val p = l.split('|'); if (p.size < 5) null else Spot(p[0], OfflineRoads.plain(p[0]), p[1], p[2].toDouble(), p[3].toDouble(), p[4]) }.toList()
+    private val short = HashMap<String, String>()      // pueblos y tipos se repiten miles de veces: se limpian una
+    private fun clean(s: String) = short.getOrPut(s) { OfflineRoads.plain(s) }
+    private val all = ArrayList<Spot>(17_500).also { l -> for (x in lines) { val p = x.split('|'); if (p.size >= 5) { clean(p[1]); clean(p[4]); l += Spot(p[0], OfflineRoads.plain(p[0]), p[1], p[2].toDouble(), p[3].toDouble(), p[4]) } } }
     private fun place(s: Spot) = Place(s.name, listOf(s.kind.replaceFirstChar { it.uppercase() }, s.town).filter { it.isNotBlank() }.joinToString(" · "), LatLng(s.lat, s.lng))
     private fun far(s: Spot, n: LatLng) = CameraWatch.meters(n.latitude, n.longitude, s.lat, s.lng)
 
     fun search(query: String, near: LatLng, max: Int = 8): List<Place> {
         val q = OfflineRoads.plain(query); val w = q.split(' ').filter { it.isNotEmpty() && it !in SKIP }; if (w.isEmpty()) return emptyList()
-        return all.mapNotNull { s ->
-            val t = s.plain.split(' ')
-            // Cada palabra que dijiste tiene que estar en el nombre (o en el pueblo: "terminal de Pereira")
-            val town = OfflineRoads.plain(s.town)
-            if (!w.all { x -> t.any { it == x || (x.length >= 3 && it.startsWith(x)) } || x in town.split(' ') || OfflineRoads.plain(s.kind) == x }) return@mapNotNull null
-            if (w.none { x -> t.any { it.startsWith(x) } } && w.size < 2) return@mapNotNull null
-            val rank = (if (s.plain == q) 0 else if (s.plain.startsWith(q)) 1 else 2) + (if (s.kind == "ciudad" || s.kind == "pueblo") -1 else 0)
-            s to rank * 15_000 + far(s, near)
-        }.sortedBy { it.second }.distinctBy { it.first.plain + it.first.town }.take(max).map { place(it.first) }
+        val hits = ArrayList<Pair<Spot, Double>>()
+        for (s in all) {
+            val padded = " " + s.plain; val town = " " + short.getValue(s.town) + " "; val kind = short.getValue(s.kind); var named = 0; var ok = true; var typed = false
+            // Cada palabra que dijiste tiene que estar en el nombre, o ser el pueblo o el tipo de sitio: "terminal de Pereira"
+            for (x in w) {
+                val inName = if (x.length >= 3) padded.contains(" $x") else (padded + " ").contains(" $x ")
+                if (inName) named++
+                if (kind == x) typed = true
+                if (!inName && kind != x && !town.contains(" $x ")) { ok = false; break }
+            }
+            if (!ok || (named == 0 && !typed)) continue
+            val rank = (if (s.plain == q) 0 else if (s.plain.startsWith(q)) 1 else if (named == 0) 4 else if (s.plain.startsWith(w[0])) 2 else 3) + (if (kind == w[0] && s.plain.startsWith(w[0])) -1 else 0) + (if (s.kind == "ciudad" || s.kind == "pueblo") -1 else 0)
+            hits += s to rank * 15_000 + far(s, near)
+        }
+        return hits.sortedBy { it.second }.distinctBy { it.first.plain + it.first.town }.take(max).map { place(it.first) }
     }
 
     fun nearby(what: String, near: LatLng, max: Int = 10): List<Place> {

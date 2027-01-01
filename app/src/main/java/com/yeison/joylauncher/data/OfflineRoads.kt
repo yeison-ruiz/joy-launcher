@@ -243,7 +243,17 @@ class OfflineRoads(input: InputStream) {
         private val ORDER = listOf("primera", "segunda", "tercera", "cuarta", "quinta", "sexta")
         private fun gap(y0: Int, x0: Int, y1: Int, x1: Int) = hypot((y1 - y0).toDouble(), (x1 - x0) * cos(Math.toRadians(y0 / 1e5))) * M
         private fun turn(from: Double, to: Double) = ((to - from) % 360 + 540) % 360 - 180
-        fun plain(s: String) = java.text.Normalizer.normalize(s.lowercase(), java.text.Normalizer.Form.NFD).replace(Regex("\\p{M}"), "").replace(Regex("[^a-z0-9]+"), " ").trim()
+        /** Minúsculas, sin tildes y con un solo espacio. Letra por letra: con expresiones, 17.000 nombres tardaban 9 segundos. */
+        fun plain(s: String): String {
+            val o = StringBuilder(s.length)
+            for (ch in s) {
+                val c = when (val l = ch.lowercaseChar()) { 'á', 'à', 'ä', 'â' -> 'a'; 'é', 'è', 'ë', 'ê' -> 'e'; 'í', 'ì', 'ï' -> 'i'; 'ó', 'ò', 'ö', 'ô' -> 'o'; 'ú', 'ù', 'ü' -> 'u'; 'ñ' -> 'n'; else -> l }
+                if (c == '\u0301' || c == '\u0303' || c == '\u0308') continue
+                if (c in 'a'..'z' || c in '0'..'9') o.append(c) else if (o.isNotEmpty() && o.last() != ' ') o.append(' ')
+            }
+            if (o.isNotEmpty() && o.last() == ' ') o.setLength(o.length - 1)
+            return o.toString()
+        }
 
         @Volatile private var ready: java.lang.ref.SoftReference<OfflineRoads>? = null
         /** Se carga solo cuando hace falta, y si la memoria aprieta Android la puede soltar. No llamar en el hilo principal. */

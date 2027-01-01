@@ -111,4 +111,6 @@ for e in N:
     k=next((CAT[t[x]] for x in('amenity','shop','tourism','leisure','place','healthcare','aeroway','landuse') if t.get(x) in CAT),''); a,b=pt(e); m=min(pueblo,key=lambda p:dist(p[1],(a,b)))
     q=(n.lower(),round(a,3),round(b,3))
     if q not in o: o[q]=f"{n}|{k}|{a:.5f}|{b:.5f}|{m[0] if dist(m[1],(a,b))<15000 and k not in('ciudad','pueblo') else ''}\n"
+# los que el mapa no tiene con su nombre conocido (ubicados por su parqueadero, sus flotas y su caserío)
+for n,k,a,b,m in(('Parque Nacional del Café','parque',4.53972,-75.77394,'Montenegro'),('Terminal de Transportes de Pereira','terminal',4.80200,-75.69360,'Pereira'),('Valle de Cocora','sitio turístico',4.63757,-75.48746,'Salento')): o[n]=f"{n}|{k}|{a:.5f}|{b:.5f}|{m}\n"
 open(A+'/sitios.txt','w').writelines(sorted(o.values())); print('sitios',len(o),sum(map(len,o.values()))//1024,'KB')
