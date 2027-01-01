@@ -71,6 +71,7 @@ android {
     testOptions {
         unitTests.isReturnDefaultValues = true
     }
+    androidResources { noCompress += "sonido" }      // se lee por pedazos
     buildFeatures {
         compose = true
         buildConfig = true

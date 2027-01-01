@@ -292,18 +292,20 @@ class Voice(context: Context, private val prefs: Prefs) {
         voices = pool
             .sortedWith(
                 compareBy<android.speech.tts.Voice> { VoicePick.rank(it.isNetworkConnectionRequired, it.locale.country) }
+                    .thenBy { if (VoicePick.woman(it.name)) 0 else 1 }       // como la 7: que no conteste un señor
                     .thenByDescending { it.quality }
             )
         val saved = prefs.voiceName
-        val v = voices.firstOrNull { it.name == saved && !(prefs.naturalVoice && VoicePack.ready(app)) } ?: voices.firstOrNull()
+        val v = voices.firstOrNull { it.name == saved && !prefs.naturalVoice } ?: voices.firstOrNull()
         if (v != null) tts.voice = v else if (tts.setLanguage(Locale("es", "US")) < 0) tts.setLanguage(Locale("es"))
     }
 
     /** Con la voz natural puesta, la de respaldo tiene que ser latina: si no, se oye un español de España en la mitad. */
-    private fun latinBackup() { if (ready) voices.firstOrNull()?.let { v -> if (tts.voice?.name != v.name) runCatching { tts.voice = v } } }
+    private fun latinBackup() { if (ready && prefs.naturalVoice) voices.firstOrNull()?.let { v -> if (tts.voice?.name != v.name) runCatching { tts.voice = v } } }
 
     /** Descripción de la voz actual, p. ej. "Voz 2 de 5". */
     fun current(): String {
+        if (prefs.naturalVoice && tooSlow) return "Voz natural (grabada, sin internet)"
         if (joyReady) return "Voz natural (sin internet)" + (cache.rhythm?.let { " · tarda %.1f s por segundo".format(Locale("es", "CO"), it) } ?: "") + cache.note.let { if (it.isBlank()) "" else " · $it" }
         if (!ready) return "Cargando voces…"
         if (voices.isEmpty()) return "Voz del sistema (no hay voces en español instaladas)"
@@ -326,16 +328,38 @@ class Voice(context: Context, private val prefs: Prefs) {
     private val wanted = LinkedHashMap<String, Int>()      // frases por preparar, y cuántas veces se ha intentado
     private var seq = 0
 
+    /** Las frases de la voz 7 que ya vienen grabadas: suenan de una en cualquier pantalla. */
+    private val recorded by lazy { RecordedVoice(app) }
+    private val tooSlow get() = (cache.rhythm ?: 0f) > SLOW
+    private val naturalOn get() = prefs.naturalVoice && (joyReady || tooSlow)
+
+    private fun playRecorded(clips: List<String>, text: String, volume: Float) {
+        runCatching { tts.stop() }; hush(); runCatching { if (joyReady) joy?.stop() }
+        val id = "joy7-${seq++}"
+        lastWho = "grabada"; joyId = id; joyText = null; joyStarted = true
+        val t0 = android.os.SystemClock.elapsedRealtime()
+        Thread {
+            val pcm = recorded.sound(clips)
+            handler.post {
+                if (joyId != id) return@post                 // ya está diciendo otra cosa
+                joyId = ""
+                if (pcm == null || !play(pcm, volume, RecordedVoice.RATE)) speakOld(text, volume)
+                else { lastWho = "grabada"; TripLog.add("V", "grabada", android.os.SystemClock.elapsedRealtime() - t0) }
+            }
+        }.start()
+    }
+
     /** Para Ajustes: cómo va la voz natural y su explicación. */
     fun naturalNow(pack: VoicePack.State): Pair<NaturalVoice, String> {
-        val s = NaturalVoice.of(VoicePack.ready(app), VoicePack.busy, pack.text, prefs.naturalVoice, joyReady, joyTries > 0 && joy == null)
+        val s = NaturalVoice.of(VoicePack.ready(app), VoicePack.busy, pack.text, prefs.naturalVoice, joyReady || tooSlow, joyTries > 0 && joy == null)
+        if (s == NaturalVoice.ON && tooSlow) return s to "Puesta, con frases ya grabadas"
         return s to s.say(pack.text, cache.rhythm, cache.note)
     }
     /** El botón de ese renglón: baja, prende o prueba, según lo que falte. */
     fun naturalTap(s: NaturalVoice) {
         when (s) {
             NaturalVoice.GET, NaturalVoice.WAITING -> { prefs.naturalVoice = true; VoicePack.ensure(app) }
-            NaturalVoice.OFF, NaturalVoice.FAILED -> { prefs.naturalVoice = true; joyTries = 0; natural(true); handler.postDelayed({ if (joyReady) test() }, 3_000) }
+            NaturalVoice.OFF, NaturalVoice.FAILED -> { prefs.naturalVoice = true; joyTries = 0; natural(true); handler.postDelayed({ if (naturalOn) test() }, if (tooSlow) 200 else 3_000) }
             NaturalVoice.ON -> test()
             else -> {}
         }
@@ -343,7 +367,9 @@ class Voice(context: Context, private val prefs: Prefs) {
 
     /** Prende la voz natural si ya se bajó y está escogida. */
     fun natural(on: Boolean = prefs.naturalVoice) {
-        if (!on || !VoicePack.ready(app)) { joyReady = false; joyId = ""; preparing = null; runCatching { joy?.stop(); joy?.shutdown() }; joy = null; return }
+        latinBackup()
+        // Muy lenta para inventar frases: ni se carga el motor (350 MB); habla con las grabadas
+        if (!on || !VoicePack.ready(app) || tooSlow) { joyReady = false; joyId = ""; preparing = null; runCatching { joy?.stop(); joy?.shutdown() }; joy = null; return }
         if (joy != null) return
         var t: TextToSpeech? = null
         t = TextToSpeech(app, { st -> handler.post {
@@ -411,19 +437,19 @@ class Voice(context: Context, private val prefs: Prefs) {
     private fun hush() { val t = track ?: return; track = null; runCatching { t.pause(); t.flush() }; runCatching { t.release() } }
 
     /** Lo que ya está preparado suena de una, aunque el motor esté ocupado preparando otra cosa. */
-    private fun play(pcm: ByteArray, volume: Float): Boolean = runCatching {
+    private fun play(pcm: ByteArray, volume: Float, rate: Int = 44_100): Boolean = runCatching {
         runCatching { tts.stop() }
-        sound(pcm, volume)
+        sound(pcm, volume, rate)
         val id = "joy7-${seq++}"
         lastWho = "natural"; joyId = id; joyText = null; joyStarted = true; TripLog.add("V", 0)
-        handler.postDelayed({ if (joyId == id) { hush(); joyId = ""; pump() } }, pcm.size / 88L + 180)      // 88 bytes por milisegundo
+        handler.postDelayed({ if (joyId == id) { hush(); joyId = ""; pump() } }, pcm.size * 1000L / (rate * 2) + 180)
         true
     }.getOrElse { hush(); joyId = ""; false }
 
-    private fun sound(pcm: ByteArray, volume: Float) {
+    private fun sound(pcm: ByteArray, volume: Float, rate: Int = 44_100) {
         hush()
         val t = android.media.AudioTrack.Builder().setAudioAttributes(attrs()).setTransferMode(android.media.AudioTrack.MODE_STATIC).setBufferSizeInBytes(pcm.size)
-            .setAudioFormat(android.media.AudioFormat.Builder().setSampleRate(44_100).setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT).setChannelMask(android.media.AudioFormat.CHANNEL_OUT_MONO).build()).build()
+            .setAudioFormat(android.media.AudioFormat.Builder().setSampleRate(rate).setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT).setChannelMask(android.media.AudioFormat.CHANNEL_OUT_MONO).build()).build()
         if (t.write(pcm, 0, pcm.size) != pcm.size) { t.release(); error("sin sonido") }
         track = t
         t.setVolume(volume); t.play()
@@ -431,10 +457,16 @@ class Voice(context: Context, private val prefs: Prefs) {
 
     /** @return true si la dice la voz natural. [patience]: cuánto se le espera para empezar. */
     private fun speakNatural(text: String, patience: Long, volume: Float = 1f, filler: Boolean = false): Boolean {
-        val j = joy ?: return false
-        if (!joyReady) return false
+        if (!prefs.naturalVoice) return false
         val pieces = VoiceText.pieces(text); if (pieces.isEmpty()) return false
+        // 1. Tal cual, ya grabada. 2. Ya preparada aquí. 3. Grabada sin los nombres, si inventarla se demora. 4. Inventarla.
+        val live = joyReady && !tooSlow
+        val take = runCatching { recorded.script.plan(text) }.getOrNull()
+        if (take != null && take.exact) { playRecorded(take.clips, text, volume); return true }
         cache.whole(pieces)?.let { if (play(it, volume)) return true }
+        if (take != null && (!live || cache.startsIn(pieces) > 2_500)) { playRecorded(take.clips, text, volume); return true }
+        val j = joy ?: return false
+        if (!live) return false
         val need = cache.startsIn(pieces)
         if (if (filler) !cache.worthWaiting(pieces, patience) else need > patience || (need > 0 && joyLate >= 3)) { if (joyLate >= 3 && ++joyLate > 12) joyLate = 0; return false }
         val id = "joy7-${seq++}"
@@ -458,7 +490,7 @@ class Voice(context: Context, private val prefs: Prefs) {
         if (!ready) return "La voz todavía está cargando, intenta en unos segundos"
         if (voices.isEmpty()) return "No hay voces en español instaladas: descárgalas en Ajustes de Android → Salida de texto a voz"
         // Da la vuelta: natural → las del sistema → natural
-        if (joyReady) { prefs.naturalVoice = false; natural(false); tts.voice = voices.first(); prefs.voiceName = voices.first().name
+        if (naturalOn) { prefs.naturalVoice = false; natural(false); hush(); joyId = ""; tts.voice = voices.first(); prefs.voiceName = voices.first().name
             speakOld("Hola, esta es la voz 1. ¿Te gusta cómo sueno?"); return "Voz 1 de ${voices.size}" }
         val i = voices.indexOfFirst { it.name == tts.voice?.name }
         if (i == voices.lastIndex && VoicePack.ready(app)) { prefs.naturalVoice = true; joyTries = 0; natural(true); handler.postDelayed({ test() }, 2500); return "Voz natural" }
@@ -510,6 +542,8 @@ class Voice(context: Context, private val prefs: Prefs) {
             .getOrDefault(TextToSpeech.ERROR)
         if (r == TextToSpeech.ERROR) restart(text)
     }
+
+    companion object { const val SLOW = 3f }
 
     fun shutdown() = runCatching { tts.stop(); tts.shutdown(); enTts?.stop(); enTts?.shutdown(); hush(); joyReady = false; joy?.stop(); joy?.shutdown(); joy = null }
 }

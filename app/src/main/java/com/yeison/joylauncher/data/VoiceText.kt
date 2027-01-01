@@ -47,7 +47,7 @@ object VoiceText {
         s = Regex("\\b(\\d{1,2}):(\\d{2})\\b").replace(s) { m ->
             val h = m.groupValues[1].toInt(); val q = m.groupValues[2].toInt()
             (if (h == 1) "una" else number(h.toLong())) + when (q) { 0 -> " en punto"; 15 -> " y cuarto"; 30 -> " y media"; in 1..9 -> " y " + ONES[q]; else -> " y " + number(q.toLong()) } }
-        s = rx("\\ba\\.?\\s?m\\.(?=\\W|$)|\\bam\\b").replace(s, "de la mañana").let { rx("\\bp\\.?\\s?m\\.(?=\\W|$)|\\bpm\\b").replace(it, "de la tarde") }
+        s = rx("\\ba\\.?\\s?m\\.(?=\\W|$)|(?<!\\p{L})am(?!\\p{L})").replace(s, "de la mañana").let { rx("\\bp\\.?\\s?m\\.(?=\\W|$)|(?<!\\p{L})pm(?!\\p{L})").replace(it, "de la tarde") }
         for ((a, b) in UNITS) s = a.replace(s, b)
         s = s.replace(Regex("\\bno\\.\\s*(?=\\d)", RegexOption.IGNORE_CASE), "número ").replace(Regex("#\\s*(?=\\d)"), "número ")
         s = Regex("(?<![\\d.])\\d{1,3}(?:\\.\\d{3})+(?![\\d.]*\\d)").replace(s) { it.value.replace(".", "") }
@@ -101,6 +101,8 @@ object VoiceText {
 
 /** Qué voz de Android se usa cuando la natural no alcanza. */
 object VoicePick {
+    /** Las voces de mujer de Google en español (sus nombres no lo dicen). */
+    fun woman(name: String) = Regex("-(sfb|esc|eea|eec)-|female", RegexOption.IGNORE_CASE).containsMatchIn(name)
     /** Menos es mejor: primero las que no usan internet, después las latinas, y la de España de última. */
     fun rank(net: Boolean, country: String): Int = (if (net) 100 else 0) + when (country.uppercase()) { "CO" -> 0; "US" -> 1; "MX" -> 2; "419" -> 3; "ES" -> 50; "" -> 40; else -> 4 }
 }

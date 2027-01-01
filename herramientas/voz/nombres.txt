@@ -1,0 +1,1037 @@
+233 Autopista del Café
+167 Carrera 18
+141 Carrera 14
+129 Avenida de las Américas
+127 Carrera 17
+115 Carrera 12
+112 Avenida Simón Bolívar
+108 Vía Armenia - La Línea
+107 Carrera 4
+107 Carrera 23
+107 Calle 14
+106 Carrera 6
+106 Calle 12
+102 Carrera 16
+100 Carrera 11
+99 Calle 50
+97 Avenida del Ferrocarril
+96 Carrera 15
+94 Carrera 9
+94 Carrera 19
+94 Calle 9
+93 Carrera 10
+93 Calle 8
+92 Carrera 5
+88 Carrera 13
+87 Carrera 7
+86 Calle 17
+84 Calle 20
+84 Avenida 30 de Agosto
+82 Calle 11
+81 Calle 13
+79 Carrera 8
+79 Calle 15
+79 Calle 10
+78 Carrera 24
+76 Carrera 3
+76 Carrera 21
+75 Carrera 20
+73 Calle 18
+71 Carrera 2
+69 Calle 3
+66 Variante Romelia - El Pollo
+65 Carrera 27
+65 Carrera 26
+65 Calle 19
+62 Calle 5
+61 Carrera 25
+61 Calle 21
+59 Calle 30
+59 Calle 23
+59 Calle 16
+55 Calle 7
+54 Calle 22
+53 Calle 6
+52 Calle 70
+51 Calle 25
+51 Antigua vía del Ferrocarril
+50 Carrera 22
+49 Calle 35
+48 Carrera 31
+48 Calle 32
+47 Variante Chagualá
+47 Carrera 29
+45 Vía Pereira Armenia
+45 Calle 34
+44 Calle 24
+44 Avenida del Río
+41 Diagonal 25
+41 Calle 4
+40 Calle 28
+40 Calle 2
+38 Carrera 30
+38 Calle 31
+38 Avenida Ancizar López
+37 Variante Condina
+37 Calle 33
+37 Avenida los 2500
+36 Avenida 19 de Enero
+35 Vía Pereira Cerritos
+35 Avenida de la Independencia
+34 Avenida Colón
+33 Calle 26
+32 Calle 43
+31 Carrera 28
+31 Calle 80
+31 Avenida Guillermo León Valencia
+30 Calle 86
+30 Calle 27
+29 Vía Pereira Alcalá
+29 Calle 44
+29 Calle 41
+29 Calle 29
+28 Vía La Española - Calarcá
+28 Vía Cerritos Cartago
+28 Calle 37
+27 Vía Cerritos Pereira
+27 Carrera 19A
+27 Calle 38
+27 Avenida Circunvalar
+26 Carrera 33
+26 Carrera 32
+26 Calle 36
+25 Transversal 21
+25 Calle 83
+25 Calle 49
+25 Calle 46
+24 Calle 76
+24 Calle 73
+24 Calle 42
+24 Avenida de Las Américas
+23 Carrera 36
+23 Carrera 21A
+23 Calle 48
+23 Calle 40
+22 Doble Calzada Armenia-Montenegro
+22 Carrera 24A
+22 Calle 82
+22 Calle 74
+22 Avenida San Mateo
+21 Vía Pereira - Marsella
+21 Carrera 34A
+21 Carrera 10A
+21 Avenida Centenario
+20 Diagonal 25F
+20 Carrera 28B
+20 Carrera 17A
+20 Calle 45
+20 Calle 39
+20 Calle 1
+19 Carrera 1
+19 Avenida de Occidente
+19 Avenida Belalcázar
+18 Carrera 18A
+18 Calle 72
+18 Avenida Juan B. Gutiérrez
+18 Avenida El Edén
+17 Vía UTP Mundo Nuevo - La Bella
+17 Vía Armenia - Montenegro - Alcalá
+17 Carrera 37
+17 Carrera 34
+17 Carrera 16A
+17 Carrera 14A
+17 Calle 85
+17 Calle 1A
+17 Avenida Paralela
+16 Transversal 22
+16 Transversal 10
+16 Ferrocarril de Caldas
+16 Carrera 23 Bis
+16 Avenida Santander
+15 Carrera 3 Bis
+14 Variante Cartago
+14 Carrera 9 Bis
+14 Carrera 18 Bis
+14 Carrera 17B
+14 Carrera 16B
+14 Carrera 12 Bis
+14 Calle 9A
+14 Calle 26 Norte
+13 Carrera 39
+13 Carrera 20A
+13 Carrera 15 Bis
+13 Calle 71
+13 Calle 64
+13 Calle 52
+13 Calle 35A
+13 Calle 30A
+13 Calle 10A
+13 Calle 101
+12 Vía Combia
+12 Carrera 22A
+12 Carrera 2 Bis
+12 Carrera 13A
+12 Carrera 10B
+12 Calle 8A
+12 Calle 84
+12 Calle 51
+12 Avenida Montecarlo
+12 Avenida 30 de Agosto intersección Belmonte
+11 Vía nueva Parque industrial
+11 Transversal 8
+11 Galicia
+11 Carrera 8A
+11 Carrera 38
+11 Carrera 35
+11 Carrera 2A
+11 Calle 75
+11 Calle 69
+11 Calle 66
+11 Calle 63
+11 Calle 59
+11 Calle 58
+11 Calle 4A
+11 Calle 47
+11 Calle 21 Bis
+11 Calle 11A
+10 Santa Rosa-La Florida
+10 Pijao
+10 Glorieta Mercasa
+10 Glorieta Condina
+10 Dosquebradas-La Graciela
+10 Carrera 8B
+10 Carrera 4A
+10 Carrera 44
+10 Carrera 32A
+10 Carrera 26A
+10 Carrera 23A
+10 Carrera 15A
+10 Calle 81
+10 Calle 67
+10 Calle 6 Norte
+10 Calle 5 Norte
+10 Calle 2E
+10 Calle 24A
+10 Calle 16A
+10 Calle 16 Bis
+10 Avenida Santa Mónica
+10 Avenida 19 Norte
+9 Vereda El Congal
+9 Carrera 7A
+9 Carrera 6 Bis
+9 Carrera 49
+9 Carrera 40
+9 Carrera 27A
+9 Carrera 26 Bis
+9 Carrera 17 Bis
+9 Carrera 12A
+9 Calle 57
+9 Calle 50A
+9 Calle 32 Bis
+9 Calle 19A
+9 Calle 17A
+9 Calle 10 Norte
+9 Avenida del Arriero
+8 Vía Los Bohios - La Curva
+8 Santa Rosa-La Samaria
+8 Intersección Galicia
+8 Glorieta Manuel A. Vallejo V.
+8 Glorieta Makro
+8 Glorieta Corales
+8 Glorieta Carlos Londoño
+8 Diagonal 26
+8 Carrera 9A
+8 Carrera 8 Bis
+8 Carrera 42
+8 Carrera 35B
+8 Carrera 24 Bis
+8 Carrera 23B
+8 Carrera 15B
+8 Carrera 11A
+8 Carrera 10 Bis
+8 Calle 94
+8 Calle 9 Norte
+8 Calle 77B
+8 Calle 5A
+8 Calle 22 Norte
+8 Calle 2 Norte
+8 Calle 19 Norte
+8 Calle 13A
+8 Avenida Tigreros
+7 Vía Florida - El Cedral
+7 Vía El Tigre
+7 Vía Congolo - El Retiro
+7 Glorieta Nicolás Macías
+7 Carrera 6A
+7 Carrera 4 Bis
+7 Carrera 27B
+7 Carrera 25C
+7 Carrera 19C
+7 Carrera 16 Bis
+7 Calle 89
+7 Calle 76B
+7 Calle 75A
+7 Calle 74A
+7 Calle 73B
+7 Calle 65
+7 Calle 61
+7 Calle 4 Norte
+7 Calle 23 Norte
+7 Calle 17 Bis Este
+7 Calle 15 Norte
+7 Bremen
+7 Avenida Los Colibríes
+7 Armenia - El Caimo
+6 Vía la salle
+6 Transversal 7
+6 Once Casas - Riveralta
+6 Glorieta Pedro Alcántara Herrán
+6 Glorieta Julián Velásquez J.
+6 Glorieta Alfredo Vásquez Cobo
+6 Diagonal 72
+6 Carrera 7B
+6 Carrera 5A
+6 Carrera 3A
+6 Carrera 37B
+6 Carrera 25B
+6 Carrera 23E
+6 Carrera 22B
+6 Carrera 20 Bis
+6 Carrera 12B
+6 Carrera 11 Bis
+6 Carrera 10C
+6 Calle 99
+6 Calle 7A
+6 Calle 79
+6 Calle 70 Bis
+6 Calle 66D
+6 Calle 45A
+6 Calle 42 Bis
+6 Calle 32A
+6 Calle 31A
+6 Calle 25 Bis
+6 Calle 20 Bis
+6 Calle 17 Norte
+6 Calle 16 Norte
+6 Calle 11B
+6 Calle 10 Bis
+6 Bohemia
+6 Avenida la Pradera
+6 Avenida Sur
+6 Avenida Paralela Norte
+6 Avenida 30 de Noviembre
+5 Vía a Galicia
+5 Vía a Canceles
+5 Vía Gaitan Bajo- Gaitan Alto
+5 Trocaderos
+5 Potosí
+5 Pijao-Anaime
+5 Génova-Pijao
+5 Diagonal 46
+5 Conexión vial Álamos – Pinares
+5 Carrera 6B
+5 Carrera 38A
+5 Carrera 24B
+5 Carrera 23D
+5 Carrera 19B
+5 Carrera 16D
+5 Carrera 13 Bis
+5 Carrera 1 Bis
+5 Calle 98B
+5 Calle 8B
+5 Calle 83B
+5 Calle 75B
+5 Calle 72 Bis
+5 Calle 7 Bis
+5 Calle 67 Bis
+5 Calle 60
+5 Calle 54
+5 Calle 31 Bis
+5 Calle 30 Bis
+5 Calle 3 Norte
+5 Calle 28B
+5 Calle 26A
+5 Calle 19B
+5 Calle 18A
+5 Calle 13B
+5 Calle 12A
+5 Calle 11E
+5 Calle 11 Norte
+5 Calle 100
+5 Caicedonia-Aures
+4 Vía al Valle de Maravélez
+4 Vía a Villasantana
+4 Vía Pital de Combia
+4 Vía Palermo
+4 Vía Montenegro - Pueblo Tapao
+4 Vía Llano Grande
+4 Vía Bocatoma
+4 Transversal 3
+4 Transversal 21A
+4 Transversal 19
+4 Sevilla - Samaria
+4 Quebrada Negra
+4 Mesa Baja
+4 La Floresta
+4 La Argentina
+4 Glorieta José Jaramillo Vallejo
+4 Glorieta Hipólito Nieto
+4 Glorieta Antonio Herrera
+4 Entrada 12
+4 Carretera Central Pereira - Santa Rosa
+4 Carrera 7 Bis
+4 Carrera 43
+4 Carrera 41
+4 Carrera 40A
+4 Carrera 3B
+4 Carrera 38B
+4 Carrera 35A
+4 Carrera 28 Bis
+4 Carrera 25 Bis
+4 Carrera 23F
+4 Carrera 21B
+4 Carrera 21 Bis
+4 Carrera 20C
+4 Carrera 20B
+4 Carrera 1A
+4 Carrera 13B
+4 Calle 98
+4 Calle 97
+4 Calle 8E
+4 Calle 88
+4 Calle 8 Norte
+4 Calle 78
+4 Calle 76A
+4 Calle 73 Bis
+4 Calle 72A
+4 Calle 70B
+4 Calle 6E
+4 Calle 69A
+4 Calle 68
+4 Calle 66b
+4 Calle 63 bis
+4 Calle 55
+4 Calle 4B
+4 Calle 49A
+4 Calle 48A
+4 Calle 44A
+4 Calle 3A
+4 Calle 31B
+4 Calle 2A
+4 Calle 29A
+4 Calle 28 Norte
+4 Calle 22 Bis
+4 Calle 19A Norte
+4 Calle 17 Este
+4 Calle 15A
+4 Calle 14 Este
+4 Calle 12 Bis
+4 Calle 10B
+4 Calle 105
+4 Avenida Las Palmas
+4 Avenida Cisneros
+3 Vía a la Granja Avícola La María
+3 Vía a Panaca
+3 Vía Rural La Bodega
+3 Vía Principal Altagracia
+3 Vía Entrada Papeles Nacionales
+3 Vía Alto Erazo Pital de Combia
+3 Transversal 9
+3 Transversal 7B
+3 Transversal 48B
+3 Transversal 18
+3 Transversal 17
+3 Transversal 16A
+3 Transversal 16
+3 Transversal 14
+3 Salento - Valle de Cocora
+3 Principal - Palo Alto
+3 Naranjal
+3 Mesa Alta
+3 Lotes Norte - Palo Alto
+3 La Esperanza
+3 Km. 1 Vía Cerritos la Virginia
+3 Génova-Armenia
+3 Entrada 2a INDACO
+3 El Caimo - El Edén
+3 Diagonal 8A
+3 Diagonal 3
+3 Diagonal 29A
+3 Diagonal 27A
+3 Diagonal 26B
+3 Diagonal 19A
+3 Diagonal 17
+3 Diagonal 13
+3 Diagonal 12
+3 Cerritos
+3 Carretera a la Hermosa
+3 Carretera A Cartaguito
+3 Carrera 5B
+3 Carrera 4C
+3 Carrera 41A
+3 Carrera 37A
+3 Carrera 36A
+3 Carrera 31A
+3 Carrera 29C
+3 Carrera 29B
+3 Carrera 26C
+3 Carrera 26B
+3 Carrera 25A
+3 Carrera 22 Bis
+3 Carrera 1B
+3 Carrera 19 Bis
+3 Carrera 18C
+3 Carrera 18B
+3 Carrera 11B
+3 Carrera 10D
+3 Calle 9E
+3 Calle 83A
+3 Calle 8 Bis
+3 Calle 74B
+3 Calle 72B
+3 Calle 69 Bis
+3 Calle 68C
+3 Calle 66a
+3 Calle 66 Bis
+3 Calle 62
+3 Calle 59a
+3 Calle 53
+3 Calle 50 Norte
+3 Calle 49B
+3 Calle 45C
+3 Calle 45B
+3 Calle 4 Bis
+3 Calle 35B
+3 Calle 33 Bis
+3 Calle 30B
+3 Calle 3 Bis
+3 Calle 2B
+3 Calle 28A
+3 Calle 27A
+3 Calle 25 Norte
+3 Calle 24 Norte
+3 Calle 23A Norte
+3 Calle 22A
+3 Calle 21A
+3 Calle 21 Norte
+3 Calle 20E
+3 Calle 20A
+3 Calle 1E
+3 Calle 19D
+3 Calle 19 Bis
+3 Calle 18B
+3 Calle 18 Norte
+3 Calle 17B
+3 Calle 17 Bis
+3 Calle 16B
+3 Calle 15B
+3 Calle 14A
+3 Calle 14 Bis
+3 Calle 13 Este
+3 Calle 12B
+3 Calle 11 Bis
+3 Calle 10A Norte
+3 Calle 1 Norte
+3 Calarcá - La Virgina
+3 Calarcá
+3 Caicedonia - Samaria
+3 Avenida el Cacique
+3 A Cedralito
+2 calle tominejos
+2 Vía la Siria
+2 Vía el Remanso
+2 Vía al Chocho
+2 Vía a Chambery
+2 Vía Venecia - Cruce Mundo Nuevo
+2 Vía Ukumarí
+2 Vía Santana
+2 Vía Santa Teresa
+2 Vía Estanquillo-La Fria-Hortensias-Chaquiro-La Unión
+2 Vía Cerritos la Virginia
+2 Vía Cartago Alcala
+2 Via Estación Villegas
+2 Variante Pueblo Tapao
+2 Trocha Carniceros
+2 Transversal 8A
+2 Transversal 6A
+2 Transversal 66
+2 Transversal 5
+2 Transversal 4
+2 Transversal 26
+2 Transversal 24A
+2 Transversal 15
+2 Transversal 1
+2 San Juan de Carolina
+2 San Bernardino a Alto del Oso
+2 Salida A Ulloa
+2 Miravalle-Riveralta
+2 La Tebaida - Pueblo Tapao
+2 La Palma
+2 La Camelia
+2 Jersey Lact
+2 Hacia la Patasola
+2 Génova-Caicedonia
+2 Entrada Palmacera
+2 Entrada 8 Los Planes
+2 Entrada 6 Malabar
+2 Entrada 1 La Salle
+2 Diagonal 9
+2 Diagonal 8
+2 Diagonal 69A
+2 Diagonal 42
+2 Diagonal 29
+2 Diagonal 28A
+2 Diagonal 28
+2 Diagonal 26A
+2 Diagonal 23
+2 Diagonal 1A
+2 Diagonal 10
+2 Ciudadela Comfenalco
+2 Carretera A Termales
+2 Carretera A Alcalá
+2 Carrera 9B
+2 Carrera 70E
+2 Carrera 5 Bis
+2 Carrera 4E
+2 Carrera 4B
+2 Carrera 40C
+2 Carrera 40B
+2 Carrera 4 B
+2 Carrera 4 A
+2 Carrera 39B
+2 Carrera 36B
+2 Carrera 35C
+2 Carrera 34B
+2 Carrera 31D
+2 Carrera 2B
+2 Carrera 29D
+2 Carrera 29A
+2 Carrera 28F
+2 Carrera 28A
+2 Carrera 27D
+2 Carrera 27 Bis
+2 Carrera 23C
+2 Carrera 1N
+2 Carrera 19E
+2 Carrera 16G
+2 Carrera 16C
+2 Carrera 14B
+2 Carrera 11C
+2 Calle 98A
+2 Calle 84B
+2 Calle 82B
+2 Calle 75C
+2 Calle 74C
+2 Calle 73C
+2 Calle 7 - Calle Marmato
+2 Calle 6B
+2 Calle 68B
+2 Calle 6 A
+2 Calle 5B
+2 Calle 58 a
+2 Calle 56
+2 Calle 53A
+2 Calle 50B
+2 Calle 50 - Calle Junín Sur
+2 Calle 46A
+2 Calle 42B
+2 Calle 3E
+2 Calle 3B
+2 Calle 37 Norte
+2 Calle 36A
+2 Calle 29E
+2 Calle 29D
+2 Calle 29B
+2 Calle 29 Bis
+2 Calle 27 Bis
+2 Calle 26B
+2 Calle 26 Bis
+2 Calle 24A Norte
+2 Calle 23A
+2 Calle 23 Bis
+2 Calle 20 Este
+2 Calle 2 A
+2 Calle 1A Norte
+2 Calle 19C
+2 Calle 18A Norte
+2 Calle 15E
+2 Calle 15 Este
+2 Calle 14 Norte
+2 Calle 13 Norte
+2 Calle 1 Este
+2 Calle 1 A
+2 Caicedonia-Buenavista
+2 Avenida Simon Bolivar
+2 Avenida Las Casuarinas
+2 Avenida 31
+2 Avenida 10 Juegos
+2 Avenida 10
+2 Antigua entrada Parque industrial
+2 Al Río la Vieja
+2 Al Porvenir
+2 Aguacatal
+2 A los Monjes
+1 via La Montaña
+1 variante tominejos
+1 entrada guyana
+1 a Termales de San Vicente
+1 Vía salida Ukumarí
+1 Vía la Unión
+1 Vía la Cristalina Circasia
+1 Vía la Bodega
+1 Vía entrada Ukumarí
+1 Vía el Chocho La Estrella
+1 Vía al Río de la Vieja
+1 Vía al Edén
+1 Vía al Alto del Oso
+1 Vía a Modin
+1 Vía a La Julia
+1 Vía a El Portugalito
+1 Vía a El Caimo
+1 Vía Tres Puertas
+1 Vía Recreo - 7 de Agosto
+1 Vía Ladrillera la Esperanza
+1 Vía La India
+1 Vía La Graminea
+1 Vía Hacienda Cauquillo
+1 Vía El Retiro
+1 Vía El Manzano - La Florida
+1 Vía El Diamante
+1 Vía Doña Sofia
+1 Vía Congolo - Santa Teresa
+1 Vía Centro Vacacional Policia Nacional
+1 Vía Cauquillo
+1 Vía Armenia - Pueblo Tapao
+1 Vía Armenia
+1 Visperas el Alto
+1 Vigilantes
+1 Vigilante Alto
+1 Via de ingreso Esperanza Galicia
+1 Via al Rocio
+1 Via a Malabar
+1 Via Altagracia
+1 Vereda Marmato
+1 Vereda La Primavera
+1 Vereda Guayabal
+1 Vereda Condina
+1 Variante Romelia el Pollo
+1 Túnel Buho de Anteojos
+1 Tunel natural
+1 Transversal 9B
+1 Transversal 7A
+1 Transversal 72
+1 Transversal 6
+1 Transversal 3C
+1 Transversal 3B
+1 Transversal 3A
+1 Transversal 39C
+1 Transversal 39A
+1 Transversal 28
+1 Transversal 21B
+1 Transversal 20
+1 Transversal 2
+1 Transversal 17B
+1 Transversal 17A
+1 Transversal 16B
+1 Transversal 14A
+1 Sardineros
+1 Santo Domingo Bajo
+1 San Juan de Carolina - Antigua vía del Ferrocarril
+1 San José - El Porvenir
+1 Sabanitas Alto del Oso
+1 Ruta de Sembrando Lecturas
+1 Riveralta
+1 Retorno la Popa San Judas
+1 Retorno Ukumari
+1 Ramal de Los Naranjos
+1 Ramal La Morelia
+1 Puente antigua entrada Parque industrial
+1 Puente San Eugenio
+1 Puente Rojo
+1 Puente Pedregales
+1 Puente La Maquina
+1 Puente Escondido
+1 Puente Entrada Barrios Dorado 1 y 2
+1 Puente Barragán
+1 Puente Albán
+1 Pueblo Tapao - Once Casas
+1 Porvenir- La Bananera
+1 Pijao - Génova
+1 Pereira- San José
+1 Nuevo Sol
+1 Mz A
+1 Mz 7
+1 Mz 6
+1 Mz 5
+1 Mz 4
+1 Mz 3
+1 Mz 2
+1 Mz 1
+1 Morelia Baja
+1 Morelia Alta
+1 Manzana A
+1 M 37
+1 Lotes Sur - Palo Alto
+1 Los Monjes
+1 Las Cascadas
+1 La Ye
+1 La Union
+1 La Explanación
+1 La Española
+1 La Cascada - La Ceiba
+1 La Carmelita
+1 La Bananera- La Florida
+1 Km.4 Vía Cerritos Pereira
+1 Km. 2 Vía Cerritos la Virginia
+1 Ingreso Palo Alto - Conjunto Campestre
+1 Glorieta Juan de la Cruz Cardona
+1 Glorieta Joaquín Buitrago
+1 Glorieta Jesús María Suarez
+1 Glorieta El Yipao
+1 Glorieta Augusto Ramírez Gaviria
+1 Glorieta Alejandro Suárez S.
+1 Eupen
+1 Entrada Lotes Sur
+1 Entrada 9 - La trinidad
+1 Entrada 8 Cafelia
+1 Entrada 6A Altos de Malabar
+1 Entrada 4 Las Cascadas
+1 Entrada 4
+1 Entrada 3 Los Lagos
+1 Entrada 2 Hogar del Anciano
+1 El Rhin
+1 El Paraná
+1 El Diamante
+1 Don Nicolás
+1 Diagonal 9A
+1 Diagonal 77
+1 Diagonal 76
+1 Diagonal 75A
+1 Diagonal 73A
+1 Diagonal 73
+1 Diagonal 72A
+1 Diagonal 71
+1 Diagonal 69
+1 Diagonal 54
+1 Diagonal 31
+1 Diagonal 30A
+1 Diagonal 30
+1 Diagonal 27
+1 Diagonal 25A
+1 Diagonal 24A
+1 Diagonal 22A
+1 Diagonal 22
+1 Diagonal 21A
+1 Diagonal 21
+1 Diagonal 20A
+1 Diagonal 20
+1 Diagonal 2
+1 Diagonal 1C
+1 Diagonal 1B
+1 Diagonal 17D
+1 Diagonal 17C
+1 Diagonal 17B
+1 Diagonal 17A
+1 Diagonal 15
+1 Diagonal 12C
+1 Diagonal 11
+1 Córdoba - Pijao
+1 Córdoba
+1 Curva loca
+1 Curva del Periodista
+1 Curva del Diablo
+1 Carretera a San Roque
+1 Carretera a San Bernardino
+1 Carretera Al Venado
+1 Carretera A Sevilla
+1 Carrera 9C
+1 Carrera 75A
+1 Carrera 70D
+1 Carrera 60
+1 Carrera 6 - Calle Real
+1 Carrera 5C
+1 Carrera 5A Bis
+1 Carrera 58
+1 Carrera 5 C
+1 Carrera 5 B
+1 Carrera 5 A
+1 Carrera 47
+1 Carrera 43A
+1 Carrera 42A
+1 Carrera 41E
+1 Carrera 40D
+1 Carrera 4 Norte
+1 Carrera 4 C
+1 Carrera 3C
+1 Carrera 3AA
+1 Carrera 3A Bis
+1 Carrera 39A
+1 Carrera 36F
+1 Carrera 36E
+1 Carrera 36D
+1 Carrera 36C
+1 Carrera 33 Bis
+1 Carrera 32C
+1 Carrera 31 Bis
+1 Carrera 30A
+1 Carrera 3 Norte
+1 Carrera 3 B
+1 Carrera 3 A
+1 Carrera 2C
+1 Carrera 28a
+1 Carrera 28D
+1 Carrera 27C
+1 Carrera 26F
+1 Carrera 26E
+1 Carrera 26D
+1 Carrera 25D
+1 Carrera 24C
+1 Carrera 23G
+1 Carrera 21D
+1 Carrera 21C
+1 Carrera 20D
+1 Carrera 2 Norte
+1 Carrera 1CN
+1 Carrera 1BN
+1 Carrera 1AN
+1 Carrera 19a
+1 Carrera 18N
+1 Carrera 17 B
+1 Carrera 17 A
+1 Carrera 16H
+1 Carrera 16E
+1 Carrera 16 C
+1 Carrera 15 B
+1 Carrera 15 A
+1 Carrera 14 A
+1 Carrera 13E
+1 Carrera 13D
+1 Carrera 13C
+1 Carrera 13 - Calle del Silencio
+1 Carrera 12E
+1 Carrera 12D
+1 Carrera 12C
+1 Carrera 12 Oeste
+1 Carrera 12 Bis B
+1 Carrera 12 Bis A
+1 Carrera 11 Oeste
+1 Carrera 10 Oeste
+1 Carrera 1 Norte
+1 Carrera 1 A
+1 Camino del Indio
+1 Camino Nacional
+1 Callejón
+1 Calle Larga
+1 Calle 9B
+1 Calle 9A Norte
+1 Calle 99A
+1 Calle 98C
+1 Calle 9 Bis
+1 Calle 8D
+1 Calle 8C
+1 Calle 85B
+1 Calle 85A
+1 Calle 80A
+1 Calle 80 D
+1 Calle 80 C
+1 Calle 80 B
+1 Calle 7E Bis
+1 Calle 7E
+1 Calle 7B Este
+1 Calle 7A Este
+1 Calle 7A - Antigua vía del Ferrocarril
+1 Calle 78B
+1 Calle 78A
+1 Calle 77 Bis
+1 Calle 77
+1 Calle 76D
+1 Calle 76C
+1 Calle 75D
+1 Calle 73F
+1 Calle 73A
+1 Calle 72b
+1 Calle 72D
+1 Calle 72C
+1 Calle 71B
+1 Calle 70C
+1 Calle 7 Norte
+1 Calle 6B Este
+1 Calle 6A Este
+1 Calle 6A
+1 Calle 69B
+1 Calle 68A
+1 Calle 68 Bis
+1 Calle 66C
+1 Calle 60B
+1 Calle 60A
+1 Calle 6 Bis
+1 Calle 6 B
+1 Calle 57E
+1 Calle 57A
+1 Calle 56A
+1 Calle 49F
+1 Calle 49 Norte
+1 Calle 48C
+1 Calle 48B
+1 Calle 46 Norte
+1 Calle 43A
+1 Calle 42A
+1 Calle 40A
+1 Calle 3D
+1 Calle 39A
+1 Calle 36B
+1 Calle 34 Norte
+1 Calle 33F
+1 Calle 33A
+1 Calle 31C
+1 Calle 30D
+1 Calle 30 Norte
+1 Calle 3 A
+1 Calle 2C
+1 Calle 28D
+1 Calle 28C
+1 Calle 28 Bis
+1 Calle 27F
+1 Calle 27 Norte
+1 Calle 25A
+1 Calle 23N
+1 Calle 21B
+1 Calle 20 Norte
+1 Calle 2 Este
+1 Calle 2 B
+1 Calle 1A Este
+1 Calle 1A E
+1 Calle 19E
+1 Calle 19 A
+1 Calle 18 Este
+1 Calle 18 Bis
+1 Calle 17D Este
+1 Calle 17C Este
+1 Calle 17C
+1 Calle 17Bis
+1 Calle 17B Este
+1 Calle 15A Norte
+1 Calle 15 Bis
+1 Calle 14D Este
+1 Calle 14B
+1 Calle 13C
+1 Calle 13 Bis
+1 Calle 12A Este
+1 Calle 12 Norte
+1 Calle 12 Este
+1 Calle 10E
+1 CL 12A
+1 CARNICEROS
+1 Avenida La Gran Colombia
+1 Avenida Corrales
+1 Avenida 30 de Noviembre - Carrera 4
+1 Avenida 17
+1 Atajo a Gato Negro
+1 Antonio Nariño
+1 Antigua vía
+1 Altos de Salamanca
+1 Alto el Pencil
+1 Acceso posterior Parque del Café
+1 A Mangas?
+1 A Los Monjes
+1 A Hacienda Cauquillo
