@@ -50,12 +50,14 @@ object FreeMap {
      * El mapa se actualiza cada semana en otra dirección. Joy se queda con una mientras sirva (para no volver a bajar lo guardado)
      * y la renueva cada mes o si la quitaron. @return true si cambió y hay que recargar el mapa ya mismo.
      */
-    suspend fun refresh(c: Context, now: Long = System.currentTimeMillis()): Boolean = withContext(Dispatchers.IO) {
+    suspend fun refresh(c: Context, home: Boolean = false, now: Long = System.currentTimeMillis()): Boolean = withContext(Dispatchers.IO) {
         val saved = savedTiles(c)
         val gone = saved != null && code(saved.replace("{z}", "0").replace("{x}", "0").replace("{y}", "0")).let { it == 404 || it == 410 }
         if (saved != null && !gone && now - sp(c).getLong("tiles_at", 0) < AGE) return@withContext false
         val fresh = runCatching { get(CATALOG) }.getOrNull()?.let { parseTiles(it) } ?: return@withContext false
-        sp(c).edit().putString("tiles", fresh).putLong("tiles_at", now).commit()
+        // Con los departamentos guardados y andando por ellos, el mapa viejo sirve mientras baja el nuevo
+        if (home && saved != null && fresh != saved && OfflineMaps.placesSaved(c)) { sp(c).edit().putString("tiles_next", fresh).commit(); return@withContext false }
+        sp(c).edit().remove("tiles_next").putString("tiles", fresh).putLong("tiles_at", now).commit()
         gone && fresh != saved
     }
 

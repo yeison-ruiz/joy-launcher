@@ -24,8 +24,33 @@ object SpeedLimit {
     private var lastQueryLng = 0.0
     private var nearby: List<Way> = emptyList()
 
+    /** Quindío y Risaralda vienen dentro de la app: salen al instante y sin internet. Se agrupan por cuadros de ~1 km. */
+    private var saved: Map<Long, List<Way>> = emptyMap()
+    private fun cell(lat: Double, lng: Double) = Math.floor(lat * 100).toLong() * 100_000 + Math.floor(lng * 100).toLong()
+    fun load(lines: Sequence<String>) {
+        val m = HashMap<Long, ArrayList<Way>>()
+        for (l in lines) {
+            val p = l.trim().split(' '); if (p.size < 3) continue
+            var a = 0; var b = 0
+            val pts = (1 until p.size).map { i -> val k = p[i].indexOf(','); a += p[i].substring(0, k).toInt(); b += p[i].substring(k + 1).toInt(); doubleArrayOf(a / 1e5, b / 1e5) }
+            val w = Way(p[0].toInt(), pts); val at = HashSet<Long>()
+            // Cada tramo queda en todos los cuadros que toca, con 30 m de margen
+            for (i in 0 until pts.size - 1) {
+                val n = maxOf(1, (maxOf(abs(pts[i + 1][0] - pts[i][0]), abs(pts[i + 1][1] - pts[i][1])) / 0.002).toInt() + 1)
+                for (s in 0..n) { val y = pts[i][0] + (pts[i + 1][0] - pts[i][0]) * s / n; val x = pts[i][1] + (pts[i + 1][1] - pts[i][1]) * s / n
+                    for (dy in -1..1) for (dx in -1..1) at += cell(y + dy * 3e-4, x + dx * 3e-4) }
+            }
+            for (k in at) m.getOrPut(k) { ArrayList() } += w
+        }
+        saved = m
+    }
+    /** El límite guardado de la calle por donde vas, o null. */
+    internal fun savedAt(lat: Double, lng: Double, bearing: Float?): Int? = bestOf(saved[cell(lat, lng)].orEmpty(), lat, lng, bearing)?.limit
+
     /** Límite en km/h para esta posición y rumbo, o null si no se sabe. */
     suspend fun at(lat: Double, lng: Double, bearing: Float?): Int? = withContext(Dispatchers.IO) {
+        // 0) Lo que ya viene guardado
+        savedAt(lat, lng, bearing)?.let { current = null; return@withContext it }
         // 1) ¿Seguimos sobre la misma calle? Entonces no hace falta preguntar a internet.
         current?.let { w -> if (distTo(w, lat, lng) < 18.0) return@withContext w.limit }
         // 2) Elegimos entre las calles ya descargadas

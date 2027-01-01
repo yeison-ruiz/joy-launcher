@@ -486,7 +486,7 @@ private fun Connect(onConnect: () -> Unit, onOpen: () -> Unit) = Column(Modifier
 
 /** Lo que va encima del mapa cuando está al lado de la música: solo lo necesario para manejar. */
 @Composable
-fun SplitMap(turn: ImageVector?, distance: String, instruction: String, speedKmh: Int, limit: Int?, eta: String?, detail: String, warning: String?, onFullMap: () -> Unit) {
+fun SplitMap(turn: ImageVector?, distance: String, instruction: String, speedKmh: Int, limit: Int?, eta: String?, detail: String, warning: String?, notice: com.yeison.joylauncher.data.RoadNotice? = null, onFullMap: () -> Unit) {
     Scaled(Modifier.fillMaxSize().drawBehind {
         // Arriba y abajo se oscurece para que se lea; sigue por debajo de la música para que no se note dónde empieza
         val o = size.height * MUSIC_FADE; val at = Offset(-o, 0f); val sz = androidx.compose.ui.geometry.Size(size.width + o, size.height)
@@ -502,6 +502,7 @@ fun SplitMap(turn: ImageVector?, distance: String, instruction: String, speedKmh
                         Text(instruction, color = Neon.Sky, fontSize = 19.sp, lineHeight = 22.sp, fontWeight = FontWeight.Light, fontFamily = Neon.letter, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
+                RoadNoticeCard(notice)
                 if (warning != null) Text(warning, color = Color(0xFF1A1300), fontSize = 18.sp, fontWeight = FontWeight.SemiBold, fontFamily = Neon.letter, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.clip(RoundedCornerShape(24.dp)).background(Color(0xFFFFC02E)).padding(horizontal = 18.dp, vertical = 11.dp))
             }
             Row(Modifier.align(Alignment.BottomStart).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

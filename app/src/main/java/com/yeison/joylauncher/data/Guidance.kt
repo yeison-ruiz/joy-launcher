@@ -516,6 +516,8 @@ class Voice(context: Context, private val prefs: Prefs) {
     }
 
     val isReady get() = ready
+    /** La voz grabada no espera a la de Android, que recién prendida la pantalla se demora en cargar. */
+    val canGreet get() = ready || prefs.naturalVoice
     val isSpeaking: Boolean get() = joyId.isNotEmpty() || ready && runCatching { tts.isSpeaking }.getOrDefault(false)
 
     /** Saludo al prender: solo si la voz ya cargó. Nunca queda pendiente para hablar tarde. */

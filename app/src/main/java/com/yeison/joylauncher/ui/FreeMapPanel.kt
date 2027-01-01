@@ -212,7 +212,8 @@ fun FreeMapPanel(
     LaunchedEffect(themeTick) { while (true) { day = isDay(prefs); delay(300_000) } }
     LaunchedEffect(day) { SkinState.dayMap = day }      // el tablero va con el mapa
     var sourceTick by remember { mutableIntStateOf(0) }
-    LaunchedEffect(map) { if (map != null && FreeMap.refresh(ctx)) sourceTick++ }
+    LaunchedEffect(map) { if (map != null && FreeMap.refresh(ctx, curLoc.value?.let { OfflineMaps.inPlaces(it.latitude, it.longitude) } ?: true)) sourceTick++ }
+    LaunchedEffect(Unit) { OfflineMaps.renewed.collect { if (it > 0) sourceTick++ } }
     LaunchedEffect(map, day, sourceTick) {
         val m = map ?: return@LaunchedEffect
         car.dark = !day; car.invalidate()
@@ -340,7 +341,13 @@ fun FreeMapPanel(
     LaunchedEffect(style != null, location != null) {
         if (style == null || location == null) return@LaunchedEffect
         delay(45_000)
-        curLoc.value?.let { runCatching { OfflineMaps.keepZone(ctx, LatLng(it.latitude, it.longitude)) } }
+        // Lo primero es Quindío y Risaralda. Si no hay internet, o se cae, vuelve a probar más tarde
+        while (true) {
+            val at = curLoc.value
+            if (at != null && !OfflineMaps.inPlaces(at.latitude, at.longitude)) runCatching { OfflineMaps.keepZone(ctx, LatLng(at.latitude, at.longitude)) }
+            else if (at != null && OfflineMaps.wantsPlaces(ctx)) runCatching { OfflineMaps.keepPlaces(ctx) }
+            delay(600_000)
+        }
     }
 
     // A dónde debe ir el carro con cada lectura del GPS

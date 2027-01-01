@@ -471,6 +471,8 @@ fun HomeScreen(media: MediaHub, location: LocationHub, fresh: Boolean = false) {
     LaunchedEffect(listening) { if (listening) voice.hold() }
     // Límite de velocidad de la calle actual
     var speedLimit by remember { mutableStateOf<Int?>(null) }
+    var roadNotice by remember { mutableStateOf<com.yeison.joylauncher.data.RoadNotice?>(null) }
+    var cameraTick by remember { mutableIntStateOf(0) }      // marcaste o quitaste una cámara
 
     fun reply(es: String) {
         val en = CommandParser.english
@@ -761,6 +763,16 @@ fun HomeScreen(media: MediaHub, location: LocationHub, fresh: Boolean = false) {
                     else -> reply("Todavía no tengo tu ubicación")
                 }
             }
+            Command.DownloadPlaces -> if (!freeMap) reply("En este equipo no puedo guardar mapas")
+                else if (OfflineMaps.placesSaved(context)) reply("Quindío y Risaralda ya están guardados")
+                else { OfflineMaps.keepPlaces(context, quiet = false); reply("Descargando el mapa de Quindío y Risaralda. Te aviso cuando termine") }
+            Command.MarkCamera -> { val l = loc
+                if (l == null) reply("Todavía no tengo tu ubicación")
+                else { com.yeison.joylauncher.data.Cameras.add(context, l.latitude, l.longitude, if (l.hasBearing()) l.bearing else null, speedLimit); cameraTick++; reply("Listo, guardé la cámara. Te aviso la próxima vez") } }
+            Command.RemoveCamera -> { val l = loc
+                if (l == null) reply("Todavía no tengo tu ubicación")
+                else if (com.yeison.joylauncher.data.Cameras.remove(context, l.latitude, l.longitude) > 0) { cameraTick++; reply("Listo, quité esa cámara") }
+                else reply("No tengo cámaras cerca de aquí") }
             Command.CheckUpdate -> scope.launch {
                 assistantMsg = "Buscando actualización…"
                 Updater.check(context, force = true)
@@ -1045,9 +1057,9 @@ fun HomeScreen(media: MediaHub, location: LocationHub, fresh: Boolean = false) {
             val vol = Greeting.volume(hour)
             delay(900)
             var waited = 0
-            while (!voice.isReady && waited < 75) { delay(200); waited++ }
+            while (!voice.canGreet && waited < 75) { delay(200); waited++ }
             // Si ya escogiste o ya arrancaste, no habla encima
-            if (voice.isReady && !listening && welcome != null && location.speedKmh.value <= 15) {
+            if (voice.canGreet && !listening && welcome != null && location.speedKmh.value <= 15) {
                 MusicDuck.duck(context, 4000)
                 voice.greet(Greeting.hello(m, "Yeison", cal.get(java.util.Calendar.DAY_OF_YEAR)) + " ¿Qué hacemos hoy?", vol)
             }
@@ -1098,6 +1110,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub, fresh: Boolean = false) {
     LaunchedEffect(msgCard) { val m = msgCard ?: return@LaunchedEffect; delay(20_000); if (msgCard == m) msgCard = null }
     // Límite de velocidad de la calle (OpenStreetMap)
     LaunchedEffect(Unit) {
+        withContext(kotlinx.coroutines.Dispatchers.Default) { runCatching { context.assets.open("limites.txt").bufferedReader().useLines { SpeedLimit.load(it) } } }
         while (true) {
             val l = location.location.value
             // Solo cuando vas andando: parqueado no gasta internet ni procesador
@@ -1106,21 +1119,28 @@ fun HomeScreen(media: MediaHub, location: LocationHub, fresh: Boolean = false) {
                     SpeedLimit.at(l.latitude, l.longitude, if (l.hasBearing()) l.bearing else null)
                 }.getOrNull()
             }
-            delay(4000)
+            delay(2000)
         }
     }
-    // Aviso cuando vas pasado del límite más de 3 segundos (una vez por vez que te pases)
-    LaunchedEffect(Unit) {
-        var overSecs = 0
-        var warned = false
+    // Cámaras de fotomultas y velocidad: se ven en la pantalla y se dicen una sola vez
+    LaunchedEffect(cameraTick) {
+        var watch: com.yeison.joylauncher.data.CameraWatch? = null
+        withContext(kotlinx.coroutines.Dispatchers.IO) { watch = com.yeison.joylauncher.data.Cameras.watch(context) }
+        val speedCheck = com.yeison.joylauncher.data.OverSpeed()
         while (true) {
             delay(1000)
-            val lim = speedLimit
-            val sp = location.speedKmh.value
-            if (lim == null || sp <= lim) { overSecs = 0; warned = false; continue }
-            if (sp > lim + 5) overSecs++ else overSecs = 0
-            if (overSecs >= 3 && !warned && prefs.speedAlert && !listening) {
-                warned = true
+            if (!prefs.speedAlert) { roadNotice = null; continue }
+            val l = location.location.value; val sp = location.speedKmh.value; val g = geo; val p = progress
+            val coming = if (g != null && p != null && p.offRouteMeters <= 40) (0..30).map { g.at(p.along + it * 20.0, 0.0).snapped } else null
+            val cam = l?.let { watch?.update(it.latitude, it.longitude, if (it.hasBearing()) it.bearing else null, sp, coming) }
+            val lim = cam?.ahead?.limit ?: speedLimit
+            val s = speedCheck.tick(sp, lim)
+            roadNotice = com.yeison.joylauncher.data.RoadNotice.of(cam?.ahead, s.show, sp, lim)
+            if (cam?.voice != null && !listening) {
+                runCatching { ToneGenerator(AudioManager.STREAM_MUSIC, 80).startTone(ToneGenerator.TONE_PROP_BEEP2, 250) }
+                delay(300)
+                voice.say(cam.voice, always = true)
+            } else if (s.speak && cam?.ahead == null && !listening) {
                 runCatching { ToneGenerator(AudioManager.STREAM_MUSIC, 80).startTone(ToneGenerator.TONE_PROP_BEEP2, 250) }
                 delay(300)
                 voice.say("Ojo, el límite es $lim", always = true)
@@ -1277,6 +1297,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub, fresh: Boolean = false) {
                         speedKmh = speed, limit = speedLimit,
                         eta = left?.let { val m = (it + 59) / 60; if (m >= 60) "${m / 60} h ${m % 60} min" else "$m min" },
                         detail = if (left != null && pr != null) RouteGeometry.formatDistance(pr.remainingMeters) + " · " + SimpleDateFormat("h:mm", Locale("es", "CO")).format(Date(now.time + left * 1000L)) else "",
+                        notice = roadNotice,
                         warning = roadBanner ?: restAsk ?: msgCard?.let { "${it.sender}: ${it.text}" } ?: gps ?: routeError,
                         onFullMap = { musicSplit = false },
                     )
@@ -1411,6 +1432,9 @@ fun HomeScreen(media: MediaHub, location: LocationHub, fresh: Boolean = false) {
                         Text(msg, color = Color(0xFFFFE2B0), fontSize = 14.sp, maxLines = 1)
                     }
                 }
+
+                // Cámara adelante, o vas pasado: se lee de un vistazo
+                RoadNoticeCard(roadNotice, Modifier.align(Alignment.BottomStart).padding(start = 14.dp, bottom = 142.dp + (if (gpsNotice != null) 46.dp else 0.dp) + (if (roadBanner != null) 54.dp else 0.dp)))
 
                 // Curva cerrada adelante
                 roadBanner?.let { msg ->
@@ -3171,10 +3195,10 @@ private fun ExtrasSettings(here: LatLng?, streetName: String?, routePoints: List
             readMsgs = !readMsgs; prefs.readMessages = readMsgs
         }
         Text("Lee en voz alta lo que te llega por WhatsApp y Telegram. Para responder di: “Oye Joy, respóndele que voy en camino”. Usa el mismo “Acceso a notificaciones” de la música.", color = JoyColors.TextDim, fontSize = 12.sp)
-        SettingsButton(if (speedAlert) "Aviso de límite de velocidad: sí" else "Aviso de límite de velocidad: no", Icons.Rounded.Speed, primary = speedAlert) {
+        SettingsButton(if (speedAlert) "Aviso de velocidad y fotomultas: sí" else "Aviso de velocidad y fotomultas: no", Icons.Rounded.Speed, primary = speedAlert) {
             speedAlert = !speedAlert; prefs.speedAlert = speedAlert
         }
-        Text("El límite sale junto al velocímetro cuando la calle lo tiene registrado (OpenStreetMap).", color = JoyColors.TextDim, fontSize = 12.sp)
+        Text("El límite sale cuando la calle lo tiene registrado (OpenStreetMap). Las cámaras son las que publica la Agencia Nacional de Seguridad Vial. Si ves otra, di al pasar: “aquí hay una cámara”. Si ya no está: “quita la cámara”.", color = JoyColors.TextDim, fontSize = 12.sp)
     }
 
     if (freeMap) Section("Mapa sin internet") {
@@ -3185,7 +3209,10 @@ private fun ExtrasSettings(here: LatLng?, streetName: String?, routePoints: List
             )
             SettingsButton("Detener descarga", Icons.Rounded.Close, primary = false) { OfflineMaps.stop() }
         } else {
-            SettingsButton("Descargar mi zona (12 km)", Icons.Rounded.Download, primary = true) {
+            val saved = remember(offline) { OfflineMaps.placesSaved(ctx) }
+            if (saved) Text("Quindío y Risaralda: guardados", color = Color(0xFF81C995), fontSize = 14.sp)
+            else SettingsButton("Descargar Quindío y Risaralda (25 MB)", Icons.Rounded.Download, primary = true) { ctx.getSharedPreferences("joy_map", 0).edit().remove("places_off").commit(); OfflineMaps.keepPlaces(ctx, quiet = false) }
+            SettingsButton("Descargar donde estoy (12 km)", Icons.Rounded.Download, primary = false) {
                 if (here == null) toast("Todavía no tengo tu ubicación") else OfflineMaps.downloadArea(ctx, here)
             }
             if (routePoints != null) SettingsButton("Descargar la ruta actual", Icons.Rounded.Route, primary = false) {
@@ -3193,7 +3220,7 @@ private fun ExtrasSettings(here: LatLng?, streetName: String?, routePoints: List
             }
             SettingsButton("Borrar mapas descargados", Icons.Rounded.Delete, primary = false) { OfflineMaps.clearAll(ctx) }
         }
-        Text("Descárgalo en WiFi antes de un viaje. Sin señal verás el mapa y tu carro; buscar y calcular rutas sí necesita internet.", color = JoyColors.TextDim, fontSize = 12.sp)
+        Text("Quindío y Risaralda se guardan solos la primera vez que hay internet. Sin señal verás el mapa y tu carro; buscar y calcular rutas sí necesita internet.", color = JoyColors.TextDim, fontSize = 12.sp)
     }
 
     Section("App") {

@@ -99,6 +99,12 @@ class PaseoActivity : ComponentActivity() {
                         }
                     }) },
                 rain = if (intent.getBooleanExtra("lluvia", false)) com.yeison.joylauncher.data.RainAhead.Rain(12, false, skip + 1500) else null)
+            // Quindío y Risaralda para andar sin internet: cuánto pesan y cuánto se demoran
+            if (intent.getBooleanExtra("guarda", false)) LaunchedEffect(Unit) {
+                val om = com.yeison.joylauncher.data.OfflineMaps; while (com.yeison.joylauncher.data.FreeMap.savedTiles(this@PaseoActivity) == null) delay(300)
+                val t0 = SystemClock.elapsedRealtime(); om.keepPlaces(this@PaseoActivity, quiet = false); var n = 0
+                om.state.collect { if (!it.busy || n++ % 400 == 0) Log.i("PASEO", "MAPA ${(SystemClock.elapsedRealtime() - t0) / 1000} s: ${it.text} guardados=${om.placesSaved(this@PaseoActivity)}") }
+            }
             // La voz natural: se baja, se prepara y habla; se mide cuánto tarda y se manda un pedazo para oírlo
             if (intent.getBooleanExtra("habla", false)) LaunchedEffect(Unit) {
                 val pack = com.yeison.joylauncher.data.VoicePack; val v = com.yeison.joylauncher.data.Voice(this@PaseoActivity, Prefs(this@PaseoActivity))

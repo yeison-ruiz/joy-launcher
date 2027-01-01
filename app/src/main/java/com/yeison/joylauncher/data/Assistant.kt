@@ -38,6 +38,9 @@ sealed class Command {
     data class ReplyMessage(val text: String?) : Command()
     object ReadMessage : Command()
     data class DownloadMap(val route: Boolean) : Command()
+    object DownloadPlaces : Command()
+    object MarkCamera : Command()
+    object RemoveCamera : Command()
     object CheckUpdate : Command()
     data class Unknown(val text: String) : Command()
 }
@@ -142,6 +145,10 @@ object CommandParser {
             return Favorites.kindOf(n)?.let { Command.SaveFavorite(it, false) } ?: Command.SaveCustomFavorite(n, false) }
         if (readMsgRx.containsMatchIn(t)) return Command.ReadMessage
         replyRx.find(t)?.let { m -> return Command.ReplyMessage(m.groupValues[1].ifBlank { null }) }
+        if (Regex("^(?:descarga|descargar|descargame|baja|bajar|guarda|guardar) (?:el |los )?mapas? .*(?:quindio|risaralda|eje cafetero|departamento)").containsMatchIn(t)) return Command.DownloadPlaces
+        val camera = "camaras?(?: de (?:fotomultas?|velocidad|fotodeteccion|transito))?|fotomultas?"
+        if (Regex("^(?:ya no hay|ya no esta|quita|quitar|borra|borrar|elimina) (?:mas )?(?:la |las |esa |esta |una |ninguna )?(?:$camera)(?: (?:aqui|de aqui|aca|de aca))?$").matches(t)) return Command.RemoveCamera
+        if (Regex("^(?:ojo )?(?:aqui |aca )?(?:hay|marca|marcar|guarda|guardar|pon|agrega|esta) (?:una |la |esta |esa |otra )?(?:$camera)(?: (?:aqui|aca|en este punto))?$").matches(t)) return Command.MarkCamera
         if (Regex("^(?:descarga|descargar|descargame|baja|bajar|guarda|guardar) (?:el |los )?mapas? (?:de |para )?(?:la |mi |esta )?ruta").containsMatchIn(t)) return Command.DownloadMap(true)
         if (Regex("^(?:descarga|descargar|descargame|baja|bajar|guarda|guardar) (?:el |los )?mapas?( |$)").containsMatchIn(t)) return Command.DownloadMap(false)
         if (Regex("^(?:actualiza|actualizar|busca|buscar|hay) (?:la )?(?:app|aplicacion|actualizacion|actualizaciones|version nueva)").containsMatchIn(t)) return Command.CheckUpdate

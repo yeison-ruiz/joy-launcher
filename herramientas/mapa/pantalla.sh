@@ -25,6 +25,9 @@ paseo grabando 45 --es tema night --ei kmh 90 --ez caja true; sleep 45; foto caj
 adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; D=$(adb shell cat /sdcard/u.xml | grep -oE '[0-9]+(\.[0-9]+){3}:[0-9]+/[0-9]+' | head -1); echo "LOG caja direccion $D"
 if [ -n "$D" ]; then A=${D%%:*}; R=${D#*:}; adb shell "printf 'GET /${R#*/} HTTP/1.1\r\n\r\n' | nc -w 8 $A ${R%%/*}" > viaje.txt; head -5 viaje.txt | sed 's/^/LOG caja /'; cut -d, -f1 viaje.txt | sort | uniq -c | sort -rn | head -14 | sed 's/^/LOG caja tipos /'; base64 -w 3000 viaje.txt | sed 's/^/VIAJE:/'; fi
 errores 12 caja
+adb shell am force-stop $P; adb logcat -c; adb shell am start -W -n $P/.PaseoActivity --es tema night --ez guarda true >/dev/null
+for i in $(seq 36); do sleep 5; adb logcat -d -s PASEO:I | grep -q "guardados sin internet" && break; done; adb logcat -d -s PASEO:I AndroidRuntime:E | grep -E "MAPA|AndroidRuntime" | tail -30 | sed 's/^/LOG guarda /'
+adb shell svc wifi disable; adb shell svc data disable; sleep 3; paseo sininternet 25 --es tema night; adb shell svc wifi enable; adb shell svc data enable; sleep 6
 # La voz natural: se baja de verdad, habla en su propio proceso y se saca una frase para oírla
 adb shell am force-stop $P; adb logcat -c; adb shell am start -W -n $P/.PaseoActivity --es tema night --ez habla true >/dev/null
 for i in $(seq 75); do sleep 5; adb logcat -d -s PASEO:I | grep -q "voz: FIN" && break; done

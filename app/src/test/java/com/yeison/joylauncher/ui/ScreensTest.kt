@@ -153,7 +153,7 @@ loadArt = { id -> android.graphics.BitmapFactory.decodeFile("src/main/res/drawab
     }) {
         val ctx = androidx.compose.ui.platform.LocalContext.current
         MusicSplit(androidx.compose.runtime.remember { MediaHub(ctx).also { m -> if (song != null) { set(m, "_state", song); set(m, "_hasAccess", true) } } }, false, tab, false, null, {}, {}, Modifier.weight(1.5f).fillMaxHeight().zIndex(1f))
-        Box(Modifier.weight(1f).fillMaxHeight()) { SplitMap(Icons.Rounded.TurnRight, "300 m", "Gira a la derecha hacia la Calle 50", 42, 60, "18 min", "9,4 km · 10:42", "Curva cerrada a la derecha", {}) }
+        Box(Modifier.weight(1f).fillMaxHeight()) { SplitMap(Icons.Rounded.TurnRight, "300 m", "Gira a la derecha hacia la Calle 50", 42, 60, "18 min", "9,4 km · 10:42", "Curva cerrada a la derecha", com.yeison.joylauncher.data.RoadNotice.of(com.yeison.joylauncher.data.CameraWatch.Ahead(300, 40), false, 52, 40), {}) }
     }
     @Test fun musicaSinConectar() { Spotify.disconnect(androidx.test.core.app.ApplicationProvider.getApplicationContext()); shot("conectar") { Split() } }
     @Test fun laVozNaturalEnAjustes() = shot("voznatural", 300) {
@@ -241,6 +241,19 @@ loadArt = { id -> android.graphics.BitmapFactory.decodeFile("src/main/res/drawab
             androidx.compose.foundation.layout.Column(Modifier.padding(14.dp), androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) { TapePill(); TripRecorder {} }
             Box(Modifier.fillMaxSize().padding(start = 400.dp)) { SendTripDialog {} } } }
         log.stop(c)
+    }
+
+    /** Lo que sale cuando vas pasado y cuando viene una cámara, encima del tablero. */
+    @Test fun avisosDeVelocidadYCamaras() {
+        fun n(a: com.yeison.joylauncher.data.CameraWatch.Ahead?, over: Boolean, v: Int, l: Int?) = com.yeison.joylauncher.data.RoadNotice.of(a, over, v, l)
+        fun a(m: Int?, l: Int?) = com.yeison.joylauncher.data.CameraWatch.Ahead(m, l)
+        for (day in listOf(false, true)) { SkinState.dayMap = day
+            shot(if (day) "avisosdia" else "avisosnoche") { androidx.compose.material3.ProvideTextStyle(androidx.compose.ui.text.TextStyle(fontFamily = Neon.letter)) { Box(Modifier.fillMaxSize().drawBehind { drawRect(Color(if (day) 0xFFE8ECF5 else 0xFF333E72)) }) {
+                androidx.compose.foundation.layout.Column(Modifier.padding(start = 380.dp, top = 14.dp), androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) { RoadNoticeCard(n(a(300, 40), false, 38, 40)); RoadNoticeCard(n(a(150, 40), false, 62, 40)); RoadNoticeCard(n(a(null, 60), false, 55, 60)); RoadNoticeCard(n(a(200, null), false, 45, null)) }
+                RoadNoticeCard(n(null, true, 74, 60), Modifier.align(androidx.compose.ui.Alignment.BottomStart).padding(start = 14.dp, bottom = 142.dp))
+                SpeedWeather(com.yeison.joylauncher.data.Board.Parts(true, true), {}, 74, 60, com.yeison.joylauncher.data.Weather(tempC = 22, code = 2, isDay = day), java.util.Date(1798790434000L), null, Modifier.align(androidx.compose.ui.Alignment.BottomStart).padding(14.dp))
+            } } } }
+        SkinState.dayMap = false
     }
 
     @Test fun conRuta() {
