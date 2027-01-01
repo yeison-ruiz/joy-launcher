@@ -133,6 +133,7 @@ fun FreeMapPanel(
     progressAt: Long = 0L,
     speedKmh: Int = 0,
     coveredLeft: Int = 0,
+    marks: List<com.yeison.joylauncher.data.RoadMark> = emptyList(),
     rain: com.yeison.joylauncher.data.RainAhead.Rain? = null,
     onMap: ((MapView, MapLibreMap) -> Unit)? = null,      // para medir en las pruebas
 ) {
@@ -271,6 +272,13 @@ fun FreeMapPanel(
             signs.forEach { if (st.getImage(it.key) == null) st.addImage(it.key, art.draw(it)) }
             st.data("avisos", FeatureCollection.fromFeatures(signs.map { s -> Feature.fromGeometry(Point.fromLngLat(s.at.longitude, s.at.latitude)).also { it.addStringProperty("i", s.key) } }))
         }
+    }
+    // Semáforos, policías acostados y cámaras: se clavan una vez y el mapa los muestra de cerca
+    LaunchedEffect(style, marks) {
+        val st = style ?: return@LaunchedEffect
+        if (marks.isEmpty()) return@LaunchedEffect
+        val all = withContext(Dispatchers.Default) { FeatureCollection.fromFeatures(marks.map { m -> Feature.fromGeometry(Point.fromLngLat(m.lng, m.lat)).also { it.addStringProperty("i", "via-" + m.kind.code) } }) }
+        runCatching { MarkArt.all(ctx.resources.displayMetrics.density).forEach { (k, pic) -> if (st.getImage(k) == null) st.addImage(k, pic) }; st.data("senales", all) }
     }
     LaunchedEffect(style, destination) {
         style?.data("destino", destination?.let { FeatureCollection.fromFeature(Feature.fromGeometry(Point.fromLngLat(it.latLng.longitude, it.latLng.latitude))) } ?: nothing)

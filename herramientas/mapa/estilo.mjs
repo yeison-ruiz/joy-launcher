@@ -21,7 +21,7 @@ for(const[n,p]of Object.entries(P)){
   luz('ruta','ruta','#3F8CFF',W(5,7.2,16,42),.6,1),luz('tramos','tramos',JAM('#ff4458','#ffab33'),W(5,7.2,16,42),.6,1),
   luz('ruta-centro','ruta','#9CC8FF',W(2,3,6.5,17),W(1.2,1.8,3.8,10),.9),luz('tramos-centro','tramos',JAM('#FFA6AF','#FFDB9A'),W(2,3,6.5,17),W(1.2,1.8,3.8,10),.9)]
  const s={version:8,name:'Joy '+n,glyphs:'asset://mapa/letras/{fontstack}/{range}.pbf',sprite:'asset://mapa/iconos',
- sources:{calles:'__CALLES__',ruta:vacio,tramos:vacio,destino:vacio,lugares:vacio,avisos:vacio},
+ sources:{calles:'__CALLES__',ruta:vacio,tramos:vacio,destino:vacio,lugares:vacio,avisos:vacio,senales:vacio},
  layers:[{id:'piso',type:'background',paint:{'background-color':p.piso}},
  {id:'verde',type:'fill',source:'calles','source-layer':'landcover',filter:cls('grass','wood','farmland'),paint:{'fill-antialias':false,'fill-color':p.verde,'fill-opacity':['interpolate',['linear'],['zoom'],10,.35,15,p.vo]}},
  {id:'uso',type:'fill',source:'calles','source-layer':'landuse',filter:cls('commercial','retail','school','university','hospital','industrial','stadium'),paint:{'fill-antialias':false,'fill-color':p.uso}},
@@ -39,6 +39,8 @@ for(const[n,p]of Object.entries(P)){
  {id:'nombres',type:'symbol',source:'calles','source-layer':'transportation_name',minzoom:12,filter:cls('minor','service','tertiary','secondary','primary','trunk','motorway'),layout:{'symbol-placement':'line','text-field':nom,'text-font':['joy600'],'text-size':['interpolate',['linear'],['zoom'],14,13,17,17,19,20],'text-pitch-alignment':'viewport','symbol-spacing':400,'text-max-angle':28,'text-padding':9},paint:{'text-color':p.calle,...halo}},
  {id:'barrios',type:'symbol',source:'calles','source-layer':'place',minzoom:11.5,filter:cls('suburb','quarter','neighbourhood','hamlet','village','town'),layout:{'text-field':nom,'text-font':['joy600'],'text-size':['interpolate',['linear'],['zoom'],13,15,17,21],'text-max-width':8,'text-padding':8},paint:{'text-color':p.barrio,...halo}},
  {id:'ciudades',type:'symbol',source:'calles','source-layer':'place',maxzoom:14,filter:cls('city'),layout:{'text-field':nom,'text-font':['joy600'],'text-size':24},paint:{'text-color':p.ciudad,...halo}},
+ {"id": "senales", "type": "symbol", "source": "senales", "minzoom": 15, "filter": ["!=", ["get", "i"], "via-c"], "layout": {"icon-image": ["get", "i"], "icon-anchor": "bottom", "icon-padding": 1, "icon-size": ["interpolate", ["linear"], ["zoom"], 15, 0.55, 17, 0.85, 19, 1.1]}},
+ {"id": "camaras", "type": "symbol", "source": "senales", "minzoom": 11, "filter": ["==", ["get", "i"], "via-c"], "layout": {"icon-image": ["get", "i"], "icon-anchor": "bottom", "icon-allow-overlap": true, "icon-size": ["interpolate", ["linear"], ["zoom"], 11, 0.6, 16, 1]}},
  {id:'destino-halo',type:'circle',source:'destino',paint:{'circle-radius':16,'circle-color':'#ff4d5e','circle-opacity':.25}},
  {id:'destino',type:'circle',source:'destino',paint:{'circle-radius':8,'circle-color':'#ff4d5e','circle-stroke-color':'#ffffff','circle-stroke-width':3}},
  {id:'avisos',type:'symbol',source:'avisos',layout:{'icon-image':['get','i'],'icon-anchor':'bottom','icon-allow-overlap':true,'icon-padding':2,'icon-size':['interpolate',['linear'],['zoom'],11,.8,16,1]}},

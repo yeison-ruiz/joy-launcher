@@ -85,7 +85,18 @@ class PaseoActivity : ComponentActivity() {
             val voice = intent.getBooleanExtra("voz", false)
             val sites = remember { listOf(LatLng(4.5155, -75.7015), LatLng(4.541, -75.669)) }
             LaunchedEffect(Unit) { if (voice) { delay(9000); step = 1; delay(9000); step = 2; delay(9000); step = 3 } }
-            FreeMapPanel(location = loc, is3D = !intent.getBooleanExtra("plano", false), follow = step != 1, onUserMoved = {}, route = if (voice && step < 2) null else route,
+            var marks by remember { mutableStateOf<List<com.yeison.joylauncher.data.RoadMark>>(emptyList()) }
+            LaunchedEffect(Unit) { marks = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.yeison.joylauncher.data.RoadMarks.all(this@PaseoActivity) } }
+            // Con el internet apagado: cuánto se demora en sacar la ruta y en encontrar un sitio
+            if (intent.getBooleanExtra("rutas", false)) LaunchedEffect(Unit) {
+                val o = com.yeison.joylauncher.data.OfflineTrip; val c = this@PaseoActivity; val arm = com.google.android.gms.maps.model.LatLng(4.535, -75.6757)
+                Log.i("PASEO", "RUTA internet=${o.online(c)}")
+                for ((n, to) in listOf("Pereira" to com.google.android.gms.maps.model.LatLng(4.8143, -75.6946), "Salento" to com.google.android.gms.maps.model.LatLng(4.6375, -75.5705), "Genova" to com.google.android.gms.maps.model.LatLng(4.2065, -75.7905))) {
+                    val t0 = SystemClock.elapsedRealtime(); val r = o.routes(c, arm, to).firstOrNull(); Log.i("PASEO", "RUTA $n: ${r?.meters} m, ${r?.seconds?.div(60)} min, ${r?.steps?.size} pasos, guardada=${r?.offline}, tardó ${SystemClock.elapsedRealtime() - t0} ms") }
+                for (q in listOf("terminal de armenia", "calle 21 con carrera 14")) { val t0 = SystemClock.elapsedRealtime(); val s = o.suggest(c, q, arm); Log.i("PASEO", "RUTA busca '$q': ${s.take(3).map { it.title }} en ${SystemClock.elapsedRealtime() - t0} ms") }
+                val t0 = SystemClock.elapsedRealtime(); Log.i("PASEO", "RUTA bombas: ${o.nearby(c, "gasolinera", arm).take(3).map { it.name }} en ${SystemClock.elapsedRealtime() - t0} ms")
+            }
+            FreeMapPanel(marks = marks, location = loc, is3D = !intent.getBooleanExtra("plano", false), follow = step != 1, onUserMoved = {}, route = if (voice && step < 2) null else route,
                 picks = if (intent.getBooleanExtra("sitios", false) || step == 1 || step == 2) sites else emptyList(),
                 destination = route?.takeIf { !voice || step >= 2 }?.let { Place("Destino", "", it.points.last()) }, progress = if (voice && step < 2) null else prog, progressAt = at, speedKmh = kmh, onMap = { mv, m ->
                     var n = 0; var cpu = 0.0; var gl = 0.0; var last: org.maplibre.android.maps.RenderingStats? = null; var t0 = SystemClock.elapsedRealtime()

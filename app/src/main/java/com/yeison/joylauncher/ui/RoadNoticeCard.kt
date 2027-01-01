@@ -20,6 +20,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -42,6 +43,10 @@ fun RoadNoticeCard(notice: RoadNotice?, modifier: Modifier = Modifier) {
         ) {
             if (n.limit != null) Box(Modifier.size(54.dp).clip(CircleShape).background(Color.White).padding(2.dp).border(6.dp, Color(0xFFD32F2F), CircleShape), Alignment.Center) {
                 Text("${n.limit}", color = Ink, fontSize = if (n.limit >= 100) 17.sp else 21.sp, fontWeight = FontWeight.Black, maxLines = 1)
+            } else if (n.hump) {
+                val d = androidx.compose.ui.platform.LocalDensity.current.density
+                val sign = remember(n.title) { MarkArt.all(d * 1.6f)[if (n.title == "Batea") "via-b" else "via-r"]!!.asImageBitmap() }
+                androidx.compose.foundation.Image(sign, null, Modifier.size(52.dp))
             } else CameraMark(Modifier.size(54.dp).padding(9.dp))
             Spacer(Modifier.width(13.dp))
             Column {

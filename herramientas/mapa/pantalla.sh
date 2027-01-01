@@ -27,7 +27,7 @@ if [ -n "$D" ]; then A=${D%%:*}; R=${D#*:}; adb shell "printf 'GET /${R#*/} HTTP
 errores 12 caja
 adb shell am force-stop $P; adb logcat -c; adb shell am start -W -n $P/.PaseoActivity --es tema night --ez guarda true >/dev/null
 for i in $(seq 36); do sleep 5; adb logcat -d -s PASEO:I | grep -q "guardados sin internet" && break; done; adb logcat -d -s PASEO:I AndroidRuntime:E | grep -E "MAPA|AndroidRuntime" | tail -30 | sed 's/^/LOG guarda /'
-adb shell svc wifi disable; adb shell svc data disable; sleep 3; paseo sininternet 25 --es tema night; adb shell svc wifi enable; adb shell svc data enable; sleep 6
+adb shell svc wifi disable; adb shell svc data disable; sleep 3; paseo sininternet 30 --es tema night --ez rutas true; adb logcat -d -s PASEO:I AndroidRuntime:E JOYVIAS:V | grep -E 'RUTA|AndroidRuntime|JOYVIAS' | sed 's/^/LOG ruta /'; adb shell svc wifi enable; adb shell svc data enable; sleep 6
 # La voz natural: se baja de verdad, habla en su propio proceso y se saca una frase para oírla
 adb shell am force-stop $P; adb logcat -c; adb shell am start -W -n $P/.PaseoActivity --es tema night --ez habla true >/dev/null
 for i in $(seq 75); do sleep 5; adb logcat -d -s PASEO:I | grep -q "voz: FIN" && break; done

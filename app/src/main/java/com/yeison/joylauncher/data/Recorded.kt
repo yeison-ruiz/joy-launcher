@@ -43,7 +43,7 @@ class RecordedScript(private val keys: Set<String>) {
             has("^No encontré (?!una? ruta|un modelo)") -> r("no encontré esa música")
             has("^Solo encontré ") -> Take(listOf("solo encontré uno") + dist(t).let { if (it == null) emptyList() else listOf("queda a", it) } + "si es ese tócalo en la lista", false)
             has("^Todavía no tengo guardado ") -> r("ese lugar todavía no está guardado", "cuando estés allá di guarda aquí")
-            has("^(Listo, )?guardé (?!la cámara)") -> Take(listOf("listo quedó guardado") + if (has("llévame")) listOf("cuando quieras me dices que te lleve") else emptyList(), false)
+            has("^(Listo, )?guardé (?!la cámara|el policía)") -> Take(listOf("listo quedó guardado") + if (has("llévame")) listOf("cuando quieras me dices que te lleve") else emptyList(), false)
             has("^¿Qué le respondo") -> r("qué le respondo")
             has("^Listo, le respondí") -> r("listo ya le respondí")
             has("^Hay una versión nueva") -> r("hay una versión nueva", "toca actualizar")

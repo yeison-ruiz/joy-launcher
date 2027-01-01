@@ -78,22 +78,26 @@ class CameraWatch(private val cams: List<Camera>, private val zones: List<Camera
 
     /** Metros hasta la cámara si de verdad vas hacia ella; null si es de otra calle, del otro sentido o ya quedó atrás. */
     private fun distanceTo(c: Camera, lat: Double, lng: Double, bearing: Float, route: List<LatLng>?): Double? {
-        val d = meters(lat, lng, c.lat, c.lng)
-        if (c.sides.isNotEmpty() && d > 12 && c.sides.none { gap(it.toDouble(), toward(c.lat, c.lng, lat, lng)) <= 75 }) return null
-        if (route != null && route.size >= 2) {
-            var along = 0.0; var hit: Double? = null; var close = 40.0
-            for (i in route.indices) {
-                if (i > 0) along += meters(route[i - 1].latitude, route[i - 1].longitude, route[i].latitude, route[i].longitude)
-                val off = meters(route[i].latitude, route[i].longitude, c.lat, c.lng); if (off < close) { close = off; hit = along }
-            }
-            return hit?.takeIf { it > 12 }
-        }
-        val turn = gap(bearing.toDouble(), toward(lat, lng, c.lat, c.lng))
-        if (d < 12 || turn > 70 || d * kotlin.math.sin(Math.toRadians(turn)) > 45) return null
-        return d
+        if (c.sides.isNotEmpty() && meters(lat, lng, c.lat, c.lng) > 12 && c.sides.none { gap(it.toDouble(), toward(c.lat, c.lng, lat, lng)) <= 75 }) return null
+        return ahead(c.lat, c.lng, lat, lng, bearing, route)
     }
 
     companion object {
+        /** Metros hasta un punto de la vía que viene adelante: por la ruta si hay, o derecho. [side]: qué tan corrido puede estar. */
+        fun ahead(pLat: Double, pLng: Double, lat: Double, lng: Double, bearing: Float, route: List<LatLng>?, side: Double = 45.0): Double? {
+            val d = meters(lat, lng, pLat, pLng)
+            if (route != null && route.size >= 2) {
+                var along = 0.0; var hit: Double? = null; var close = minOf(side, 40.0)
+                for (i in route.indices) {
+                    if (i > 0) along += meters(route[i - 1].latitude, route[i - 1].longitude, route[i].latitude, route[i].longitude)
+                    val off = meters(route[i].latitude, route[i].longitude, pLat, pLng); if (off < close) { close = off; hit = along }
+                }
+                return hit?.takeIf { it > 12 }
+            }
+            val turn = gap(bearing.toDouble(), toward(lat, lng, pLat, pLng))
+            if (d < 12 || turn > 70 || d * kotlin.math.sin(Math.toRadians(turn)) > side) return null
+            return d
+        }
         fun phrase(m: Int?, limit: Int?) = "Ojo, cámara de fotomultas" + (if (m == null) "." else " en $m metros.") + limitPhrase(limit)
         private fun limitPhrase(l: Int?) = if (l == null) "" else " El límite es $l."
         fun meters(a: Double, b: Double, c: Double, d: Double) = hypot((c - a) * 110_540, (d - b) * 111_320 * cos(Math.toRadians(a)))
@@ -120,7 +124,8 @@ object Cameras {
     private fun mine(c: Context) = CameraWatch.parse(sp(c).getString("mias", "")!!.lineSequence()).first
     private fun gone(c: Context) = sp(c).getStringSet("quitadas", emptySet())!!
 
-    fun watch(c: Context): CameraWatch { val (cams, zones) = official(c); val g = gone(c); return CameraWatch(cams.filter { it.key !in g } + mine(c), zones) }
+    fun list(c: Context): List<Camera> { val g = gone(c); return official(c).first.filter { it.key !in g } + mine(c) }
+    fun watch(c: Context): CameraWatch = CameraWatch(list(c), official(c).second)
 
     /** "Aquí hay una cámara": avisa la próxima vez que pases por aquí en este mismo sentido. */
     fun add(c: Context, lat: Double, lng: Double, bearing: Float?, limit: Int?) {
@@ -156,15 +161,16 @@ class OverSpeed {
 }
 
 /** Lo que se lee en el aviso de la pantalla. */
-data class RoadNotice(val limit: Int?, val title: String, val detail: String, val red: Boolean, val camera: Boolean) {
+data class RoadNotice(val limit: Int?, val title: String, val detail: String, val red: Boolean, val camera: Boolean, val hump: Boolean = false) {
     companion object {
-        fun of(camera: CameraWatch.Ahead?, over: Boolean, kmh: Int, limit: Int?): RoadNotice? {
+        fun of(camera: CameraWatch.Ahead?, over: Boolean, kmh: Int, limit: Int?, hump: HumpWatch.Ahead? = null): RoadNotice? {
             if (camera != null) {
                 val l = camera.limit ?: limit; val fast = l != null && kmh >= l + 3
                 return RoadNotice(l, if (camera.meters == null) "Zona de fotomultas" else "Cámara a ${camera.meters} m",
                     if (fast) "Vas a $kmh. Bájale a $l" else if (l != null) "Vas bien, a $kmh" else "Fotomultas", fast, true)
             }
             if (over && limit != null && kmh > limit) return RoadNotice(limit, "Vas a $kmh", "El límite aquí es $limit. Bájale", true, false)
+            if (hump != null) return RoadNotice(null, if (hump.dip) "Batea" else "Policía acostado", "A ${hump.meters} m", false, false, hump = true)
             return null
         }
     }

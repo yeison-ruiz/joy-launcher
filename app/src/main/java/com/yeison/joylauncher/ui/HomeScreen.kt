@@ -315,9 +315,9 @@ fun HomeScreen(media: MediaHub, location: LocationHub, fresh: Boolean = false) {
             if (l == null) {
                 routeError = "Esperando tu ubicación…"
             } else {
-                val list = runCatching { if (!firstCalc && on != null) Nav.routes(on.snapped, dest.latLng, heading = on.bearing)
+                val list = runCatching { if (!firstCalc && on != null) com.yeison.joylauncher.data.OfflineTrip.routes(context, on.snapped, dest.latLng, heading = on.bearing, saved = false)
                     // Sale de la calle donde va el carro, no del GPS crudo: corrido 40 m, la ruta nueva arrancaba en otra calle
-                    else com.yeison.joylauncher.data.RoadMatcher.now()?.let { (p, h) -> Nav.routes(p, dest.latLng, heading = if (l.hasSpeed() && l.speed > 2f) h.toFloat() else null) } ?: Nav.routes(LatLng(l.latitude, l.longitude), dest.latLng,
+                    else com.yeison.joylauncher.data.RoadMatcher.now()?.let { (p, h) -> com.yeison.joylauncher.data.OfflineTrip.routes(context, p, dest.latLng, heading = if (l.hasSpeed() && l.speed > 2f) h.toFloat() else null) } ?: com.yeison.joylauncher.data.OfflineTrip.routes(context, LatLng(l.latitude, l.longitude), dest.latLng,
                         heading = if (l.hasSpeed() && l.speed > 3f && l.hasBearing() && (!l.hasAccuracy() || l.accuracy <= 20f)) l.bearing else null) }.getOrDefault(emptyList())
                 val cur = route
                 // Mientras vas bien NO se cambia el camino: solo se actualiza el tráfico de TU misma ruta.
@@ -331,19 +331,20 @@ fun HomeScreen(media: MediaHub, location: LocationHub, fresh: Boolean = false) {
                     val now = System.currentTimeMillis()
                     val eta = now + r.seconds * 1000L
                     // ¿El tráfico empeoró desde el último cálculo? (más de 4 min de demora)
+                    if (r.offline) lastEta = 0L      // guardada aquí: no sabe de tráfico, no se compara
                     if (lastEta > 0 && eta - lastEta > 240_000) {
                         val extra = ((eta - lastEta) / 60_000).toInt()
                         trafficSay = "Hay más tráfico adelante. Llegarías unos $extra minutos más tarde."
                     }
-                    lastEta = eta
+                    if (!r.offline) lastEta = eta
                     // ¿Hay otra ruta al menos 4 minutos más rápida?
                     val alt = withContext(kotlinx.coroutines.Dispatchers.Default) { list.filter { !com.yeison.joylauncher.data.RoutePlan.samePath(it, r) }.minByOrNull { it.seconds } }
                     val saved = alt?.let { (r.seconds - it.seconds) / 60 } ?: 0
-                    if (alt != null && saved >= 4 && r.meters > 1500) {
+                    if (alt != null && !r.offline && saved >= 4 && r.meters > 1500) {
                         if (fasterAlt == null) trafficSay = "Encontré una ruta $saved minutos más rápida. Di: Oye Joy, cámbiala."
                         fasterAlt = alt
                     } else fasterAlt = null
-                } else routeError = "No se pudo calcular la ruta. Reintentando…"
+                } else routeError = if (com.yeison.joylauncher.data.OfflineTrip.online(context)) "No se pudo calcular la ruta. Reintentando…" else "Sin internet, y ese sitio queda por fuera del mapa guardado"
             }
             // Si falló, reintenta en 5 s. Si salió bien: en carretera cada 5 min, en ciudad cada 2 min.
             delay(if (!ok) 5_000 else if (location.speedKmh.value > 60) 300_000 else 120_000)
@@ -472,6 +473,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub, fresh: Boolean = false) {
     // Límite de velocidad de la calle actual
     var speedLimit by remember { mutableStateOf<Int?>(null) }
     var roadNotice by remember { mutableStateOf<com.yeison.joylauncher.data.RoadNotice?>(null) }
+    var roadMarks by remember { mutableStateOf<List<com.yeison.joylauncher.data.RoadMark>>(emptyList()) }
     var cameraTick by remember { mutableIntStateOf(0) }      // marcaste o quitaste una cámara
 
     fun reply(es: String) {
@@ -539,7 +541,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub, fresh: Boolean = false) {
         val near = loc?.let { LatLng(it.latitude, it.longitude) }
         if (near == null) { reply("Todavía no tengo tu ubicación, espera que el GPS la encuentre"); return }
         assistantMsg = "Buscando $what cerca…"
-        val list = Nav.nearby(what, near)
+        val list = com.yeison.joylauncher.data.OfflineTrip.nearby(context, what, near)
         if (list.isEmpty()) {
             reply(if (Nav.lastError != null) "No pude buscar lugares: revisa la conexión" else "No encontré $what cerca de aquí")
             return
@@ -613,7 +615,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub, fresh: Boolean = false) {
                 val near = loc?.let { LatLng(it.latitude, it.longitude) }
                 // 1) Búsqueda real en Google Maps alrededor de ti (sedes, zonas, nombres)
                 fun measured(l: List<Place>) = l.map { it to distanceTo(it)?.toDouble() }
-                suspend fun look(q: String) = if (near != null) Nav.search(q, near, byDistance = false, radiusM = 40000.0) else emptyList()
+                suspend fun look(q: String) = if (near != null) com.yeison.joylauncher.data.OfflineTrip.search(context, q, near, 40000.0) else emptyList()
                 val local = PlaceChoice.local(cmd.query)
                 var asked = local ?: cmd.query
                 var results = look(asked)
@@ -622,7 +624,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub, fresh: Boolean = false) {
                     val r = look(fixed); if (r.isNotEmpty()) { asked = fixed; results = r }
                 }
                 // 2) Si no hay, el buscador de direcciones
-                if (results.isEmpty()) results = listOfNotNull(Nav.autocomplete(asked, near).firstOrNull()?.let { Nav.place(it.placeId) })
+                if (results.isEmpty()) results = listOfNotNull(com.yeison.joylauncher.data.OfflineTrip.suggest(context, asked, near).firstOrNull()?.let { com.yeison.joylauncher.data.OfflineTrip.open(it) })
                 when (val pick = PlaceChoice.decide(asked, measured(results))) {
                     is PlaceChoice.Pick.Go -> goTo(pick.place)
                     is PlaceChoice.Pick.Nearest -> {
@@ -773,6 +775,13 @@ fun HomeScreen(media: MediaHub, location: LocationHub, fresh: Boolean = false) {
                 if (l == null) reply("Todavía no tengo tu ubicación")
                 else if (com.yeison.joylauncher.data.Cameras.remove(context, l.latitude, l.longitude) > 0) { cameraTick++; reply("Listo, quité esa cámara") }
                 else reply("No tengo cámaras cerca de aquí") }
+            Command.MarkHump -> { val at = com.yeison.joylauncher.data.RoadMatcher.now()?.first ?: loc?.let { LatLng(it.latitude, it.longitude) }
+                if (at == null) reply("Todavía no tengo tu ubicación")
+                else { com.yeison.joylauncher.data.RoadMarks.addHump(context, at.latitude, at.longitude); cameraTick++; reply("Listo, guardé el policía acostado. Te aviso la próxima vez") } }
+            Command.RemoveHump -> { val l = loc
+                if (l == null) reply("Todavía no tengo tu ubicación")
+                else if (com.yeison.joylauncher.data.RoadMarks.removeHump(context, l.latitude, l.longitude)) { cameraTick++; reply("Listo, quité ese policía acostado") }
+                else reply("No tengo policías acostados cerca de aquí") }
             Command.CheckUpdate -> scope.launch {
                 assistantMsg = "Buscando actualización…"
                 Updater.check(context, force = true)
@@ -1077,7 +1086,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub, fresh: Boolean = false) {
             for (n in 1..18) {
                 if (leaving !== opts) return@launch
                 opts.forEachIndexed { i, o ->
-                    if (i !in leavingMin) Nav.routes(from, LatLng(o.spot.lat, o.spot.lng), alternatives = false).firstOrNull()
+                    if (i !in leavingMin) com.yeison.joylauncher.data.OfflineTrip.routes(context, from, LatLng(o.spot.lat, o.spot.lng), alternatives = false).firstOrNull()
                         ?.let { r -> leavingMin = leavingMin + (i to maxOf(1, (r.seconds + 30) / 60)) }
                 }
                 if (0 in leavingMin) break
@@ -1125,7 +1134,8 @@ fun HomeScreen(media: MediaHub, location: LocationHub, fresh: Boolean = false) {
     // Cámaras de fotomultas y velocidad: se ven en la pantalla y se dicen una sola vez
     LaunchedEffect(cameraTick) {
         var watch: com.yeison.joylauncher.data.CameraWatch? = null
-        withContext(kotlinx.coroutines.Dispatchers.IO) { watch = com.yeison.joylauncher.data.Cameras.watch(context) }
+        var humps: com.yeison.joylauncher.data.HumpWatch? = null
+        withContext(kotlinx.coroutines.Dispatchers.IO) { watch = com.yeison.joylauncher.data.Cameras.watch(context); val all = com.yeison.joylauncher.data.RoadMarks.all(context); humps = com.yeison.joylauncher.data.HumpWatch(all); roadMarks = all }
         val speedCheck = com.yeison.joylauncher.data.OverSpeed()
         while (true) {
             delay(1000)
@@ -1134,13 +1144,16 @@ fun HomeScreen(media: MediaHub, location: LocationHub, fresh: Boolean = false) {
             val coming = if (g != null && p != null && p.offRouteMeters <= 40) (0..30).map { g.at(p.along + it * 20.0, 0.0).snapped } else null
             val cam = l?.let { watch?.update(it.latitude, it.longitude, if (it.hasBearing()) it.bearing else null, sp, coming) }
             val lim = cam?.ahead?.limit ?: speedLimit
+            val road = com.yeison.joylauncher.data.RoadMatcher.now()      // en qué calle va de verdad
+            val hump = if (road != null) humps?.update(road.first.latitude, road.first.longitude, road.second.toFloat(), sp, android.os.SystemClock.elapsedRealtime(), coming) else null
             val s = speedCheck.tick(sp, lim)
-            roadNotice = com.yeison.joylauncher.data.RoadNotice.of(cam?.ahead, s.show, sp, lim)
+            roadNotice = com.yeison.joylauncher.data.RoadNotice.of(cam?.ahead, s.show, sp, lim, hump?.ahead)
             if (cam?.voice != null && !listening) {
                 runCatching { ToneGenerator(AudioManager.STREAM_MUSIC, 80).startTone(ToneGenerator.TONE_PROP_BEEP2, 250) }
                 delay(300)
                 voice.say(cam.voice, always = true)
-            } else if (s.speak && cam?.ahead == null && !listening) {
+            } else if (hump?.voice != null && !s.show && cam?.ahead == null && !listening && !voice.isSpeaking) voice.say(hump.voice, always = true)
+            else if (s.speak && cam?.ahead == null && !listening) {
                 runCatching { ToneGenerator(AudioManager.STREAM_MUSIC, 80).startTone(ToneGenerator.TONE_PROP_BEEP2, 250) }
                 delay(300)
                 voice.say("Ojo, el límite es $lim", always = true)
@@ -1231,6 +1244,7 @@ fun HomeScreen(media: MediaHub, location: LocationHub, fresh: Boolean = false) {
                     // Todavía va la intro
                 } else if (freeMap) {
                     FreeMapPanel(
+                        marks = roadMarks,
                         location = loc,
                         is3D = is3D,
                         follow = follow,
@@ -2622,6 +2636,7 @@ private fun SearchScreen(near: LatLng?, onClose: () -> Unit, onPicked: (Place) -
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    val searchContext = LocalContext.current
     var editRef by remember { mutableStateOf<android.widget.EditText?>(null) }
     fun hideKeyboard() {
         val v = editRef ?: return
@@ -2634,7 +2649,7 @@ private fun SearchScreen(near: LatLng?, onClose: () -> Unit, onPicked: (Place) -
         if (query.length < 2) { results = emptyList(); return@LaunchedEffect }
         delay(350)
         loading = true
-        results = Nav.autocomplete(query, near)
+        results = com.yeison.joylauncher.data.OfflineTrip.suggest(searchContext, query, near)
         error = if (results.isEmpty() && Nav.lastError != null) "No se pudo buscar. Revisa internet o que la clave tenga Places API (New)." else null
         loading = false
     }
@@ -2721,7 +2736,7 @@ private fun SearchScreen(near: LatLng?, onClose: () -> Unit, onPicked: (Place) -
                             hideKeyboard()
                             scope.launch {
                                 loading = true
-                                val p = Nav.place(sug.placeId)
+                                val p = com.yeison.joylauncher.data.OfflineTrip.open(sug)
                                 loading = false
                                 if (p != null) onPicked(p) else error = "No se pudo abrir ese lugar."
                             }
@@ -2873,7 +2888,7 @@ internal fun TripBar(
             Icon(Icons.Rounded.Place, null, tint = s.red, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
             Text(
-                if (minutes == null) (status ?: "Calculando ruta…") else place.name,
+                if (minutes == null) (status ?: "Calculando ruta…") else if (route?.offline == true) "Sin internet · " + place.name else place.name,
                 color = s.cream, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )

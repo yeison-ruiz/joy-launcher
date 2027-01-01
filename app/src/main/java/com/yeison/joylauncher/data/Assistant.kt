@@ -41,6 +41,8 @@ sealed class Command {
     object DownloadPlaces : Command()
     object MarkCamera : Command()
     object RemoveCamera : Command()
+    object MarkHump : Command()
+    object RemoveHump : Command()
     object CheckUpdate : Command()
     data class Unknown(val text: String) : Command()
 }
@@ -146,6 +148,9 @@ object CommandParser {
         if (readMsgRx.containsMatchIn(t)) return Command.ReadMessage
         replyRx.find(t)?.let { m -> return Command.ReplyMessage(m.groupValues[1].ifBlank { null }) }
         if (Regex("^(?:descarga|descargar|descargame|baja|bajar|guarda|guardar) (?:el |los )?mapas? .*(?:quindio|risaralda|eje cafetero|departamento)").containsMatchIn(t)) return Command.DownloadPlaces
+        val hump = "(?:policias? acostados?|resaltos?|reductor(?:es)?(?: de velocidad)?|tumulos?)"
+        if (Regex("^(?:ya no hay|ya no esta|quita|quitar|borra|borrar|elimina) (?:mas )?(?:el |ese |este |un |ningun )?$hump(?: (?:aqui|de aqui|aca|de aca))?$").matches(t)) return Command.RemoveHump
+        if (Regex("^(?:ojo )?(?:aqui |aca )?(?:hay|marca|marcar|guarda|guardar|pon|agrega|esta) (?:un |el |este |ese |otro )?$hump(?: (?:aqui|aca|en este punto))?$").matches(t)) return Command.MarkHump
         val camera = "camaras?(?: de (?:fotomultas?|velocidad|fotodeteccion|transito))?|fotomultas?"
         if (Regex("^(?:ya no hay|ya no esta|quita|quitar|borra|borrar|elimina) (?:mas )?(?:la |las |esa |esta |una |ninguna )?(?:$camera)(?: (?:aqui|de aqui|aca|de aca))?$").matches(t)) return Command.RemoveCamera
         if (Regex("^(?:ojo )?(?:aqui |aca )?(?:hay|marca|marcar|guarda|guardar|pon|agrega|esta) (?:una |la |esta |esa |otra )?(?:$camera)(?: (?:aqui|aca|en este punto))?$").matches(t)) return Command.MarkCamera

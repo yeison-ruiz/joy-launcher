@@ -21,6 +21,8 @@ data class RouteInfo(
     val meters: Int,
     val steps: List<Step> = emptyList(),
     val traffic: List<TrafficSpan> = emptyList(),
+    /** Calculada aquí, sin internet: no sabe de trancones. */
+    val offline: Boolean = false,
 )
 
 /**
