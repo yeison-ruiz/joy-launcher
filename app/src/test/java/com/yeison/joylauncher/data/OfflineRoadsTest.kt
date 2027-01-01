@@ -77,7 +77,7 @@ class RoadMarksTest {
     private val all = File("src/main/assets/senales.txt").useLines { RoadMarks.parse(it) }
     private val hump = RoadMark(RoadMark.Kind.HUMP, 4.5350, -75.6757)
     private fun south(m: Double) = 4.5350 - m / 110_540
-    @Test fun laLista() { assertTrue(all.count { it.kind == RoadMark.Kind.LIGHT } > 250); assertTrue(all.count { it.kind == RoadMark.Kind.HUMP } > 700); assertTrue(all.all { OfflineMaps.inPlaces(it.lat, it.lng) }) }
+    @Test fun laLista() { assertTrue(all.count { it.kind == RoadMark.Kind.LIGHT } > 250); assertTrue(all.count { it.kind == RoadMark.Kind.HUMP } > 700); assertTrue(all.all { it.lat in 4.0..5.6 && it.lng in -76.3..-75.3 }) }
     @Test fun seVeYSeDiceUnaVez_siVasRapido() {
         val w = HumpWatch(listOf(hump)); val r = (140 downTo 0 step 12).mapIndexed { i, m -> w.update(south(m.toDouble()), -75.6757, 0f, 45, 100_000L + i * 1000) }
         assertEquals(listOf("Policía acostado adelante."), r.mapNotNull { it.voice }); assertTrue(r.count { it.ahead != null } >= 5); assertNull(r.last().ahead)

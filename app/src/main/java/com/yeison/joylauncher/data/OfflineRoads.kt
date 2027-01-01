@@ -93,7 +93,7 @@ class OfflineRoads(input: InputStream) {
                 var s = 0.0; for (i in ptAt[e] until bi) s += gap(pLat[i], pLng[i], pLat[i + 1], pLng[i + 1]); s += gap(pLat[bi], pLng[bi], pLat[bi + 1], pLng[bi + 1]) * bt
                 val la = (pLat[bi] + (pLat[bi + 1] - pLat[bi]) * bt).toInt(); val lo = (pLng[bi] + (pLng[bi + 1] - pLng[bi]) * bt).toInt(); val f = (s / meters[e]).toFloat().coerceIn(0f, 1f); val m = best * M
                 val dir = bear(bi, bi + 1)
-                fun cost(h: Double) = m + if (heading == null) 0.0 else turn(heading.toDouble(), h).let { if (abs(it) > 110) 90.0 else if (abs(it) > 55) 30.0 else 0.0 }
+                fun cost(h: Double) = m + if (heading == null) 0.0 else turn(heading.toDouble(), h).let { if (abs(it) > 110) 900.0 else if (abs(it) > 55) 30.0 else 0.0 }
                 near += Spot(e * 2, f, cost(dir), la, lo, bi - ptAt[e]); if (!oneWay(e)) near += Spot(e * 2 + 1, 1 - f, cost(dir + 180), la, lo, ptAt[e + 1] - 2 - bi)
             }
             reach *= 2.5
