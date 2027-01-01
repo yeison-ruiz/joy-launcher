@@ -3,31 +3,25 @@ on: { push: { branches: [datos-calles] } }
 jobs:
   c:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 25
+    permissions: { contents: read }
     steps:
       - run: |
-          for h in overpass-api.de overpass.kumi.systems overpass.private.coffee; do
-          curl -sf -m 200 -A "joy-launcher limites" "https://$h/api/interpreter" --data-urlencode 'data=[out:json][timeout:190];way[highway][maxspeed](4.07,-76.22,5.57,-75.37);out tags geom;' -o n.json && [ -s n.json ] && break; done
+          q(){ for k in 1 2 3; do for h in overpass-api.de overpass.kumi.systems overpass.private.coffee; do curl -sf -m 290 -A "joy-launcher datos" "https://$h/api/interpreter" --data-urlencode "data=$1" -o $2 && grep -q '"elements"' $2 && return; done; sleep 20; done; }
+          B=4.07,-76.22,5.57,-75.37
+          q "[out:json][timeout:280];(node[highway=traffic_signals]($B);node[traffic_calming]($B);way[traffic_calming]($B);node[highway=stop]($B);node[barrier=toll_booth]($B););out body center;" p.json
+          q "[out:json][timeout:280][maxsize:1000000000];way[highway~\"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$\"][access!~\"^(private|no)$\"][motor_vehicle!~\"^(private|no)$\"][service!~\"^(parking_aisle|driveway|drive-through)$\"]($B);out body geom;" w.json
+          q "[out:json][timeout:280];rel[type=restriction]($B);out body;" r.json
+          q "[out:json][timeout:280];(node[name][~\"^(amenity|shop|tourism|leisure|place|office|healthcare|historic|aeroway)$\"~\".\"]($B);way[name][~\"^(amenity|shop|tourism|leisure|office|healthcare|historic|aeroway|landuse)$\"~\".\"]($B););out tags center;" n.json
+          ls -la *.json | sed 's/^/INFO /'
           python3 - <<'P'
-          import json
-          o=[]
-          for e in json.load(open('n.json'))['elements']:
-              t=e['tags']; o.append([t['maxspeed'],t.get('highway'),t.get('oneway'),[(round(p['lat'],5),round(p['lon'],5)) for p in e['geometry']]])
-          json.dump(o,open('m.json','w'))
+          import json,collections
+          p=json.load(open('p.json'))['elements']; c=collections.Counter()
+          for e in p: c[e['tags'].get('traffic_calming') or e['tags'].get('highway') or e['tags'].get('barrier')]+=1
+          print('INFO',c.most_common(20))
+          w=json.load(open('w.json'))['elements']; print('INFO vias',len(w),sum(len(x['nodes']) for x in w),collections.Counter(x['tags']['highway'] for x in w).most_common())
+          print('INFO restr',len(json.load(open('r.json'))['elements']),'nombres',len(json.load(open('n.json'))['elements']))
           P
-          gzip -9 -c m.json | base64 -w 3000 | sed 's/^/MGZ:/'
-          T=$(curl -s https://tiles.openfreemap.org/planet | python3 -c "import json,sys;print(json.load(sys.stdin)['tiles'][0])"); echo "TILE $T"
-          python3 - "$T" <<'P'
-          import sys,math,random,subprocess
-          random.seed(3)
-          def xy(a,o,z):
-              n=2**z; r=math.radians(a); return int((o+180)/360*n),int((1-math.log(math.tan(r)+1/math.cos(r))/math.pi)/2*n)
-          for nm,(s,w,n,e) in {'Q':(4.07,-75.90,4.73,-75.38),'R':(4.66,-76.22,5.57,-75.37)}.items():
-              tot=0;cnt=0
-              for z in range(0,15):
-                  x0,y0=xy(n,w,z);x1,y1=xy(s,e,z); L=[(x,y) for x in range(x0,x1+1) for y in range(y0,y1+1)]; cnt+=len(L); S=random.sample(L,min(25 if z>12 else 6,len(L))); b=0
-                  for x,y in S:
-                      b+=int(subprocess.run(['curl','-s','-o','/dev/null','-w','%{size_download}',sys.argv[1].replace('{z}',str(z)).replace('{x}',str(x)).replace('{y}',str(y))],capture_output=True,text=True).stdout)
-                  tot+=b/len(S)*len(L)
-              print('TILE',nm,cnt,'cuadros',round(tot/1e6,1),'MB')
-          P
+          tar cJf d.tar.xz *.json; ls -la d.tar.xz | sed 's/^/INFO /'
+      - uses: actions/upload-artifact@v4
+        with: { name: datos, path: d.tar.xz, retention-days: 3 }
