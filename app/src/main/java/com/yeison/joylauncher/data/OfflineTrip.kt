@@ -87,7 +87,10 @@ class OfflinePlaces(lines: Sequence<String>) {
             "cafe|tinto" to "café", "cancha" to "cancha", "gimnasio|gym" to "gimnasio", "veterinari" to "veterinaria", "mirador" to "mirador", "museo" to "museo", "parque" to "parque", "ferreter" to "ferretería", "terminal" to "terminal", "cine" to "cine")
         private val CORNER = Regex("^(calle|cl|carrera|cra|kra|cr|diagonal|transversal|avenida|av) ?(.+?) (?:con|y|esquina) (calle|cl|carrera|cra|kra|cr|diagonal|transversal|avenida|av) ?(.+)$")
         private val LONG = mapOf("cl" to "calle", "cra" to "carrera", "kra" to "carrera", "cr" to "carrera", "av" to "avenida")
-        fun corner(q: String): Pair<String, String>? = CORNER.find(OfflineRoads.plain(q))?.destructured?.let { (a, n, b, m) ->
-            fun full(k: String, v: String) = (LONG[k] ?: k).replaceFirstChar { it.uppercase() } + " " + v.split(' ').joinToString(" ") { it.replaceFirstChar { c -> c.uppercase() } }; full(a, n) to full(b, m) }
+        fun corner(q: String): Pair<String, String>? {
+            val (a, n, b, m) = CORNER.find(OfflineRoads.plain(q))?.destructured ?: return null
+            fun full(k: String, v: String) = (LONG[k] ?: k).replaceFirstChar { it.uppercase() } + " " + v.split(' ').joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } }
+            return full(a, n) to full(b, m)
+        }
     }
 }
