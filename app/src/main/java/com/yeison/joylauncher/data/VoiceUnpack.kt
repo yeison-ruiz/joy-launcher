@@ -24,6 +24,7 @@ class VoiceUnpack(index: List<String>) {
         if (!marks.exists()) { dir.deleteRecursively(); dir.mkdirs(); marks.createNewFile() }
         // La última línea pudo quedar a medias si se apagó escribiendo
         val done = marks.readText().substringBeforeLast('\n', "").lines().mapNotNull { it.toIntOrNull() }.toSet()
+        marks.writeText(done.joinToString("") { "$it\n" })      // sin el pedazo de línea, que se pegaría a la siguiente
         for (p in parts) RandomAccessFile(File(dir, p.name), "rw").use { if (it.length() != p.size) it.setLength(p.size) }
         val todo = ConcurrentLinkedQueue(blocks.indices.filter { it !in done }); val n = AtomicInteger(done.size); val fail = AtomicReference<Throwable?>()
         onPercent(n.get() * 100 / blocks.size)
