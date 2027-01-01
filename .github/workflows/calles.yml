@@ -22,6 +22,17 @@ jobs:
           w=json.load(open('w.json'))['elements']; print('INFO vias',len(w),sum(len(x['nodes']) for x in w),collections.Counter(x['tags']['highway'] for x in w).most_common())
           print('INFO restr',len(json.load(open('r.json'))['elements']),'nombres',len(json.load(open('n.json'))['elements']))
           P
-          tar cJf d.tar.xz *.json; ls -la d.tar.xz | sed 's/^/INFO /'
-      - uses: actions/upload-artifact@v4
-        with: { name: datos, path: d.tar.xz, retention-days: 3 }
+          python3 - <<'P'
+          import json,urllib.request,time,itertools
+          C={'Armenia':(4.5350,-75.6757),'ArmNorte':(4.5620,-75.6520),'Calarca':(4.5290,-75.6450),'Montenegro':(4.5665,-75.7510),'Quimbaya':(4.6235,-75.7625),'Salento':(4.6375,-75.5705),'Circasia':(4.6180,-75.6360),'Filandia':(4.6745,-75.6585),'Tebaida':(4.4530,-75.7870),'Genova':(4.2065,-75.7905),'Pijao':(4.3335,-75.7035),'Pereira':(4.8143,-75.6946),'Cuba':(4.8040,-75.7350),'Dosq':(4.8340,-75.6720),'SRosa':(4.8690,-75.6215),'Marsella':(4.9370,-75.7390),'Cartago':(4.7460,-75.9110),'Virginia':(4.8990,-75.8820),'Santuario':(5.0740,-75.9640),'Aeropuerto':(4.4540,-75.7660)}
+          P=[(a,b) for a,b in itertools.permutations(C,2)]; import random; random.seed(1); random.shuffle(P); o=[]
+          for a,b in P[:60]:
+              u=f"https://router.project-osrm.org/route/v1/driving/{C[a][1]},{C[a][0]};{C[b][1]},{C[b][0]}?overview=full&geometries=polyline&steps=true"
+              try:
+                  r=json.load(urllib.request.urlopen(urllib.request.Request(u,headers={'User-Agent':'joy-launcher prueba'}),timeout=20))['routes'][0]
+                  o.append([a,C[a],b,C[b],r['distance'],r['duration'],r['geometry'],[[s['maneuver']['type'],s['maneuver'].get('modifier'),s['maneuver'].get('exit'),s['name'],s['maneuver']['location']] for l in r['legs'] for s in l['steps']]])
+              except Exception as e: print('INFO osrm',e)
+              time.sleep(1.1)
+          json.dump(o,open('o.json','w')); print('INFO osrm',len(o))
+          P
+          tar cJf d.tar.xz *.json; ls -la d.tar.xz | sed 's/^/INFO /'; base64 -w 4000 d.tar.xz | sed 's/^/TXZ:/'
