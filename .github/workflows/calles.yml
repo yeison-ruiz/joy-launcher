@@ -6,4 +6,6 @@ jobs:
     timeout-minutes: 12
     steps:
       - run: |
-          curl -skL -m 90 -A "Mozilla/5.0" "https://fotodeteccion.ansv.gov.co/data/sast.json" -o p.txt -w "ANSV %{http_code} %{size_download}\n"; head -c 1500 p.txt | sed 's/^/ANSV /'; echo; gzip -9 -c p.txt | base64 -w 3000 | sed 's/^/SGZ:/'
+          for h in overpass-api.de overpass.kumi.systems overpass.private.coffee; do
+          curl -sf -m 170 -A "joy-launcher camaras" "https://$h/api/interpreter" --data-urlencode 'data=[out:json][timeout:160];(way[highway~"^(trunk|primary|secondary)$"](4.52,-75.76,4.575,-75.69);node[~"^(name|ref|distance|operator)$"~"asoducto|TGI|Efigas|Gases|^6$",i](4.52,-75.76,4.58,-75.69);way[~"^(name|operator)$"~"asoducto|TGI|Efigas|Gases",i](4.52,-75.76,4.58,-75.69);node[highway=milestone](4.52,-75.76,4.58,-75.69);way[man_made=pipeline](4.50,-75.78,4.60,-75.66);rel[boundary=administrative][admin_level=6][name~"Montenegro|Armenia"](4.52,-75.76,4.58,-75.69););out tags geom;' -o n.json && [ -s n.json ] && break; done
+          gzip -9 -c n.json | base64 -w 3000 | sed 's/^/NGZ:/'
