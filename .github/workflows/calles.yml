@@ -1,0 +1,11 @@
+name: Calles
+on: { push: { branches: [datos-calles] } }
+jobs:
+  c:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - run: |
+          for h in overpass-api.de overpass.kumi.systems overpass.private.coffee; do
+          curl -sf -m 170 -A "joy-launcher nombres de calles" "https://$h/api/interpreter" --data-urlencode 'data=[out:csv(name;false)][timeout:160];way[highway~"^(motorway|trunk|primary|secondary|tertiary|residential|unclassified|living_street|motorway_link|trunk_link|primary_link)$"][name](4.22,-75.90,4.87,-75.50);out tags;' -o n.txt && [ -s n.txt ] && break; done
+          sort n.txt | uniq -c | sort -rn | sed 's/^/NOM /' | head -3000
