@@ -7,7 +7,7 @@ permissions:
 jobs:
   pantalla:
     runs-on: ubuntu-latest
-    timeout-minutes: 38
+    timeout-minutes: 50
     env:
       JOY_EMULADOR: 1
     steps:

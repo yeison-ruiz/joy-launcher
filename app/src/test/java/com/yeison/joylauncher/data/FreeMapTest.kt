@@ -37,13 +37,16 @@ class FreeMapTest {
     @Test fun rutaCarretera_capasEnOrden_yElCarrilCabeEntreLasRayas() {
         for (n in listOf("noche", "dia")) {
             val all = layers(style(n)); val ids = all.map { it.getString("id") }; fun l(id: String) = all.first { it.getString("id") == id }
-            val order = listOf("sentido", "via-sombra", "via-canto", "via-sardinel", "via-piso", "via-orilla", "via-asfalto", "via-rayas", "via-centro", "via-carril", "via-flechas", "nombres").map { ids.indexOf(it) }
+            val order = listOf("sentido", "via-sombra", "via-sardinel", "via-piso", "via-orilla", "via-rayas", "via-carril", "via-flechas", "nombres").map { ids.indexOf(it) }
             assertEquals(order.sorted(), order); assertFalse(-1 in order)
-            // Cada capa deja ver un borde de la de abajo
-            listOf("via-sardinel", "via-piso", "via-orilla", "via-asfalto", "via-rayas", "via-centro").zipWithNext { a, b -> for (i in 1..3) assertTrue("$b tapa a $a", l(b).width()[i] < l(a).width()[i]) }
-            val road = l("via-sardinel").width(); val lane = l("via-carril").width()
-            for (i in 2..3) assertEquals("El color llena el carril", l("via-centro").width()[i], lane[i], 0.1)
-            for (q in all) assertFalse("La textura pone el mapa 5 veces más lento", q.optJSONObject("paint")?.has("line-pattern") == true)
+            assertTrue("Cada capa de la ruta es trabajo para la tablet", ids.count { it.startsWith("via-") } <= 8)
+            fun gap(id: String) = l(id).getJSONObject("paint").getJSONArray("line-gap-width").let { a -> listOf(4, 6, 8, 10).map { a.getDouble(it) } }
+            val road = l("via-sardinel").width(); val floor = l("via-piso").width(); val lane = l("via-carril").width()
+            for (i in 2..3) {
+                assertTrue("Se ve el sardinel", floor[i] < road[i] * .92); assertTrue("La orilla va dentro del asfalto", gap("via-orilla")[i] + 2 * l("via-orilla").width()[i] < floor[i])
+                assertTrue("Las rayas van dentro de la orilla", gap("via-rayas")[i] < gap("via-orilla")[i]); assertEquals("El color llena el carril", gap("via-rayas")[i], lane[i], 0.1)
+            }
+            for (q in all) assertFalse("Con textura las flechas salen partidas", q.optJSONObject("paint")?.has("line-pattern") == true)
             assertTrue("De lejos el color debe mandar", lane[0] / road[0] > 0.5)
         }
     }

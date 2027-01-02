@@ -252,7 +252,7 @@ fun FreeMapPanel(
         val st = style ?: return@LaunchedEffect
         val r = route
         if (r == null || align == null) { trail.clear(); st.data("via", nothing); st.data("carril", nothing); st.data("flechas", nothing); return@LaunchedEffect }
-        val from = ((progress?.let { align.metersOf(it) } ?: 0.0) + 5).coerceAtMost(align.total)      // el color arranca debajo del carro; atrás queda el asfalto
+        val from = ((progress?.let { align.metersOf(it) } ?: 0.0) + 12).coerceAtMost(align.total)      // el color arranca debajo del carro; atrás queda el asfalto
         // La ruta trae miles de puntos: se arma aparte para no trabar el carro
         val (road, lanes, arrows) = withContext(Dispatchers.Default) { runCatching {     // si algo falla se queda la línea que ya estaba; la app no se cierra
             val (start, past) = trail.advance(align, from)

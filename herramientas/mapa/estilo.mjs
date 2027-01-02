@@ -14,17 +14,16 @@ const P={
 for(const[n,p]of Object.entries(P)){
  const halo={'text-halo-color':p.halo,'text-halo-width':1.5,'text-halo-blur':.4}
  const line=(id,f,color,w,extra={})=>({id,type:'line',source:'calles','source-layer':'transportation',filter:f,layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':color,'line-width':w,...extra}})
- // La ruta es una carretera: líneas lisas una encima de otra (sombra, canto, sardinel, asfalto, rayas y el carril de color).
- // Con una textura (line-pattern) se veía igual pero el mapa andaba 5 veces más lento y las flechas salían partidas.
+ // La ruta es una carretera: sombra, sardinel, asfalto, rayas y el carril de color. Cada capa es trabajo para la tablet: las rayas
+ // van de a dos en una sola capa (line-gap-width). Con una textura (line-pattern) las flechas salían partidas.
  // Las flechas del piso son puntos que pone la app.
  const R=f=>W(+(13*f).toFixed(2),+(20*f).toFixed(2),+(56*f).toFixed(2),+(105*f).toFixed(2))
  const via=(id,color,w,paint={},mas={},cap='round')=>({id,type:'line',source:'via',...mas,layout:{'line-cap':cap,'line-join':'round'},paint:{'line-color':color,'line-width':w,...paint}})
  const baja=(a,b,c)=>({'line-translate':['interpolate',['linear'],['zoom'],14,['literal',[0,a]],17,['literal',[0,b]],19,['literal',[0,c]]],'line-translate-anchor':'viewport'}),cerca={minzoom:15}
  const carretera=[via('via-sombra','#030612',R(1.34),{'line-blur':R(.36),'line-opacity':p.sombra,...baja(2,7,13)}),
-  via('via-canto','#5C6275',R(1),baja(1,5,10)),
-  via('via-sardinel',p.sardinel,R(1)),via('via-piso','#272C38',R(.885)),
-  via('via-orilla','#F6F2E6',R(.79),{},cerca),via('via-asfalto','#2D323E',R(.75),{},cerca),
-  via('via-rayas','#F6F2E6',R(.37),{'line-dasharray':[.7,.47]},cerca,'butt'),via('via-centro','#2D323E',R(.313),{},cerca),
+  via('via-sardinel',p.sardinel,R(1)),via('via-piso','#2B303C',R(.885)),
+  via('via-orilla','#F6F2E6',R(.022),{'line-gap-width':R(.75)},cerca),
+  via('via-rayas','#F6F2E6',R(.029),{'line-gap-width':R(.313),'line-dasharray':[9,6]},cerca,'butt'),
   {id:'via-carril',type:'line',source:'carril',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':['to-color',['get','k'],'#2F80FF'],'line-width':W(7,8,17.5,32.9)}},
   {id:'via-flechas',type:'symbol',source:'flechas',minzoom:15.3,layout:{'icon-image':'via-flecha','icon-rotate':['get','a'],'icon-size':['interpolate',['exponential',1.6],['zoom'],15,.21,17,.58,19,1.09],'icon-rotation-alignment':'map','icon-pitch-alignment':'map','icon-allow-overlap':true,'icon-ignore-placement':true}}]
  // Nada se escribe encima de la ruta: un letrero invisible le aparta el puesto. Los semáforos y las cámaras sí salen
