@@ -28,8 +28,8 @@ class FreeMapTest {
         val night = layers(style("noche")).map { it.getString("id") }; val day = layers(style("dia")).map { it.getString("id") }
         assertEquals(night, day); assertEquals("Capas repetidas", night.size, night.toSet().size)
         for (id in listOf("c1", "c2", "c3", "c4", "via-piso", "via-carril", "nombres", "negocios", "barrios", "destino", "lugares", "avisos")) assertTrue("Falta $id", id in night)
-        assertTrue("La ruta tapa los nombres", night.indexOf("via-pinta") < night.indexOf("nombres"))
-        assertTrue("La ruta queda debajo de la calle", night.indexOf("via-pinta") > night.indexOf("c4"))
+        assertTrue("La ruta tapa los nombres", night.indexOf("via-flechas") < night.indexOf("nombres"))
+        assertTrue("La ruta queda debajo de la calle", night.indexOf("via-flechas") > night.indexOf("c4"))
     }
 
     private fun JSONObject.width() = getJSONObject("paint").getJSONArray("line-width").let { a -> listOf(4, 6, 8, 10).map { a.getDouble(it) } }
@@ -37,12 +37,13 @@ class FreeMapTest {
     @Test fun rutaCarretera_capasEnOrden_yElCarrilCabeEntreLasRayas() {
         for (n in listOf("noche", "dia")) {
             val all = layers(style(n)); val ids = all.map { it.getString("id") }; fun l(id: String) = all.first { it.getString("id") == id }
-            val order = listOf("sentido", "via-sombra", "via-canto", "via-piso", "via-carril", "via-pinta", "nombres").map { ids.indexOf(it) }
+            val order = listOf("sentido", "via-sombra", "via-canto", "via-sardinel", "via-piso", "via-orilla", "via-asfalto", "via-rayas", "via-centro", "via-carril", "via-flechas", "nombres").map { ids.indexOf(it) }
             assertEquals(order.sorted(), order); assertFalse(-1 in order)
-            for (q in listOf("via-canto", "via-pinta")) assertEquals("El asfalto y su textura miden lo mismo", l("via-piso").width(), l(q).width())
-            // En la textura el carril va de 33 a 63 de 96: el color lo llena sin asomarse por fuera de las rayas
-            val road = l("via-piso").width(); val lane = l("via-carril").width()
-            for (i in 2..3) assertTrue("Carril ${lane[i]} en ${road[i]}", lane[i] / road[i] in 30 / 96.0..36 / 96.0)
+            // Cada capa deja ver un borde de la de abajo
+            listOf("via-sardinel", "via-piso", "via-orilla", "via-asfalto", "via-rayas", "via-centro").zipWithNext { a, b -> for (i in 1..3) assertTrue("$b tapa a $a", l(b).width()[i] < l(a).width()[i]) }
+            val road = l("via-sardinel").width(); val lane = l("via-carril").width()
+            for (i in 2..3) assertEquals("El color llena el carril", l("via-centro").width()[i], lane[i], 0.1)
+            for (q in all) assertFalse("La textura pone el mapa 5 veces más lento", q.optJSONObject("paint")?.has("line-pattern") == true)
             assertTrue("De lejos el color debe mandar", lane[0] / road[0] > 0.5)
         }
     }
@@ -52,15 +53,6 @@ class FreeMapTest {
         val ids = layers(style("noche")).map { it.getString("id") }; val free = ids.indexOf("via-libre")
         for (q in listOf("senales", "camaras", "avisos", "destino")) assertTrue(q, ids.indexOf(q) > free)
         for (q in listOf("nombres", "barrios", "negocios", "sentido")) assertTrue(q, ids.indexOf(q) < free)
-    }
-
-    @Test @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE) fun laTexturaDeLaVia_existe_yElCarrilEsTransparente() {
-        for (n in listOf("noche", "dia")) {
-            val b = android.graphics.BitmapFactory.decodeFile(File(dir, "carretera_$n.png").path, android.graphics.BitmapFactory.Options().apply { inScaled = false }); assertEquals(320, b.width); assertEquals(192, b.height)
-            fun alpha(x: Int, y: Int) = b.getPixel(x, y) ushr 24
-            assertTrue("El asfalto debe tapar", (0 until 320 step 7).all { alpha(it, 40) > 250 && alpha(it, 150) > 250 })
-            assertTrue("El carril debe dejar ver el color", (2 until 60 step 3).all { alpha(it, 96) < 130 })
-        }
     }
 
     @Test fun ningunaCapa_dibujaLetreroPorLetrero() {
@@ -74,7 +66,7 @@ class FreeMapTest {
         val parked = MapLoad(); repeat(600) { assertFalse(parked.second(0, false)) }; assertEquals(0, parked.level)
         val slow = MapLoad(); repeat(25) { slow.second(5, true) }; assertEquals(1, slow.level); assertEquals(62.0, slow.tilt(62.0), 0.0); repeat(25) { slow.second(5, true) }; assertEquals(2, slow.level); assertEquals(62.0, slow.tilt(62.0), 0.0)
         repeat(200) { slow.second(5, true) }; assertEquals(3, slow.level); assertEquals(54.0, slow.tilt(62.0), 0.0); assertEquals("En 2D no inclina", 0.0, slow.tilt(0.0), 0.0)
-        assertTrue(slow.hidden.all { it in ids }); assertTrue(slow.hidden.none { it in listOf("nombres", "barrios", "via-piso", "via-carril", "via-pinta", "c1", "avisos") })
+        assertTrue(slow.hidden.all { it in ids }); assertTrue(slow.hidden.none { it in listOf("nombres", "barrios", "via-piso", "via-carril", "via-flechas", "c1", "avisos") })
         val better = MapLoad(); repeat(25) { better.second(5, true) }; repeat(300) { better.second(20, true) }; assertEquals("Si mejoró, no quita más", 1, better.level)
     }
 

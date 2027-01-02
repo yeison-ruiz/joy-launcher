@@ -50,7 +50,7 @@ class RoadRibbonTest {
 
     @Test fun elAsfaltoDeAtras_empiezaSiempreEnElMismoPunto() {
         val a = align(); val t = RoadTrail(); val first = t.advance(a, 60.0).second.first(); var m = 60.0
-        while (m < 900) { m += 11; val (s, past) = t.advance(a, m); assertEquals(m, s, 1e-9); assertEquals("Se corrió el comienzo", first, past.first()); assertEquals(0.0, RouteGeometry.dist(past.last(), a.line(m, m + 50).first()), 0.5) }
+        while (m < 330) { m += 11; val (s, past) = t.advance(a, m); assertEquals(m, s, 1e-9); assertEquals("Se corrió el comienzo", first, past.first()); assertEquals(0.0, RouteGeometry.dist(past.last(), a.line(m, m + 50).first()), 0.5) }
         assertTrue(past(t, a, m).zipWithNext { p, q -> q.latitude > p.latitude }.all { it })
     }
     private fun past(t: RoadTrail, a: RouteAlign, m: Double) = t.advance(a, m).second
@@ -69,8 +69,22 @@ class RoadRibbonTest {
     }
 
     @Test fun enViajeLargo_atrasNoSeAcumula() {
-        val a = align(4000); val t = RoadTrail(); var m = 0.0; while (m < 40_000) { m += 12; assertTrue(t.advance(a, m).second.length() < 1450) }
-        assertTrue("Cortó donde todavía se ve", t.advance(a, m).second.length() > 700)
+        val a = align(4000); val t = RoadTrail(); var m = 0.0; while (m < 40_000) { m += 12; assertTrue(t.advance(a, m).second.length() < 400) }
+        assertTrue("Cortó donde todavía se ve", t.advance(a, m).second.length() > 190)
+    }
+
+    @Test fun lasFlechas_quedanClavadas_aunqueAvances_yMiranParaDondeVas() {
+        val a = align(); val one = RoadRibbon.arrows(a, 100.0); val two = RoadRibbon.arrows(a, 137.0)
+        assertTrue(one.size in 12..18); assertTrue(one.all { kotlin.math.abs(Angle.diff(it.heading, 0.0)) < 1 })
+        val shared = two.dropLast(1).filter { it.lat < one.last().lat + 1e-9 }; assertTrue(shared.size > 10)
+        for (q in shared) assertTrue("Se corrió una flecha", one.any { RouteGeometry.dist(LatLng(it.lat, it.lng), LatLng(q.lat, q.lng)) < 0.1 })
+        assertTrue(RoadRibbon.arrows(a, a.total).size <= 1)
+    }
+
+    @Test fun enLaEsquina_noVaFlecha() {
+        val pts = RouteShape.polish((0..60).map { LatLng(4.5 + it * 1e-4, -75.6) } + (1..60).map { LatLng(4.506, -75.6 + it * 1e-4) }).points
+        val a = RouteAlign(RouteGeometry(pts, emptyList())); val corner = LatLng(4.506, -75.6)
+        val l = RoadRibbon.arrows(a, 300.0); assertTrue(l.size > 8); assertTrue(l.none { RouteGeometry.dist(LatLng(it.lat, it.lng), corner) < 6 })
     }
 
     @Test fun mirarAtras_noMueveLaCurvaPorDondeVaElCarro() {

@@ -9,25 +9,28 @@ const iconos=Object.keys(JSON.parse(fs.readFileSync(out+'/iconos.json'))).filter
 const KEY=['case',['in',['get','subclass'],['literal',iconos]],['get','subclass'],['in',['get','class'],['literal',iconos]],['get','class'],'x']
 const vacio={type:'geojson',data:{type:'FeatureCollection',features:[]}}
 const P={
- noche:{piso:'#333e72',verde:'#28636b',uso:'#3b477f',agua:'#1c3a78',rio:'#1f4288',borde:'#262f5a',sendero:'#5a659f',c1:'#7f88c3',c2:'#8c95cf',c3:'#a0a9de',c4:'#adb5ea',flecha:'flecha',calle:'#ffffff',barrio:'#bcc7ff',lugar:'#e4e8ff',ciudad:'#ffffff',halo:'#1d2550',vo:.7,bo:1,sombra:.6},
- dia:{piso:'#eceff5',verde:'#c4e3cd',uso:'#e2e6ef',agua:'#a3c9ee',rio:'#a3c9ee',borde:'#cbd2e0',sendero:'#c9cfdd',c1:'#ffffff',c2:'#ffffff',c3:'#ffeec0',c4:'#ffdc8f',flecha:'flecha_dia',calle:'#1f2533',barrio:'#4c5a86',lugar:'#3a4256',ciudad:'#1f2533',halo:'#ffffff',vo:.8,bo:1,sombra:.3}}
+ noche:{piso:'#333e72',verde:'#28636b',uso:'#3b477f',agua:'#1c3a78',rio:'#1f4288',borde:'#262f5a',sendero:'#5a659f',c1:'#7f88c3',c2:'#8c95cf',c3:'#a0a9de',c4:'#adb5ea',flecha:'flecha',calle:'#ffffff',barrio:'#bcc7ff',lugar:'#e4e8ff',ciudad:'#ffffff',halo:'#1d2550',vo:.7,bo:1,sombra:.55,sardinel:'#DEDDDC'},
+ dia:{piso:'#eceff5',verde:'#c4e3cd',uso:'#e2e6ef',agua:'#a3c9ee',rio:'#a3c9ee',borde:'#cbd2e0',sendero:'#c9cfdd',c1:'#ffffff',c2:'#ffffff',c3:'#ffeec0',c4:'#ffdc8f',flecha:'flecha_dia',calle:'#1f2533',barrio:'#4c5a86',lugar:'#3a4256',ciudad:'#1f2533',halo:'#ffffff',vo:.8,bo:1,sombra:.28,sardinel:'#A4A9B9'}}
 for(const[n,p]of Object.entries(P)){
  const halo={'text-halo-color':p.halo,'text-halo-width':1.5,'text-halo-blur':.4}
  const line=(id,f,color,w,extra={})=>({id,type:'line',source:'calles','source-layer':'transportation',filter:f,layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':color,'line-width':w,...extra}})
- // La ruta es una carretera: sombra, canto, asfalto, el carril pintado (azul, o del color del trancón) y encima la textura.
- // De lejos no se alcanza a ver la textura: queda el asfalto con el carril de color.
- const via=(id,src,paint)=>({id,type:'line',source:src,layout:{'line-cap':'round','line-join':'round'},paint})
- const baja=(a,b,c)=>({'line-translate':['interpolate',['linear'],['zoom'],14,['literal',[0,a]],17,['literal',[0,b]],19,['literal',[0,c]]],'line-translate-anchor':'viewport'})
- const ANCHO=W(13,20,60,172)
- const carretera=[via('via-sombra','via',{'line-color':'#030612','line-width':W(17,28,80,226),'line-blur':W(4,8,22,60),'line-opacity':p.sombra,...baja(2,8,20)}),
-  via('via-canto','via',{'line-color':'#5C6275','line-width':ANCHO,...baja(1,6,16)}),
-  via('via-piso','via',{'line-color':'#2F3543','line-width':ANCHO}),
-  via('via-carril','carril',{'line-color':['to-color',['get','k'],'#2F80FF'],'line-width':W(7,9.5,20.5,59)}),
-  via('via-pinta','via',{'line-pattern':'carretera','line-width':ANCHO,'line-opacity':['interpolate',['linear'],['zoom'],14.6,0,15.4,1]})]
+ // La ruta es una carretera: líneas lisas una encima de otra (sombra, canto, sardinel, asfalto, rayas y el carril de color).
+ // Con una textura (line-pattern) se veía igual pero el mapa andaba 5 veces más lento y las flechas salían partidas.
+ // Las flechas del piso son puntos que pone la app.
+ const R=f=>W(+(13*f).toFixed(2),+(20*f).toFixed(2),+(56*f).toFixed(2),+(105*f).toFixed(2))
+ const via=(id,color,w,paint={},mas={},cap='round')=>({id,type:'line',source:'via',...mas,layout:{'line-cap':cap,'line-join':'round'},paint:{'line-color':color,'line-width':w,...paint}})
+ const baja=(a,b,c)=>({'line-translate':['interpolate',['linear'],['zoom'],14,['literal',[0,a]],17,['literal',[0,b]],19,['literal',[0,c]]],'line-translate-anchor':'viewport'}),cerca={minzoom:15}
+ const carretera=[via('via-sombra','#030612',R(1.34),{'line-blur':R(.36),'line-opacity':p.sombra,...baja(2,7,13)}),
+  via('via-canto','#5C6275',R(1),baja(1,5,10)),
+  via('via-sardinel',p.sardinel,R(1)),via('via-piso','#272C38',R(.885)),
+  via('via-orilla','#F6F2E6',R(.79),{},cerca),via('via-asfalto','#2D323E',R(.75),{},cerca),
+  via('via-rayas','#F6F2E6',R(.37),{'line-dasharray':[.7,.47]},cerca,'butt'),via('via-centro','#2D323E',R(.313),{},cerca),
+  {id:'via-carril',type:'line',source:'carril',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':['to-color',['get','k'],'#2F80FF'],'line-width':W(7,8,17.5,32.9)}},
+  {id:'via-flechas',type:'symbol',source:'flechas',minzoom:15.3,layout:{'icon-image':'via-flecha','icon-rotate':['get','a'],'icon-size':['interpolate',['exponential',1.6],['zoom'],15,.21,17,.58,19,1.09],'icon-rotation-alignment':'map','icon-pitch-alignment':'map','icon-allow-overlap':true,'icon-ignore-placement':true}}]
  // Nada se escribe encima de la ruta: un letrero invisible le aparta el puesto. Los semáforos y las cámaras sí salen
  const libre={id:'via-libre',type:'symbol',source:'via',minzoom:15.5,layout:{'symbol-placement':'line','symbol-spacing':34,'icon-image':'nada','icon-allow-overlap':true,'icon-padding':0}}
  const s={version:8,name:'Joy '+n,glyphs:'asset://mapa/letras/{fontstack}/{range}.pbf',sprite:'asset://mapa/iconos',
- sources:{calles:'__CALLES__',via:vacio,carril:vacio,destino:vacio,lugares:vacio,avisos:vacio,senales:vacio},
+ sources:{calles:'__CALLES__',via:vacio,carril:vacio,flechas:vacio,destino:vacio,lugares:vacio,avisos:vacio,senales:vacio},
  layers:[{id:'piso',type:'background',paint:{'background-color':p.piso}},
  {id:'verde',type:'fill',source:'calles','source-layer':'landcover',filter:cls('grass','wood','farmland'),paint:{'fill-antialias':false,'fill-color':p.verde,'fill-opacity':['interpolate',['linear'],['zoom'],10,.35,15,p.vo]}},
  {id:'uso',type:'fill',source:'calles','source-layer':'landuse',filter:cls('commercial','retail','school','university','hospital','industrial','stadium'),paint:{'fill-antialias':false,'fill-color':p.uso}},

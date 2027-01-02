@@ -77,6 +77,14 @@ internal fun isDay(prefs: Prefs): Boolean = when (prefs.mapTheme) {
     else -> java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) in 6..17
 }
 
+/** La flecha blanca pintada en el piso de la ruta, mirando hacia arriba. */
+private fun floorArrow(): android.graphics.Bitmap {
+    val k = 3f; val b = android.graphics.Bitmap.createBitmap((22 * k).toInt(), (64 * k).toInt(), android.graphics.Bitmap.Config.ARGB_8888); b.density = 480
+    val p = android.graphics.Path().apply { moveTo(11f, 2f); lineTo(20f, 27f); lineTo(13.6f, 27f); lineTo(13.6f, 62f); lineTo(8.4f, 62f); lineTo(8.4f, 27f); lineTo(2f, 27f); close() }
+    android.graphics.Canvas(b).apply { scale(k, k); drawPath(p, android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFF6F2E6.toInt() }) }
+    return b
+}
+
 /** Una calle del mapa. [oneWay]: solo se anda en el orden de sus puntos. */
 private class Road(val pts: List<DoubleArray>, val oneWay: Boolean) {
     val key = pts.first().let { a -> pts.last().let { b -> "%.5f,%.5f|%.5f,%.5f|%d".format(java.util.Locale.US, a[0], a[1], b[0], b[1], pts.size) } }
@@ -213,13 +221,7 @@ fun FreeMapPanel(
         car.dark = !day; car.invalidate()
         style = null
         m.setStyle(Style.Builder().fromJson(FreeMap.style(ctx, day))) { st ->
-            // El piso de la carretera y el espacio vacío que le aparta puesto a la ruta. Sin ellos la ruta igual se ve: asfalto y carril
-            runCatching {
-                st.addImage("nada", android.graphics.Bitmap.createBitmap(40, 40, android.graphics.Bitmap.Config.ARGB_8888).apply { density = 160 })
-                ctx.assets.open("mapa/carretera_${if (day) "dia" else "noche"}.png").use { f ->
-                    android.graphics.BitmapFactory.decodeStream(f, null, android.graphics.BitmapFactory.Options().apply { inScaled = false })
-                }?.let { it.density = 320; st.addImage("carretera", it) }
-            }
+            runCatching { st.addImage("via-flecha", floorArrow()); st.addImage("nada", android.graphics.Bitmap.createBitmap(40, 40, android.graphics.Bitmap.Config.ARGB_8888).apply { density = 160 }) }
             style = st; styleTick++
         }
     }
@@ -249,18 +251,19 @@ fun FreeMapPanel(
     LaunchedEffect(style, align, ((progress?.along ?: 0.0) / 10).toInt(), alignTick, routeColor) {
         val st = style ?: return@LaunchedEffect
         val r = route
-        if (r == null || align == null) { trail.clear(); st.data("via", nothing); st.data("carril", nothing); return@LaunchedEffect }
+        if (r == null || align == null) { trail.clear(); st.data("via", nothing); st.data("carril", nothing); st.data("flechas", nothing); return@LaunchedEffect }
         val from = ((progress?.let { align.metersOf(it) } ?: 0.0) + 5).coerceAtMost(align.total)      // el color arranca debajo del carro; atrás queda el asfalto
         // La ruta trae miles de puntos: se arma aparte para no trabar el carro
-        val (road, lanes) = withContext(Dispatchers.Default) { runCatching {     // si algo falla se queda la línea que ya estaba; la app no se cierra
+        val (road, lanes, arrows) = withContext(Dispatchers.Default) { runCatching {     // si algo falla se queda la línea que ya estaba; la app no se cierra
             val (start, past) = trail.advance(align, from)
             val busy = r.traffic.filter { it.speed != "NORMAL" }.map { RoadRibbon.Busy(maxOf(align.metersAt(it.startIdx), start), align.metersAt(it.endIdx), it.speed == "TRAFFIC_JAM") }.filter { it.to - it.from >= 5 }
             val parts = RoadRibbon.lanes(start, align.total, busy, routeColor).map { it to align.line(it.from, it.to) }
             // El asfalto son los mismos puntos del carril: no se pueden separar
-            Feature.fromGeometry((past + parts.flatMap { it.second }).shape()) to parts.map { (l, p) -> Feature.fromGeometry(p.shape()).also { it.addStringProperty("k", l.color) } }
+            Triple(Feature.fromGeometry((past + parts.flatMap { it.second }).shape()), parts.map { (l, p) -> Feature.fromGeometry(p.shape()).also { it.addStringProperty("k", l.color) } },
+                RoadRibbon.arrows(align, from).map { a -> Feature.fromGeometry(Point.fromLngLat(a.lng, a.lat)).also { it.addNumberProperty("a", a.heading) } })
         }.getOrNull() } ?: return@LaunchedEffect
         if (style !== st) return@LaunchedEffect
-        st.data("via", FeatureCollection.fromFeature(road)); st.data("carril", FeatureCollection.fromFeatures(lanes))
+        st.data("via", FeatureCollection.fromFeature(road)); st.data("carril", FeatureCollection.fromFeatures(lanes)); st.data("flechas", FeatureCollection.fromFeatures(arrows))
     }
     // Letreros en el camino: trancones y lluvia
     val art = remember { SignArt(ctx) { ctx.assets.open("mapa/$it") } }

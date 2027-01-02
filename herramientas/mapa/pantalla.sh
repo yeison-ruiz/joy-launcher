@@ -14,6 +14,9 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk >/dev/null
 paseo(){ n=$1; s=$2; shift 2; adb shell am force-stop $P; adb shell am start -W -n $P/.PaseoActivity "$@" >/dev/null; sleep $s; foto $n; }
 # Joy se abre sola al prender: que termine antes de empezar
 sleep 45; adb shell am force-stop $P
+mide(){ adb logcat -c; paseo mide 34 --es tema night --es sin "$1"; adb logcat -d -s PASEO:I AndroidRuntime:E | grep -E "MIDE|AndroidRuntime" | tail -5 | sed "s/^/LOG PESO $1 /" | cut -c1-260; }
+V=via-sombra,via-canto,via-sardinel,via-piso,via-orilla,via-asfalto,via-rayas,via-centro,via-carril,via-flechas
+mide nada; mide via-libre; mide via-sombra; mide via-sombra,via-libre; mide $V,via-libre; mide nada
 paseo noche 30 --es tema night; sleep 4; foto nochedos
 adb shell dumpsys gfxinfo $P | grep -E "Total frames|Janky|90th" | sed 's/^/LOG fps /'; adb shell dumpsys meminfo $P | grep -E "TOTAL PSS|TOTAL:" | sed 's/^/LOG mem /'
 errores 25 noche

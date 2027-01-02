@@ -46,6 +46,20 @@ object RoadRibbon {
         return out
     }
 
+    private const val GAP = 48.0
+    private const val AHEAD = 700.0
+
+    /**
+     * Las flechas del piso, cada tantos metros contando desde la llegada: así quedan clavadas en su puesto aunque el carro avance
+     * o la ruta se refresque. En plena curva no va ninguna.
+     */
+    fun arrows(align: RouteAlign, from: Double): List<CarPose> {
+        val lo = maxOf(8.0, from - 45); val hi = minOf(align.total - 25, from + AHEAD); val out = ArrayList<CarPose>()
+        var m = align.total - kotlin.math.floor((align.total - lo) / GAP) * GAP
+        while (m < hi) { if (kotlin.math.abs(Angle.diff(align.at(m - 9).heading, align.at(m + 9).heading)) < 14) out += align.at(m); m += GAP }
+        return out
+    }
+
     internal fun mix(a: String, b: String, t: Double): String {
         fun part(c: String, i: Int) = c.substring(i, i + 2).toInt(16)
         return "#" + listOf(1, 3, 5).joinToString("") { i -> "%02X".format((part(a, i) + (part(b, i) - part(a, i)) * t).toInt().coerceIn(0, 255)) }
@@ -54,7 +68,7 @@ object RoadRibbon {
 
 /**
  * El asfalto que va quedando detrás del carro. Empieza siempre en el mismo punto: si el comienzo se corriera con el carro,
- * las flechas pintadas en el piso se irían resbalando con él.
+ * las rayas pintadas en el piso se irían resbalando con él.
  */
 class RoadTrail {
     private var road: RouteAlign? = null
@@ -83,7 +97,7 @@ class RoadTrail {
 
     private fun add(l: List<LatLng>) { for (p in l) if (pts.isEmpty() || RouteGeometry.dist(pts.last(), p) > 0.3) pts += p }
 
-    /** Se corta de a tramos grandes y bien atrás, donde ya no se ve. */
+    /** Se corta de a tramos y bien atrás, donde ya no se ve. */
     private fun trim() {
         var all = 0.0; for (i in 1 until pts.size) all += RouteGeometry.dist(pts[i - 1], pts[i])
         if (all < LONG) return
@@ -96,7 +110,7 @@ class RoadTrail {
         const val START = 55.0
         const val JUMP = 250.0
         const val BACK = 15.0
-        const val LONG = 1400.0
-        const val KEEP = 800.0
+        const val LONG = 380.0
+        const val KEEP = 200.0
     }
 }
