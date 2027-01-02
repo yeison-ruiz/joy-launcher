@@ -54,10 +54,10 @@ class FreeMapTest {
         for (q in listOf("nombres", "barrios", "negocios", "sentido")) assertTrue(q, ids.indexOf(q) < free)
     }
 
-    @Test fun laTexturaDeLaVia_existe_yElCarrilEsTransparente() {
+    @Test @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE) fun laTexturaDeLaVia_existe_yElCarrilEsTransparente() {
         for (n in listOf("noche", "dia")) {
-            val b = javax.imageio.ImageIO.read(File(dir, "carretera_$n.png")); assertEquals(320, b.width); assertEquals(192, b.height)
-            fun alpha(x: Int, y: Int) = b.getRGB(x, y) ushr 24
+            val b = android.graphics.BitmapFactory.decodeFile(File(dir, "carretera_$n.png").path, android.graphics.BitmapFactory.Options().apply { inScaled = false }); assertEquals(320, b.width); assertEquals(192, b.height)
+            fun alpha(x: Int, y: Int) = b.getPixel(x, y) ushr 24
             assertTrue("El asfalto debe tapar", (0 until 320 step 7).all { alpha(it, 40) > 250 && alpha(it, 150) > 250 })
             assertTrue("El carril debe dejar ver el color", (2 until 60 step 3).all { alpha(it, 96) < 130 })
         }
