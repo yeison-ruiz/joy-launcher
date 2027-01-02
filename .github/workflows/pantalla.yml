@@ -7,7 +7,7 @@ permissions:
 jobs:
   pantalla:
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 38
     env:
       JOY_EMULADOR: 1
     steps:
@@ -22,7 +22,6 @@ jobs:
           r(){ curl -sSf "https://router.project-osrm.org/route/v1/driving/$2?overview=full&geometries=geojson" -o $1.json; }
           r armenia "-75.6755,4.5315;-75.6690,4.5410"; r bogota "-74.0672,4.6660;-74.0480,4.6690"; r pereira "-75.6720,4.5600;-75.6946,4.8133"; ls -la
       - run: gradle assembleDebug assembleRelease --no-daemon -q
-      - run: git fetch -q --depth 1 origin main && git worktree add -q /tmp/vieja FETCH_HEAD && cp -r app/src/debug/assets /tmp/vieja/app/src/debug/ && cd /tmp/vieja && gradle assembleDebug --no-daemon -q && cp app/build/outputs/apk/debug/app-debug.apk /tmp/vieja.apk
       - run: ls -la app/build/outputs/apk/*/*.apk && pip install -q pillow
       - name: Permitir KVM
         run: |

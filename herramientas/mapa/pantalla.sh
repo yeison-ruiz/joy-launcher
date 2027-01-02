@@ -48,8 +48,3 @@ echo "LOG viva $(adb shell pidof $P)"; errores 40 completa
 # La voz natural en la app publicada: se baja y prepara frases sola
 for i in $(seq 48); do adb logcat -d -s JOYVOZ:V | grep -c "frase lista" | grep -qE "^[3-9]" && break; sleep 5; done
 adb logcat -d -s JOYVOZ:V AndroidRuntime:E DEBUG:V libc:F | tail -12 | sed 's/^/LOG publicada /'; echo "LOG publicada viva $(adb shell pidof $P) voz $(adb shell pidof $P:voz)"
-
-# Peso: la versión publicada contra la nueva, turnándose en la misma máquina
-pesa(){ adb shell am force-stop $P; adb logcat -c; adb shell am start -W -n $P/.PaseoActivity --es tema night --es sin "$2" >/dev/null; sleep 46; adb logcat -d -s PASEO:I AndroidRuntime:E | grep -oE "cuadros/s=.*dibujos=[0-9]+|FATAL.*" | tail -7 | sed "s/^/LOG PESO $1 /"; }
-adb uninstall $P >/dev/null
-for r in 1 2; do adb install -r /tmp/vieja.apk >/dev/null; pesa vieja nada; adb install -r app/build/outputs/apk/debug/app-debug.apk >/dev/null; pesa nueva nada; pesa sinlibre via-libre; done
