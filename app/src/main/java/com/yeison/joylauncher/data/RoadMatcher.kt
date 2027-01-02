@@ -137,8 +137,10 @@ object RoadMatcher {
         /** Qué tan raro sería el GPS si estuvieras ahí. [p]: de dónde vienes (null: camino nuevo). */
         fun fits(e: RoadGraph.Edge, s: Double, p: Path?): Double {
             val ox = x - e.x(s); val oy = y - e.y(s)
-            val d = hypot(ox, oy) / sigma
+            val off = hypot(ox, oy); val d = off / sigma
             var c = minOf(0.5 * d * d, 8.0) * (if (p == null) 1.0 else SIZE)
+            // Corrido media cuadra es normal; insistir en una calle a 100 m del GPS, no (viaje del 1 de enero)
+            if (p != null && off > FAR) c += minOf((off - FAR) / 10, 4.0)
             if (p != null) { val i = hypot(ox - keep * p.ox, oy - keep * p.oy) / shake; c += minOf(0.5 * i * i, 9.0) }
             // Seguir en contravía no cuadra, y cada vez menos: en doble calzada, la tuya
             if (e.against && moving) c += AGAINST
@@ -249,10 +251,11 @@ object RoadMatcher {
         return sqrt(dx * dx + dy * dy)
     }
 
-    private const val BIRTH = 16.0    // qué tan difícil es creer que vas por una calle a la que no había cómo llegar
+    private const val BIRTH = 8.0    // qué tan difícil es creer que vas por una calle a la que no había cómo llegar
     private const val SWITCH = 1.0
     private const val WRONG = 4.0     // meterse en contravía
     private const val AGAINST = 0.8
     private const val DETOUR = 6.0    // no coger por donde dice la ruta
-    private const val SIZE = 0.1
+    private const val SIZE = 0.3
+    private const val FAR = 40.0      // metros
 }

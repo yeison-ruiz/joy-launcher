@@ -116,7 +116,9 @@ class RouteTracker(private val geo: RouteGeometry) {
         if (speed == null || speed >= STILL) other++
         // Ruta recién calculada que arranca unos metros más adelante: se espera a que llegues a ella
         if (!joined && other < 10 && RouteGeometry.dist(p, geo.points.first()) < 90) return Result(geo.at(along, m.offRouteMeters).copy(apart = true, doubtful = true), false)
-        return Result(geo.at(along, m.offRouteMeters).copy(apart = true, doubtful = other < 3), other >= 3 && RouteGeometry.dist(from, p) >= 15)
+        // Por una paralela a la ruta puede ser el GPS corrido una cuadra: se espera más antes de cambiarte la ruta
+        val side = heading != null && geo.near(p, along - 150, along + 250, along, null)?.let { angle(heading, it.bearing) < 30f && it.offRouteMeters < 110 } == true
+        return Result(geo.at(along, m.offRouteMeters).copy(apart = true, doubtful = other < 3), other >= 3 && RouteGeometry.dist(from, p) >= (if (side) 60 else 15))
     }
 
     private fun read(p: LatLng, heading: Float?, accuracy: Float?, now: Long, speed: Float?, blind: Boolean): Result? {
