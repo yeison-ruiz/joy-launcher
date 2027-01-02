@@ -168,7 +168,7 @@ class MapLoad {
     private var skip = WARM_UP
     private var seconds = 0
     private var frames = 0
-    val hidden: List<String> get() = when (level) { 0 -> emptyList(); 1 -> listOf("negocios-mas", "sentido"); else -> listOf("negocios-mas", "sentido", "negocios") }
+    val hidden: List<String> get() = when (level) { 0 -> emptyList(); 1 -> listOf("negocios-mas", "sentido"); else -> listOf("negocios-mas", "sentido", "negocios", "via-sombra") }
 
     /** Inclinado se ve media ciudad, y dibujarla es lo que más pesa. */
     fun tilt(wanted: Double) = if (level >= 3) minOf(wanted, 54.0) else wanted

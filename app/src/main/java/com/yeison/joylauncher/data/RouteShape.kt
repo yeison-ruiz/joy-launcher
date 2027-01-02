@@ -249,14 +249,6 @@ class RouteAlign(private val geo: RouteGeometry) : Rail {
         return if (hypot(x - x1, y - y1) + hypot(x - x2, y - y2) < 3 * STEP) x to y else null
     }
 
-    /** Los pedazos de la ruta sin trancón, desde [from]: cada color va en su tramo, sin quedar uno encima del otro. */
-    fun free(from: Double, busy: List<Pair<Double, Double>>): List<Pair<Double, Double>> {
-        val out = ArrayList<Pair<Double, Double>>(); var at = from
-        for ((a, b) in busy.sortedBy { it.first }) { if (a > at + 1) out += at to a; at = maxOf(at, b) }
-        if (geo.total > at + 1) out += at to geo.total
-        return out
-    }
-
     fun metersAt(idx: Int) = geo.alongAt(idx)
 
     /** El punto [p] de la ruta, que está a [along] metros del inicio, donde se debe dibujar. */
@@ -325,6 +317,13 @@ class RouteAlign(private val geo: RouteGeometry) : Rail {
         }
         if (to < geo.total && to > at0) out += place(geo.at(to, 0.0).snapped, to)
         return out
+    }
+
+    /** La vía que ya quedó atrás, de [from] a [to]. No toca la curva del frente: por esa va andando el carro. */
+    @Synchronized fun behind(from: Double, to: Double): List<LatLng> {
+        if (to - from < 0.5) return emptyList()
+        val t = track
+        return if (t != null && from >= t.from && to <= t.to) t.line(from, to) else trace(from, to).first
     }
 
     private companion object {

@@ -27,24 +27,40 @@ class FreeMapTest {
     @Test fun losDosEstilos_traenTodo_yEnElMismoOrden() {
         val night = layers(style("noche")).map { it.getString("id") }; val day = layers(style("dia")).map { it.getString("id") }
         assertEquals(night, day); assertEquals("Capas repetidas", night.size, night.toSet().size)
-        for (id in listOf("c1", "c2", "c3", "c4", "ruta", "tramos", "nombres", "negocios", "barrios", "destino", "lugares", "avisos")) assertTrue("Falta $id", id in night)
-        assertTrue("La ruta tapa los nombres", night.indexOf("ruta") < night.indexOf("nombres"))
-        assertTrue("La ruta queda debajo de la calle", night.indexOf("ruta") > night.indexOf("c4"))
+        for (id in listOf("c1", "c2", "c3", "c4", "via-piso", "via-carril", "nombres", "negocios", "barrios", "destino", "lugares", "avisos")) assertTrue("Falta $id", id in night)
+        assertTrue("La ruta tapa los nombres", night.indexOf("via-pinta") < night.indexOf("nombres"))
+        assertTrue("La ruta queda debajo de la calle", night.indexOf("via-pinta") > night.indexOf("c4"))
     }
 
-    @Test fun rutaNeon_tresCapas_yCadaColorEnSuTramo() {
-        val ids = layers(style("noche")).map { it.getString("id") }
-        for (r in listOf("ruta", "tramos")) { assertTrue(ids.indexOf("$r-luz") in 0 until ids.indexOf(r)); assertTrue(ids.indexOf(r) < ids.indexOf("$r-centro")) }
-        assertTrue("Tapa los nombres", ids.indexOf("tramos-centro") < ids.indexOf("nombres"))
-        val a = RouteAlign(RouteGeometry((0..100).map { LatLng(4.5 + it * 1e-4, -75.6) }, emptyList())); val end = a.metersAt(100)
-        assertEquals(listOf(10.0 to 200.0, 400.0 to 500.0, 700.0 to end), a.free(10.0, listOf(500.0 to 700.0, 200.0 to 400.0)))
-        assertEquals(listOf(300.0 to end), a.free(100.0, listOf(100.0 to 300.0))); assertTrue(a.free(end, emptyList()).isEmpty())
+    private fun JSONObject.width() = getJSONObject("paint").getJSONArray("line-width").let { a -> listOf(4, 6, 8, 10).map { a.getDouble(it) } }
+
+    @Test fun rutaCarretera_capasEnOrden_yElCarrilCabeEntreLasRayas() {
+        for (n in listOf("noche", "dia")) {
+            val all = layers(style(n)); val ids = all.map { it.getString("id") }; fun l(id: String) = all.first { it.getString("id") == id }
+            val order = listOf("sentido", "via-sombra", "via-canto", "via-piso", "via-carril", "via-pinta", "nombres").map { ids.indexOf(it) }
+            assertEquals(order.sorted(), order); assertFalse(-1 in order)
+            for (q in listOf("via-canto", "via-pinta")) assertEquals("El asfalto y su textura miden lo mismo", l("via-piso").width(), l(q).width())
+            // En la textura el carril va de 33 a 63 de 96: el color lo llena sin asomarse por fuera de las rayas
+            val road = l("via-piso").width(); val lane = l("via-carril").width()
+            for (i in 2..3) assertTrue("Carril ${lane[i]} en ${road[i]}", lane[i] / road[i] in 30 / 96.0..36 / 96.0)
+            assertTrue("De lejos el color debe mandar", lane[0] / road[0] > 0.5)
+        }
     }
 
-    @Test fun laRutaCabeEnLaCalle() {
-        fun widths(id: String) = layers(style("noche")).first { it.getString("id") == id }.getJSONObject("paint").getJSONArray("line-width").let { a -> listOf(6, 8, 10).associateWith { a.getDouble(it) } }
-        val street = widths("c1"); val route = widths("ruta")
-        for (i in listOf(8, 10)) assertTrue("Más ancha que la calle: ${route[i]} / ${street[i]}", route[i]!! < street[i]!!)
+    @Test fun losSemaforosYCamaras_salenSobreLaRuta_peroLosNombresNo() {
+        // El motor acomoda primero las capas de arriba: lo que va después de "via-libre" gana el puesto
+        val ids = layers(style("noche")).map { it.getString("id") }; val free = ids.indexOf("via-libre")
+        for (q in listOf("senales", "camaras", "avisos", "destino")) assertTrue(q, ids.indexOf(q) > free)
+        for (q in listOf("nombres", "barrios", "negocios", "sentido")) assertTrue(q, ids.indexOf(q) < free)
+    }
+
+    @Test fun laTexturaDeLaVia_existe_yElCarrilEsTransparente() {
+        for (n in listOf("noche", "dia")) {
+            val b = javax.imageio.ImageIO.read(File(dir, "carretera_$n.png")); assertEquals(320, b.width); assertEquals(192, b.height)
+            fun alpha(x: Int, y: Int) = b.getRGB(x, y) ushr 24
+            assertTrue("El asfalto debe tapar", (0 until 320 step 7).all { alpha(it, 40) > 250 && alpha(it, 150) > 250 })
+            assertTrue("El carril debe dejar ver el color", (2 until 60 step 3).all { alpha(it, 96) < 130 })
+        }
     }
 
     @Test fun ningunaCapa_dibujaLetreroPorLetrero() {
@@ -58,7 +74,7 @@ class FreeMapTest {
         val parked = MapLoad(); repeat(600) { assertFalse(parked.second(0, false)) }; assertEquals(0, parked.level)
         val slow = MapLoad(); repeat(25) { slow.second(5, true) }; assertEquals(1, slow.level); assertEquals(62.0, slow.tilt(62.0), 0.0); repeat(25) { slow.second(5, true) }; assertEquals(2, slow.level); assertEquals(62.0, slow.tilt(62.0), 0.0)
         repeat(200) { slow.second(5, true) }; assertEquals(3, slow.level); assertEquals(54.0, slow.tilt(62.0), 0.0); assertEquals("En 2D no inclina", 0.0, slow.tilt(0.0), 0.0)
-        assertTrue(slow.hidden.all { it in ids }); assertTrue(slow.hidden.none { it in listOf("nombres", "barrios", "ruta", "c1", "avisos") })
+        assertTrue(slow.hidden.all { it in ids }); assertTrue(slow.hidden.none { it in listOf("nombres", "barrios", "via-piso", "via-carril", "via-pinta", "c1", "avisos") })
         val better = MapLoad(); repeat(25) { better.second(5, true) }; repeat(300) { better.second(20, true) }; assertEquals("Si mejoró, no quita más", 1, better.level)
     }
 
